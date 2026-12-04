@@ -430,6 +430,62 @@ body.public .nav a[href="#shorts"]{display:none}
     .month,.lp-how,.job,.rung{animation:riseIn linear both;animation-timeline:view();animation-range:entry 0% entry 40%}
   }
 }
+/* ===== getting around: grouped sidebar, phone tab bar with More, search, page help ===== */
+.nav-g{display:none}
+.more-btn{display:none}
+.search-btn{display:inline-flex;align-items:center;gap:8px;padding:8px 12px;border:1.5px solid var(--line);border-radius:10px;background:var(--surface);color:var(--ink-2);font:600 14px var(--body);cursor:pointer;white-space:nowrap}
+.search-btn:hover{color:var(--ink);border-color:var(--ink-2)}
+.search-btn kbd{display:none;margin-left:auto}
+kbd{font-family:inherit;font-size:12px;font-weight:700;padding:1px 6px;border-radius:5px;border:1px solid var(--line);background:var(--surface)}
+dialog{border:none;padding:0;background:transparent;color:var(--ink);max-width:none;max-height:none}
+dialog::backdrop{background:rgba(10,14,18,.55)}
+dialog.cmdk-wrap{margin:12vh auto auto;width:min(560px,calc(100% - 32px))}
+.cmdk{background:var(--surface);color:var(--ink);border-radius:16px;box-shadow:0 30px 80px -20px rgba(0,0,0,.55);overflow:hidden;border:1px solid var(--line)}
+.cmdk input{width:100%;border:none;border-bottom:1px solid var(--line);border-radius:0;padding:16px 18px;font-size:17px;background:transparent;color:inherit}
+.cmdk input:focus{outline:none}
+.cmd-list{max-height:min(380px,55vh);overflow:auto;padding:6px}
+.cmd-item{display:flex;justify-content:space-between;gap:12px;align-items:center;padding:11px 12px;border-radius:10px;cursor:pointer;font-size:15px;min-height:44px}
+.cmd-item span{min-width:0;overflow-wrap:anywhere}
+.cmd-item small{color:var(--ink-2);font-size:12.5px;white-space:nowrap}
+.cmd-item[aria-selected="true"]{background:color-mix(in srgb,var(--blue) 14%,transparent)}
+.cmd-empty{padding:16px 12px;color:var(--ink-2);font-size:15px}
+.cmd-hint{font-size:12px;color:var(--ink-2);padding:8px 16px;border-top:1px solid var(--line-2)}
+dialog.sheet{margin:auto auto 0;width:100%;background:var(--surface);border-radius:20px 20px 0 0;padding:10px 12px calc(14px + env(safe-area-inset-bottom,0px));box-shadow:0 -20px 60px -20px rgba(0,0,0,.5)}
+.sheet h2{font-size:15px;font-weight:700;color:var(--ink-2);padding:10px 10px 6px;font-family:var(--body)}
+.sheet a,.sheet button.sheet-item{display:flex;align-items:center;gap:14px;width:100%;min-height:48px;padding:10px;border-radius:12px;text-decoration:none;color:var(--ink);font:600 16px var(--body);background:none;border:none;text-align:left;cursor:pointer}
+.sheet a[aria-current="page"]{background:color-mix(in srgb,var(--blue) 12%,transparent);color:var(--blue)}
+.sheet .ico{width:22px;height:22px}
+dialog.help-pop{margin:auto;width:min(460px,calc(100% - 32px))}
+.help-pop .modal-card{width:100%}
+.help-pop h2{font-size:24px}
+.ph-row{display:flex;align-items:center;gap:12px}
+.help-q{flex:none;width:32px;height:32px;border-radius:50%;border:1.5px solid var(--line);background:var(--surface);color:var(--ink-2);font:700 15px var(--body);cursor:pointer;position:relative}
+.help-q::after{content:"";position:absolute;inset:-7px}
+.help-q:hover{color:var(--ink);border-color:var(--ink-2)}
+.next-go{background:none;border:none;padding:0;font:inherit;color:inherit;text-align:left;cursor:pointer}
+.next-go:hover{text-decoration:underline}
+#openWeek{max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+@media (min-width:1100px){
+  .nav-g{display:block;font-size:11.5px;font-weight:700;letter-spacing:.08em;text-transform:uppercase;color:var(--ink-2);padding:14px 12px 4px}
+  .nav-g:first-child{padding-top:0}
+  .search-btn{width:100%}
+  .search-btn kbd{display:inline}
+}
+@media (max-width:759px){
+  .bar-in .nav a:not(.pri){display:none}
+  .bar-in .nav .more-btn{display:flex;flex:1 1 0;flex-direction:column;align-items:center;gap:3px;padding:6px 2px;font:600 10.5px var(--body);border-radius:10px;min-width:0;background:none;border:none;color:var(--ink-2);cursor:pointer}
+  .bar-in .nav .more-btn .ico{width:21px;height:21px}
+  .bar-in .nav .more-btn.on{background:color-mix(in srgb,var(--blue) 12%,transparent);color:var(--blue)}
+  .bar-in .nav a.pri,.bar-in .nav .more-btn{min-height:48px;justify-content:center;font-size:11.5px}
+  .search-btn span{display:none}
+  .search-btn{padding:8px 10px}
+}
+@media (prefers-reduced-motion:no-preference){
+  dialog.sheet[open]{animation:sheetUp 320ms var(--ease-out)}
+  @keyframes sheetUp{from{transform:translateY(100%)}}
+  dialog.cmdk-wrap[open],dialog.help-pop[open]{animation:sheetIn 260ms var(--ease-out)}
+  dialog[open]::backdrop{animation:fadeIn 200ms both}
+}
 /* studio */
 .ch-form{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:16px}
 .tiles.four{grid-template-columns:repeat(4,minmax(0,1fr))}
@@ -475,21 +531,31 @@ div.tile{cursor:default}
 <symbol id="i-chart" viewBox="0 0 24 24"><path d="M4 20V4M4 20h16M8 16v-4M12 16V8M16 16v-6"/></symbol>
 <symbol id="i-clip" viewBox="0 0 24 24"><path d="M7 3h10a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2zM10.5 9v6l5-3z"/></symbol>
 <symbol id="i-board" viewBox="0 0 24 24"><path d="M4 5h16v14H4zM9.300 5v14M14.700 5v14M4 10h5.300M9.300 13h5.400M14.700 9h5.300"/></symbol>
+<symbol id="i-help" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M9.5 9.5a2.5 2.5 0 1 1 3.6 2.2c-.7.4-1.100 1-1.100 1.800M12 17h.01"/></symbol>
+<symbol id="i-more" viewBox="0 0 24 24"><path d="M5 12h.01M12 12h.01M19 12h.01"/></symbol>
+<symbol id="i-search" viewBox="0 0 24 24"><circle cx="11" cy="11" r="6.5"/><path d="M16 16l4 4"/></symbol>
+<symbol id="i-lock" viewBox="0 0 24 24"><rect x="5" y="11" width="14" height="9" rx="2"/><path d="M8 11V8a4 4 0 0 1 8 0v3"/></symbol>
 <symbol id="i-book" viewBox="0 0 24 24"><path d="M5 4h11a3 3 0 0 1 3 3v13H8a3 3 0 0 1-3-3zM5 17a3 3 0 0 1 3-3h11"/></symbol>
 </defs></svg>
 
 <header class="bar"><div class="bar-in">
   <a class="brand" href="#home" aria-label="Autopilot home"><svg class="logo-mark" viewBox="0 0 32 32" aria-hidden="true"><rect x="2" y="2" width="28" height="28" rx="9" fill="var(--blue)"/><path d="M12.500 10.500v11l9.500-5.500z" fill="#fff"/><circle cx="24.500" cy="8" r="3" fill="var(--sticker)"/></svg><span>Autopilot</span></a>
+  <button type="button" class="search-btn" id="searchBtn" aria-haspopup="dialog" aria-keyshortcuts="Control+K Meta+K"><svg class="ico" aria-hidden="true"><use href="#i-search"/></svg><span>Search</span><kbd>Ctrl K</kbd></button>
   <nav class="nav" aria-label="Pages">
-    <a href="#home"><svg class="ico"><use href="#i-home"/></svg>Home</a>
-    <a href="#plan"><svg class="ico"><use href="#i-list"/></svg>Guide</a>
-    <a href="#studio"><svg class="ico"><use href="#i-board"/></svg>Studio</a>
+    <span class="nav-g" aria-hidden="true">Do</span>
+    <a href="#home" class="pri"><svg class="ico"><use href="#i-home"/></svg>Home</a>
+    <a href="#plan" class="pri"><svg class="ico"><use href="#i-list"/></svg>Guide</a>
+    <a href="#studio" class="pri"><svg class="ico"><use href="#i-board"/></svg>Studio</a>
+    <span class="nav-g" aria-hidden="true">Money</span>
     <a href="#money"><svg class="ico"><use href="#i-cash"/></svg>Earnings</a>
     <a href="#costs"><svg class="ico"><use href="#i-wallet"/></svg>Costs</a>
+    <span class="nav-g" aria-hidden="true">Learn</span>
     <a href="#score"><svg class="ico"><use href="#i-chart"/></svg>Progress</a>
     <a href="#playbook"><svg class="ico"><use href="#i-book"/></svg>Playbook</a>
+    <a href="#help"><svg class="ico"><use href="#i-help"/></svg>Help</a>
+    <button type="button" class="more-btn" id="moreBtn" aria-haspopup="dialog" aria-expanded="false" aria-controls="moreSheet"><svg class="ico" aria-hidden="true"><use href="#i-more"/></svg>More</button>
   </nav>
-  <div class="side-links"><a href="#help">Help</a><a href="#privacy">Privacy</a></div>
+  <div class="side-links"><a href="#privacy">Privacy</a></div>
   <span class="sync" id="sync">Saved on this device</span>
 </div></header>
 
@@ -502,7 +568,7 @@ div.tile{cursor:default}
         <p class="dh-sub" id="dhSub"></p>
         <div class="dh-pills" id="dhPills"></div>
         <div class="dh-actions">
-          <a class="btn bright" href="#plan" id="openWeek">Open this week</a>
+          <a class="btn bright" href="#plan" id="openWeek">Continue</a>
           <a class="btn ghost-light" href="#money">Run the numbers</a>
           <div class="start"><label for="startDate">Day 1</label><input type="date" id="startDate"><span class="small" id="dayLabel"></span></div>
         </div>
@@ -529,7 +595,7 @@ div.tile{cursor:default}
         </div>
       </div>
       <div class="panel pad pipeline">
-        <div class="side-head"><h3>Video pipeline</h3><span class="small muted" id="pipeNote"></span></div>
+        <div class="side-head"><h3>Video pipeline</h3><a href="#studio" class="small">Open the studio</a></div><p class="small muted" id="pipeNote"></p>
         <div class="segbar" id="pipeBar"></div>
         <div class="pipe" id="pipe"></div>
       </div>
@@ -650,6 +716,16 @@ div.tile{cursor:default}
     <div class="faq" id="helpFaq"></div>
   </section>
 
+  <dialog class="sheet" id="moreSheet" aria-labelledby="moreTitle" closedby="any"><h2 id="moreTitle">More pages</h2><div id="moreList"></div></dialog>
+  <dialog class="cmdk-wrap" id="cmdk" aria-label="Search Autopilot">
+    <div class="cmdk">
+      <input id="cmdIn" type="text" placeholder="Search steps, rules, help and pages" autocomplete="off" aria-label="Search" role="combobox" aria-autocomplete="list" aria-controls="cmdList" aria-expanded="true">
+      <div class="cmd-list" id="cmdList" role="listbox" aria-label="Results"></div>
+      <p class="sr" id="cmdCount" role="status" aria-live="polite"></p>
+      <p class="cmd-hint">Enter to open, arrow keys to move, Esc to close</p>
+    </div>
+  </dialog>
+  <dialog class="help-pop" id="helpPop" aria-labelledby="helpPopTitle"><div class="modal-card"><h2 id="helpPopTitle"></h2><p id="helpPopText"></p><div style="display:flex;gap:10px;justify-content:flex-end;flex-wrap:wrap"><a class="btn ghost" href="#help" id="helpPopAll">All help</a><button type="button" class="btn" id="helpPopClose">Got it</button></div></div></dialog>
   <div class="toast" id="toast" role="status" aria-live="polite"></div>
   <div class="modal" id="nameModal" hidden>
     <form class="modal-card wiz" id="nameForm" aria-labelledby="wizTitle" novalidate>

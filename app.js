@@ -242,8 +242,18 @@ const HELP=[['What is YouTube automation?','Running a channel where AI tools or 
  ['How do I use the guide?','Open the Guide and work on this week only. Open a step to see how long it takes, what it costs and exactly what to do, then tick it when it is done. Your home page always shows what is next.'],
  ['What is the Studio page for?','It is your video board. Add every idea, move each video along its stage from script to posted, give it a publish date, and type in its views a week later.'],
  ['Where is my data saved?',null],
- ['What if I clear my browser or switch devices?',null]];
-function renderHelp(){const f=$('#helpFaq');f.textContent='';HELP.forEach((q,i)=>{let a=q[1];
+ ['What if I clear my browser or switch devices?',null],
+ ['How do I use the Progress page?','Type your channel numbers from YouTube Studio once a week: videos, subscribers, watch hours, click-through rate and how much of each video people watch. Each bar shows how close you are to its target, and the pill tells you if you are on track.'],
+ ['How do I use the Costs page?','Pick the setup closest to yours: free tools, do-it-yourself with AI, or paying freelancers. The table shows what each part costs a month. Check a tool\u2019s own page before you pay, because prices change.'],
+ ['How does the Earnings page work?','Pick your niche, then type the views you expect and what each video costs you. The receipt shows the money in, the money out and what is left. Ad money stays at zero until you tick that your channel is in the YouTube Partner Program.'],
+ ['What is the Playbook?','The rules and the traps. It has what YouTube pays for and refuses to pay for, the ten mistakes the videos warned about, and where the creators disagree with each other.'],
+ ['How does the Shorts maker work?','Paste a link to one of your own videos and add it to the queue. Tell Claude \u201cmake my shorts\u201d and it cuts ten vertical clips with captions, each with a title and description. Press Post on the one you like and tell Claude \u201cpost my pick\u201d.']];
+const PAGE_HELP={plan:4,studio:5,score:8,costs:9,money:10,playbook:11,shorts:12};
+function helpText(i){let a=HELP[i][1];
+  if(i===6)a=PUBLIC?'Everything you enter (steps, videos, numbers, answers) is saved only in this browser on this device. See the Privacy page for details.':'Your progress is saved to your own Claude account, and a copy stays in this browser. See the Privacy page for details.';
+  if(i===7)a=PUBLIC?'Your progress lives in this browser, so clearing site data erases it, and a different device starts fresh. To move or protect it, download a backup on the Privacy page and restore it on the other device.':'Your progress follows your Claude account, so it is there on any device where you are signed in.';
+  return a}
+function renderHelp(){const f=$('#helpFaq');f.textContent='';HELP.forEach((q,i)=>{if(PUBLIC&&i===12)return;let a=helpText(i);
   if(i===6)a=PUBLIC?'Everything you enter (steps, videos, numbers, answers) is saved only in this browser on this device. See the Privacy page for details.':'Your progress is saved to your own Claude account, and a copy stays in this browser. See the Privacy page for details.';
   if(i===7)a=PUBLIC?'Your progress lives in this browser, so clearing site data erases it, and a different device starts fresh. To move or protect it, download a backup on the Privacy page and restore it on the other device.':'Your progress follows your Claude account, so it is there on any device where you are signed in.';
   f.appendChild(el('details',null,[el('summary',{text:q[0]}),el('p',{text:a})]))})}
@@ -313,10 +323,83 @@ function splitWords(){
 }
 let shown='';
 function go(){
-  const page=()=>{route();const h=(VIEWS.find(v=>{const e=$('#view-'+v);return e&&!e.hidden}))||'home';if(h!==shown){shown=h;const el=$('#view-'+h);el.classList.add('enter');setTimeout(()=>el.classList.remove('enter'),1100);countUp(el)}};
+  const page=()=>{route();const h=(VIEWS.find(v=>{const e=$('#view-'+v);return e&&!e.hidden}))||'home';markMore();if(h!==shown){shown=h;const el=$('#view-'+h);el.classList.add('enter');setTimeout(()=>el.classList.remove('enter'),1100);countUp(el)}};
   if(document.startViewTransition&&!calm.matches&&shown){document.startViewTransition(page)}else page();
 }
 addEventListener('hashchange',go);
+
+/* ---- getting around ---- */
+function goToTask(id){
+  const show=()=>{const row=document.querySelector('.guide-row[data-task="'+CSS.escape(id)+'"]');if(!row)return;
+    let d=row.querySelector('details');if(d)d.open=true;for(let n=row.parentElement;n;n=n.parentElement)if(n.tagName==='DETAILS')n.open=true;
+    row.scrollIntoView({block:'center',behavior:calm.matches?'auto':'smooth'});const sum=row.querySelector('summary');if(sum)sum.focus({preventScroll:true})};
+  if(shown==='plan')show();else{location.hash='plan';setTimeout(show,420)}
+}
+function goToRung(box,i){const show=()=>{const r=$(box).children[i];if(r){r.scrollIntoView({block:'center',behavior:calm.matches?'auto':'smooth'})}};if(shown==='playbook')show();else{location.hash='playbook';setTimeout(show,420)}}
+function goToHelp(i){location.hash='help';setTimeout(()=>{const d=$('#helpFaq').children[PUBLIC&&i>12?i-1:i];if(d){d.open=true;d.scrollIntoView({block:'center'});d.querySelector('summary').focus({preventScroll:true})}},shown==='help'?0:420)}
+$('#openWeek').addEventListener('click',e=>{const id=e.currentTarget.dataset.task;if(id){e.preventDefault();goToTask(id)}});
+document.addEventListener('click',e=>{const b=e.target.closest('.next-go');if(b)goToTask(b.dataset.go)});
+function closeOnBackdrop(d){d.addEventListener('click',e=>{if(e.target===d)d.close()})}
+
+/* phone: three tabs and a More sheet */
+const moreSheet=$('#moreSheet'),moreBtn=$('#moreBtn');
+function fillMore(){const L=$('#moreList');L.textContent='';
+  $$('.nav a:not(.pri),.side-links a').forEach(a=>{const c=a.cloneNode(true);c.removeAttribute('class');if(!c.querySelector('svg'))c.insertAdjacentHTML('afterbegin','<svg class="ico" aria-hidden="true"><use href="#i-lock"/></svg>');L.appendChild(c)})}
+moreBtn.addEventListener('click',()=>{fillMore();moreSheet.showModal();moreBtn.setAttribute('aria-expanded','true')});
+moreSheet.addEventListener('close',()=>{moreBtn.setAttribute('aria-expanded','false')});
+moreSheet.addEventListener('click',e=>{if(e.target.closest('a'))moreSheet.close()});
+closeOnBackdrop(moreSheet);
+function markMore(){const cur=$('.nav a[aria-current="page"],.side-links a[aria-current="page"]');moreBtn.classList.toggle('on',!!cur&&!cur.classList.contains('pri'))}
+
+/* search everything: Ctrl or Cmd + K, or / */
+const cmdk=$('#cmdk'),cmdIn=$('#cmdIn');let cmdSel=0,cmdItems=[],cmdAll=null;
+function cmdBuild(){
+  const out=[];const page=(h,l)=>out.push({label:l,hint:'Page',text:'',run:()=>{location.hash=h}});
+  page('home','Home');page('plan','The 12-week guide');page('studio','Channel studio');if(!PUBLIC)page('shorts','Shorts maker');
+  page('money','Earnings calculator');page('costs','Costs and tools');page('score','Progress: my numbers');page('playbook','Playbook: rules and traps');page('help','Help');page('privacy','Privacy');
+  out.push({label:'Change my welcome answers',hint:'Action',text:'name niche budget goal',run:()=>askName(true,0)});
+  out.push({label:'Add a video idea',hint:'Action',text:'studio new video board',run:()=>{location.hash='studio';setTimeout(()=>$('#vTitle').focus(),420)}});
+  TASKS.forEach(t=>out.push({label:t.t,hint:'Week '+t.week+(S.ticks[t.id]?', done':''),text:(t.steps||[]).join(' ')+' '+(t.tip||''),deep:true,run:()=>goToTask(t.id)}));
+  D.rules.forEach((r,i)=>out.push({label:r.lvl,hint:'Rule',text:(r.sub||'')+' '+(r.items||[]).join(' '),deep:true,run:()=>goToRung('#rules',i)}));
+  D.traps.forEach((r,i)=>out.push({label:r.lvl,hint:'Trap',text:(r.items||[]).join(' '),deep:true,run:()=>goToRung('#traps',i)}));
+  HELP.forEach((q,i)=>{if(PUBLIC&&i===12)return;out.push({label:q[0],hint:'Help',text:helpText(i),deep:true,run:()=>goToHelp(i)})});
+  out.forEach(c=>{c.l=c.label.toLowerCase();c.t=String(c.text).toLowerCase()});
+  return out;
+}
+function renderCmd(){
+  const words=cmdIn.value.trim().toLowerCase().split(/\s+/).filter(Boolean);
+  if(!words.length)cmdItems=cmdAll.filter(c=>!c.deep);
+  else{const inLabel=cmdAll.filter(c=>words.every(w=>c.l.includes(w))),inText=cmdAll.filter(c=>!inLabel.includes(c)&&words.every(w=>c.l.includes(w)||c.t.includes(w)));cmdItems=inLabel.concat(inText).slice(0,14)}
+  if(cmdSel>=cmdItems.length)cmdSel=0;
+  const L=$('#cmdList');L.textContent='';
+  if(!cmdItems.length)L.appendChild(el('p',{class:'cmd-empty',text:'Nothing matches. Try another word.'}));
+  cmdItems.forEach((c,i)=>{const it=el('div',{class:'cmd-item',role:'option',id:'cmd-'+i,'aria-selected':String(i===cmdSel)},[el('span',{text:c.label}),el('small',{text:c.hint})]);
+    it.addEventListener('mousemove',()=>{if(cmdSel!==i){cmdSel=i;markCmd()}});it.addEventListener('click',()=>runCmd(i));L.appendChild(it)});
+  cmdIn.setAttribute('aria-activedescendant',cmdItems.length?'cmd-'+cmdSel:'');
+  $('#cmdCount').textContent=words.length?(cmdItems.length?cmdItems.length+' results':'No results'):'';
+}
+function markCmd(){$$('#cmdList .cmd-item').forEach((n,i)=>n.setAttribute('aria-selected',String(i===cmdSel)));cmdIn.setAttribute('aria-activedescendant',cmdItems.length?'cmd-'+cmdSel:'');const n=$('#cmd-'+cmdSel);if(n)n.scrollIntoView({block:'nearest'})}
+function openCmd(){if(cmdk.open||!S.name)return;cmdAll=cmdBuild();cmdIn.value='';cmdSel=0;cmdk.showModal();renderCmd();cmdIn.focus()}
+function runCmd(i){const c=cmdItems[i];cmdk.close();if(c)c.run()}
+cmdIn.addEventListener('input',()=>{cmdSel=0;renderCmd()});
+cmdIn.addEventListener('keydown',e=>{
+  if(e.key==='ArrowDown'){cmdSel=cmdItems.length?(cmdSel+1)%cmdItems.length:0;markCmd();e.preventDefault()}
+  else if(e.key==='ArrowUp'){cmdSel=cmdItems.length?(cmdSel-1+cmdItems.length)%cmdItems.length:0;markCmd();e.preventDefault()}
+  else if(e.key==='Enter'){runCmd(cmdSel);e.preventDefault()}});
+closeOnBackdrop(cmdk);
+$('#searchBtn').addEventListener('click',openCmd);
+if(/Mac|iPhone|iPad/.test(navigator.platform||''))$('#searchBtn kbd').textContent='⌘ K';
+document.addEventListener('keydown',e=>{
+  if((e.ctrlKey||e.metaKey)&&!e.altKey&&!e.shiftKey&&e.key.toLowerCase()==='k'){e.preventDefault();cmdk.open?cmdk.close():openCmd()}});
+
+/* a ? beside each page title opens that page's help answer in place */
+const helpPop=$('#helpPop');let helpFrom=null;
+Object.keys(PAGE_HELP).forEach(v=>{const h=$('#view-'+v+' .page-head h2');if(!h)return;const row=el('div',{class:'ph-row'});h.parentNode.insertBefore(row,h);row.appendChild(h);
+  const b=el('button',{type:'button',class:'help-q','aria-label':'Help: '+h.textContent.trim(),'aria-haspopup':'dialog',text:'?'});
+  b.addEventListener('click',()=>{const i=PAGE_HELP[v];$('#helpPopTitle').textContent=HELP[i][0];$('#helpPopText').textContent=helpText(i);helpPop.showModal();$('#helpPopClose').focus()});row.appendChild(b)});
+$('#helpPopClose').addEventListener('click',()=>helpPop.close());
+$('#helpPopAll').addEventListener('click',()=>helpPop.close());
+closeOnBackdrop(helpPop);
 
 /* home */
 function renderHome(){
@@ -324,7 +407,7 @@ function renderHome(){
   $('#dhDate').textContent=new Date().toLocaleDateString('en-US',{weekday:'long',month:'long',day:'numeric'});
   $('#greet').textContent=(S.name?firstName(S.name)+', week ':'Week ')+w+' of '+NW;
   $('#dhSub').textContent=wk.title+'. '+wk.goal;
-  $('#openWeek').setAttribute('href','#week-'+w);
+  const nx=TASKS.find(t=>!S.ticks[t.id]),ow=$('#openWeek');ow.dataset.task=nx?nx.id:'';ow.textContent=nx?'Continue: '+nx.t:'Open the guide';ow.title=nx?nx.t:'';ow.setAttribute('href',nx?'#week-'+nx.week:'#plan');
   $('#startDate').value=S.start||'';
   $('#dayLabel').textContent=S.start?'Day '+Math.max(1,Math.floor((Date.now()-new Date(S.start+'T00:00').getTime())/864e5)+1):'Pick the day you start';
   $('#dhPills').innerHTML=D.pills.map(p=>'<span class="spill"><b>'+esc(p[0])+'</b>'+esc(p[1])+'</span>').join('');
@@ -336,7 +419,7 @@ function renderHome(){
     return '<a class="tile" href="#score" style="--tc:'+cols[i]+'"><span class="lbl"><i class="dot"></i>'+esc(m.name)+'</span><span class="val'+(has?'':' empty')+'">'+(has?num(v)+esc(m.unit):'—')+'</span><div class="goalbar"><i style="width:'+p+'%"></i></div><span class="sub">Target '+num(m.target)+esc(m.unit)+'</span></a>';
   }).join('');
   const next=TASKS.filter(t=>!S.ticks[t.id]).slice(0,4);
-  $('#nextList').innerHTML=next.length?next.map(t=>'<div class="next-row"><input type="checkbox" class="ck" data-id="'+esc(t.id)+'" aria-label="Done: '+esc(t.t)+'"><span>'+esc(t.t)+'<small>Week '+t.week+' · '+esc(t.time)+'</small></span></div>').join(''):'<p class="muted small">Every step is done. Keep the upload schedule going.</p>';
+  $('#nextList').innerHTML=next.length?next.map(t=>'<div class="next-row"><input type="checkbox" class="ck" data-id="'+esc(t.id)+'" aria-label="Done: '+esc(t.t)+'"><span><button type="button" class="next-go" data-go="'+esc(t.id)+'">'+esc(t.t)+'</button><small>Week '+t.week+' · '+esc(t.time)+'</small></span></div>').join(''):'<p class="muted small">Every step is done. Keep the upload schedule going.</p>';
   $('#preList').innerHTML=D.preflight.map(x=>'<li>'+esc(x)+'</li>').join('');
   $('#homeWeekTitle').textContent='Week '+w+': '+wk.title;
   $('#homeWeekGoal').textContent=doneIn(wk.tasks)+' of '+wk.tasks.length+' steps done';
