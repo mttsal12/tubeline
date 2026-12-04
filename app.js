@@ -339,10 +339,10 @@ matchMedia('(prefers-color-scheme:dark)').addEventListener('change',()=>setTimeo
 themeUi();
 
 /* ---- things below the fold rise into place the first time they are scrolled to ---- */
-const io=('IntersectionObserver' in window)?new IntersectionObserver(es=>es.forEach(e=>{if(!e.isIntersecting)return;const n=e.target;io.unobserve(n);n.classList.add('in');setTimeout(()=>n.classList.remove('rv','in'),1000)}),{rootMargin:'0px 0px -6% 0px'}):null;
+const io=('IntersectionObserver' in window)?new IntersectionObserver(es=>es.forEach(e=>{if(!e.isIntersecting)return;const n=e.target;io.unobserve(n);n.classList.add('in');setTimeout(()=>n.classList.remove('rise','in'),1000)}),{rootMargin:'0px 0px -6% 0px'}):null;
 if(io){const bo=new IntersectionObserver(es=>es.forEach(e=>e.target.classList.toggle('off',!e.isIntersecting)));$$('.badge3d').forEach(b=>bo.observe(b))}
 function reveal(root){if(!io||calm.matches||!root)return;
-  root.querySelectorAll('.panel,.lpf,.lp-steps li,.lp-how>h2,.month,.faq details,.tile').forEach(n=>{if(n.classList.contains('rv'))return;const r=n.getBoundingClientRect();if(!r.height||r.top<innerHeight*.94)return;n.classList.add('rv');io.observe(n)})}
+  root.querySelectorAll('.panel,.lpf,.lp-steps li,.lp-how>h2,.month,.faq details,.tile').forEach(n=>{if(n.classList.contains('rise'))return;const r=n.getBoundingClientRect();if(!r.height||r.top<innerHeight*.94)return;n.classList.add('rise');io.observe(n)})}
 
 /* ---- getting around ---- */
 function goToTask(id){
