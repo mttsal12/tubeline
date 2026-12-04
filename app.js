@@ -186,7 +186,7 @@ const QUESTIONS=[
  {k:'hours',title:'How many hours a week can you put in?',sub:'This sets your weekly pace.',type:'one',opts:[['u5','Under 5'],['5_10','5 to 10'],['10_15','10 to 15'],['15p','More than 15']]},
  {k:'budget',title:'How much can you spend a month?',sub:'This picks your setup on the Costs page.',type:'one',opts:[['free','$0, free tools only'],['diy','About $30 on AI tools'],['more','$100 or more on tools'],['out','I will pay freelancers']]},
  {k:'exp',title:'Have you posted on YouTube before?',sub:'This decides where the guide starts you.',type:'one',opts:[['never','Never'],['few','A few videos'],['subs','I have a channel with subscribers'],['ypp','My channel is already monetized']]},
- {k:'goal',title:"What's your 12-week goal?",sub:'It shows on your dashboard so you keep it in view.',type:'one',opts:[['first','Post my first 10 videos'],['1k','Reach 1,000 subscribers'],['ypp','Get monetized'],['500','$500 a month']]}
+ {k:'goal',title:"What's your 10-week goal?",sub:'It shows on your dashboard so you keep it in view.',type:'one',opts:[['profit','A first profitable month'],['first','Post my first 10 videos'],['1k','Reach 1,000 subscribers'],['ypp','Get monetized'],['500','$500 a month']]}
 ];
 function cleanProfile(p){if(!p||typeof p!=='object')return null;const o={};QUESTIONS.forEach(q=>{if(q.k==='name')return;const v=p[q.k];if(typeof v==='string')o[q.k]=v.slice(0,60);const ot=p[q.k+'Other'];if(typeof ot==='string')o[q.k+'Other']=ot.slice(0,60)});return o}
 function optLabel(q,v,p){if(v==='other')return (p&&p[q.k+'Other'])||'Other';const f=q.opts.find(o=>o[0]===v);return f?f[1]:''}
@@ -372,7 +372,7 @@ function markMore(){const cur=$('.nav a[aria-current="page"],.side-links a[aria-
 const cmdk=$('#cmdk'),cmdIn=$('#cmdIn');let cmdSel=0,cmdItems=[],cmdAll=null;
 function cmdBuild(){
   const out=[];const page=(h,l)=>out.push({label:l,hint:'Page',text:'',run:()=>{location.hash=h}});
-  page('home','Home');page('plan','The 12-week guide');page('studio','Channel studio');if(!PUBLIC)page('shorts','Shorts maker');
+  page('home','Home');page('plan','The 10-week guide');page('studio','Channel studio');if(!PUBLIC)page('shorts','Shorts maker');
   page('money','Earnings calculator');page('costs','Costs and tools');page('score','Progress: my numbers');page('playbook','Playbook: rules and traps');page('help','Help');page('privacy','Privacy');
   out.push({label:'Change my welcome answers',hint:'Action',text:'name niche budget goal',run:()=>askName(true,0)});
   out.push({label:'Add a video idea',hint:'Action',text:'studio new video board',run:()=>{location.hash='studio';setTimeout(()=>$('#vTitle').focus(),420)}});

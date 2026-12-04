@@ -3,7 +3,7 @@
 <meta charset="utf-8">
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src https://fonts.gstatic.com; img-src 'self' data:; connect-src https://gsxrhrlznsgyrxmjexsh.supabase.co; manifest-src 'self'; base-uri 'none'; form-action 'none'; object-src 'none'">
 <meta name="referrer" content="no-referrer">
-<meta name="description" content="A free 12-week guide to starting an AI YouTube automation channel: weekly steps, an honest earnings check, costs and a video board.">
+<meta name="description" content="A free 10-week plan to a first profitable month with an AI YouTube automation channel: weekly steps, an honest earnings check, costs and a video board.">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <meta name="theme-color" content="#FFFFFF">
 <script src="theme.js"></script>
@@ -125,7 +125,7 @@ input:focus,select:focus{border-color:var(--ink)}
 .pipe button:hover{border-color:var(--ink)}
 .pipe i{width:11px;height:11px;border-radius:3px;display:inline-block;margin-right:6px}
 .week-legend{display:flex;justify-content:space-between;gap:12px;flex-wrap:wrap;align-items:baseline}
-.weeks{display:grid;grid-template-columns:repeat(12,minmax(0,1fr));gap:5px}
+.weeks{display:grid;grid-template-columns:repeat(10,minmax(0,1fr));gap:5px}
 .wk{height:44px;border-radius:8px;background:var(--surface);border:1px solid var(--line);position:relative;overflow:hidden;font-size:13px;font-weight:600;color:var(--ink-2);display:grid;place-items:center;text-decoration:none}
 .wk .f{position:absolute;inset:auto 0 0 0;background:var(--good-bg);border-top:2px solid var(--good)}
 .wk span{position:relative}
@@ -268,7 +268,7 @@ tr.total td{border-top:1.5px solid var(--ink);font-weight:700}
   .pipe{grid-template-columns:1fr 1fr}
 }
 @media (max-width:560px){
-  .weeks{grid-template-columns:repeat(6,minmax(0,1fr))}
+  .weeks{grid-template-columns:repeat(5,minmax(0,1fr))}
   .videos,.form{grid-template-columns:1fr}
   .rung{grid-template-columns:36px minmax(0,1fr)}.rung ul{grid-column:2}
   .week{grid-template-columns:44px minmax(0,1fr);padding:14px 16px}.week .num{font-size:24px}
@@ -636,7 +636,7 @@ main{max-width:1240px}
   .b-tiles{grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}
   .b-next,.b-quick{grid-column:1/-1}
   .b-pipe .pipe{grid-template-columns:repeat(2,minmax(0,1fr))}
-  .b-weeks .weeks{grid-template-columns:repeat(6,minmax(0,1fr))}
+  .b-weeks .weeks{grid-template-columns:repeat(5,minmax(0,1fr))}
 }
 /* welcome preview as cells */
 .lp-art{display:grid;grid-template-columns:repeat(6,minmax(0,1fr));gap:12px;align-items:stretch}
@@ -705,7 +705,7 @@ main{max-width:1240px}
       <div class="dash-head cell b-head">
         <div class="dh-left">
           <p class="dh-date" id="dhDate"></p>
-          <h1 id="greet">Week 1 of 12</h1>
+          <h1 id="greet">Week 1 of 10</h1>
           <p class="dh-sub" id="dhSub"></p>
           <div class="dh-pills" id="dhPills"></div>
           <div class="dh-actions">
@@ -732,7 +732,7 @@ main{max-width:1240px}
         <div class="pipe" id="pipe"></div>
       </div>
       <div class="cell b-weeks">
-        <h3>Your 12 weeks</h3>
+        <h3>Your 10 weeks</h3>
         <div class="week-legend"><h2 id="homeWeekTitle">Week 1</h2><span class="small muted" id="homeWeekGoal"></span></div>
         <div class="weeks" id="weeks"></div>
       </div>
@@ -741,7 +741,7 @@ main{max-width:1240px}
   </section>
 
   <section class="page" id="view-plan" hidden>
-    <div class="page-head"><h2>The 12-week guide</h2><p id="planIntro"></p></div>
+    <div class="page-head"><h2>The 10-week guide</h2><p id="planIntro"></p></div>
     <div class="guide-tools">
       <div class="search"><label for="gSearch" class="sr">Search the guide</label><input type="search" id="gSearch" placeholder="Search the guide, like “thumbnail” or “voice”" autocomplete="off"></div>
       <button type="button" class="btn ghost" id="openAll">Open every step</button><button type="button" class="btn ghost" id="closeAll">Close them all</button>
@@ -817,26 +817,26 @@ main{max-width:1240px}
     <div class="lp-hero">
       <div class="lp-copy">
         <h1>Build an AI YouTube channel, one clear week at a time.</h1>
-        <p class="lp-lead">Tubeline turns YouTube automation into a 12-week plan: what to do this week, what it costs, and what it can honestly earn.</p>
-        <div class="lp-cta"><button type="button" class="btn bright big" id="lpStart">Start my 12 weeks</button><button type="button" class="btn ghost big" id="lpHowBtn">See how it works</button></div>
+        <p class="lp-lead">Tubeline turns YouTube automation into a 10-week plan aimed at your first profitable month: what to do this week, what it costs, and what it can honestly earn.</p>
+        <div class="lp-cta"><button type="button" class="btn bright big" id="lpStart">Start my 10 weeks</button><button type="button" class="btn ghost big" id="lpHowBtn">See how it works</button></div>
         <p class="small muted" id="lpNote">Takes about a minute. No account, no credit card.</p>
       </div>
       <div class="lp-art" aria-hidden="true">
         <div class="lpb-badge"><div class="badge3d" aria-hidden="true"><div class="b3-spin"><i style="--z:-8"></i><i style="--z:-6"></i><i style="--z:-4"></i><i style="--z:-2"></i><i style="--z:0"></i><i style="--z:2"></i><i style="--z:4"></i><i style="--z:6"></i><i style="--z:8"></i><i class="b3-f" style="--z:9"></i><i class="b3-b" style="--z:9"></i></div><span class="b3-shadow"></span></div></div>
-        <div class="lpp-head"><span>Good evening, Ana</span><b>Week 4 of 12</b></div>
-        <div class="lpp-tiles"><div><span>Videos posted</span><b>9</b><i style="width:38%"></i></div><div><span>Subscribers</span><b>312</b><i style="width:31%;background:var(--good)"></i></div><div><span>Guide</span><b>12/32</b><i style="width:37%"></i></div></div>
+        <div class="lpp-head"><span>Good evening, Ana</span><b>Week 4 of 10</b></div>
+        <div class="lpp-tiles"><div><span>Videos posted</span><b>9</b><i style="width:38%"></i></div><div><span>Subscribers</span><b>312</b><i style="width:31%;background:var(--good)"></i></div><div><span>Guide</span><b>17/46</b><i style="width:37%"></i></div></div>
         <div class="lpb-chart"><svg class="lpp-chart" viewBox="0 0 300 110" preserveAspectRatio="none"><path d="M0 104 L60 98 L120 80 L180 62 L240 40 L300 20" fill="none" stroke="var(--ink-2)" stroke-width="1.5" stroke-dasharray="5 5" opacity=".6"/><path d="M0 104 L60 97 L120 84 L180 60 L215 44" fill="none" stroke="var(--blue)" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/><circle cx="215" cy="44" r="5" fill="var(--blue)"/></svg></div>
       </div>
     </div>
     <div class="lp-features">
-      <div class="lpf"><span class="lpf-ico"><svg class="ico"><use href="#i-list"/></svg></span><h3>A weekly guide</h3><p>32 steps across 12 weeks, each with the time, the cost, how to do it and links.</p></div>
+      <div class="lpf"><span class="lpf-ico"><svg class="ico"><use href="#i-list"/></svg></span><h3>A weekly guide</h3><p>46 steps across 10 weeks, each with the time, the cost, how to do it and links.</p></div>
       <div class="lpf"><span class="lpf-ico"><svg class="ico"><use href="#i-cash"/></svg></span><h3>An honest earnings check</h3><p>Real pay rates by niche, so you see what a channel can earn before you spend.</p></div>
       <div class="lpf"><span class="lpf-ico"><svg class="ico"><use href="#i-board"/></svg></span><h3>A channel studio</h3><p>Every video from idea to posted, with your weekly upload goal beside it.</p></div>
     </div>
     <div class="lp-how" id="lp-how">
       <h2>How it works</h2>
       <ol class="lp-steps"><li><b>Answer 7 quick questions</b><span>Your niche, budget and goal shape your dashboard.</span></li><li><b>Follow this week's steps</b><span>Open any step for the exact instructions.</span></li><li><b>Track every video</b><span>Move each one from idea to posted and log how it did.</span></li></ol>
-      <button type="button" class="btn bright big" id="lpStart2">Start my 12 weeks</button>
+      <button type="button" class="btn bright big" id="lpStart2">Start my 10 weeks</button>
     </div>
   </section>
 
