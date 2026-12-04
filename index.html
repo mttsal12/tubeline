@@ -13,7 +13,7 @@
 <style>
 /* Same shell as Flipline: sidebar on desktop, tab bar on phones, a blue head card with a ring, quiet panels, one loud yellow sticker. */
 :root{
-  --page:#F9F9F9; --surface:#FFFFFF; --ink:#0F0F0F; --ink-2:#606060; --line:#E2E2E2; --line-2:#F0F0F0;
+  --page:#F4F4F4; --surface:#FFFFFF; --ink:#0F0F0F; --ink-2:#606060; --line:#E2E2E2; --line-2:#F0F0F0;
   --red:#FF0033; --sticker:#CC0022; --sticker-ink:#FFFFFF; --link:#C70028;
   --blue:#E0002D; --pink:#606060; --lime:#8BE000; --head:linear-gradient(135deg,#D6002B 0%,#AD0023 100%); --head-ink:#FFFFFF;
   --good:#2F8A00; --good-bg:rgba(139,224,0,.2); --warn:#B85C00; --warn-bg:rgba(255,150,0,.16); --bad:#A8001F; --bad-bg:rgba(255,0,51,.1);
@@ -244,16 +244,6 @@ tr.total td{border-top:1.5px solid var(--ink);font-weight:700}
 .foot{display:flex;flex-direction:column;gap:10px;font-size:13.5px;color:var(--ink-2);padding-top:28px;margin-top:40px;border-top:1px solid var(--line)}
 .disclaimer{font-size:12.5px;line-height:1.5;max-width:90ch}
 
-@media (min-width:1100px){
-  body{padding-left:240px}
-  .bar{position:fixed;left:0;top:0;bottom:0;width:240px;border-bottom:none;border-right:1px solid var(--line);z-index:6}
-  .bar-in{flex-direction:column;align-items:stretch;height:100%;padding:22px 16px 18px;gap:22px;max-width:none}
-  .brand{padding:0 8px}
-  .nav{flex-direction:column;overflow:visible;flex:0 0 auto}
-  .nav a{padding:10px 12px;border-radius:10px}
-  .sync{margin-top:auto;align-self:flex-start}
-  main{padding-top:34px}
-}
 @media (max-width:1000px){.tiles{grid-template-columns:repeat(2,minmax(0,1fr))}.dash-grid,.dash-row2{grid-template-columns:1fr}}
 @media (max-width:900px){
   .deal{grid-template-columns:1fr}
@@ -377,12 +367,6 @@ input[type=text],input[type=url]{background:var(--surface);border:1.5px solid va
 body.on-welcome .bar{display:none}
 body.on-welcome{padding-left:0!important}
 body.public .nav a[href="#shorts"]{display:none}
-@media (min-width:1100px){
-  .side-links{display:flex;flex-direction:column;gap:2px;margin-top:auto}
-  .side-links a{padding:8px 12px;border-radius:10px;color:var(--ink-2);text-decoration:none;font-weight:600;font-size:14px}
-  .side-links a:hover,.side-links a[aria-current="page"]{background:var(--line-2);color:var(--ink)}
-  .side-links+.sync{margin-top:0}
-}
 @media (prefers-reduced-motion:no-preference){.toast{transition:opacity 220ms,transform 260ms var(--ease-out)}.switch span{transition:left 200ms var(--ease-out)}.wiz-step{animation:riseIn 320ms var(--ease-out)}}
 /* ===== motion layer: one easing family, short travel, transform and opacity only, all off under reduced motion ===== */
 :root{--ease-in:cubic-bezier(.55,.05,.67,.19);--ease-io:cubic-bezier(.65,0,.35,1)}
@@ -437,7 +421,6 @@ body.public .nav a[href="#shorts"]{display:none}
 .theme-btn:hover{color:var(--ink);border-color:var(--ink-2)}
 .theme-btn span{display:none}
 :root[data-theme=dark] .t-moon,:root:not([data-theme=dark]) .t-sun{display:none}
-@media (min-width:1100px){.bar .theme-btn{width:100%;justify-content:flex-start;padding:8px 12px}.bar .theme-btn span{display:inline}}
 .sheet button.sheet-item .ico{color:var(--ink-2)}
 /* the badge: Tubeline's own play mark, built from stacked layers so it has a real edge when it turns */
 .badge3d{--w:170px;width:var(--w);height:var(--w);position:relative;perspective:1400px;flex:none;pointer-events:none}
@@ -512,12 +495,6 @@ dialog.help-pop{margin:auto;width:min(460px,calc(100% - 32px))}
 .next-go{background:none;border:none;padding:0;font:inherit;color:inherit;text-align:left;cursor:pointer}
 .next-go:hover{text-decoration:underline}
 #openWeek{max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-@media (min-width:1100px){
-  .nav-g{display:block;font-size:11.5px;font-weight:700;letter-spacing:.08em;text-transform:uppercase;color:var(--ink-2);padding:14px 12px 4px}
-  .nav-g:first-child{padding-top:0}
-  .search-btn{width:100%}
-  .search-btn kbd{display:inline}
-}
 @media (max-width:759px){
   .bar-in .nav a:not(.pri){display:none}
   .bar-in .nav .more-btn{display:flex;flex:1 1 0;flex-direction:column;align-items:center;gap:3px;padding:6px 2px;font:600 10.5px var(--body);border-radius:10px;min-width:0;background:none;border:none;color:var(--ink-2);cursor:pointer}
@@ -606,8 +583,80 @@ body{background:radial-gradient(900px 520px at 88% -8%,color-mix(in srgb,var(--r
 .verdict{font-size:clamp(20px,5vw,30px)}
 .qsticker{padding:12px}.qsticker .q1{font-size:26px;max-width:100%;overflow-wrap:anywhere}
 .dh-left .badge3d{margin-bottom:22px}
-@media (max-width:759px){.bar{-webkit-backdrop-filter:none!important;backdrop-filter:none!important;background:var(--surface)}.bar-in .nav{background:color-mix(in srgb,var(--surface) 80%,transparent);-webkit-backdrop-filter:blur(20px) saturate(180%);backdrop-filter:blur(20px) saturate(180%)}.bar .sync{display:none}.toast{bottom:calc(env(safe-area-inset-bottom,0px) + 84px)}}
+@media (max-width:759px){.bar{-webkit-backdrop-filter:none!important;backdrop-filter:none!important;background:var(--surface)}.bar-in .nav{background:color-mix(in srgb,var(--surface) 94%,transparent);-webkit-backdrop-filter:blur(20px) saturate(180%);backdrop-filter:blur(20px) saturate(180%)}.bar .sync{display:none}.toast{bottom:calc(env(safe-area-inset-bottom,0px) + 84px)}}
 @media (max-width:480px){.vrow{grid-template-columns:1fr 1fr}}
+
+/* ===== Bento Glass: a glass bar on top, and every block of the page in its own cell of one grid ===== */
+main{max-width:1240px}
+.bar-in{max-width:1240px}
+@media (min-width:760px){
+  .bar{border-bottom:none;background:none;-webkit-backdrop-filter:none;backdrop-filter:none;padding-top:10px}
+  .bar-in{gap:12px;background:color-mix(in srgb,var(--surface) 92%,transparent);border:1px solid color-mix(in srgb,var(--ink) 10%,transparent);border-radius:999px;padding:8px 10px 8px 18px;margin:0 max(16px,env(safe-area-inset-right,0px)) 0 max(16px,env(safe-area-inset-left,0px));box-shadow:inset 0 1px 0 rgba(255,255,255,.5),0 14px 34px -22px rgba(0,0,0,.45);-webkit-backdrop-filter:blur(20px) saturate(180%);backdrop-filter:blur(20px) saturate(180%)}
+  :root[data-theme=dark] .bar-in{box-shadow:inset 0 1px 0 rgba(255,255,255,.1),0 14px 34px -22px #000;border-color:rgba(255,255,255,.12)}
+  .nav{order:1;gap:2px}.nav a{padding:8px 13px;font-size:14.5px}.nav a .ico{display:none}
+  .search-btn{order:2;border-radius:999px}.theme-btn{order:3;border-radius:999px}.sync{order:4;display:none}
+  main{padding-top:28px}
+}
+@media (min-width:1240px){.bar-in{margin-left:auto;margin-right:auto}.nav a .ico{display:block}}
+@media (min-width:1500px){.sync{display:inline-block}}
+@media (prefers-reduced-transparency:reduce),(prefers-contrast:more){.bar-in{background:var(--surface);-webkit-backdrop-filter:none;backdrop-filter:none}}
+.bento{display:grid;grid-template-columns:repeat(12,minmax(0,1fr));gap:16px}
+.cell{background:var(--surface);border:1px solid var(--line);border-radius:24px;padding:22px;display:flex;flex-direction:column;gap:12px;min-width:0}
+.cell>h3,.cell .side-head h3{font-family:var(--body);font-size:12.5px;font-weight:700;letter-spacing:.07em;text-transform:uppercase;color:var(--ink-2)}
+.b-head{background:var(--head);color:var(--head-ink);align-items:stretch;grid-column:span 6;grid-template-columns:minmax(0,1fr);border:none;padding:30px 32px;justify-content:center}
+.b-head h1{font-size:clamp(34px,4vw,52px)}
+.b-badge{grid-column:span 3;background:#0F0F0F;border-color:#0F0F0F;align-items:center;justify-content:center;min-height:250px;overflow:hidden}
+:root[data-theme=dark] .b-badge{background:#000;border-color:var(--line)}
+.b-badge .badge3d{--w:150px}
+.b-badge .b3-shadow{background:rgba(255,0,51,.4)}
+.b-ring{grid-column:span 3;align-items:center}
+.b-ring>h3{align-self:flex-start}
+.b-ring .dh-ring{width:176px;height:176px;margin:auto;box-shadow:none;background:none}
+.b-tiles{grid-column:1/-1;grid-template-columns:repeat(6,minmax(0,1fr));gap:16px}
+.b-tiles .tile{border-radius:24px;padding:18px}
+.b-tiles .tile .val{font-size:28px}
+.b-next,.b-quick,.b-pipe{grid-column:span 4}
+.b-weeks{grid-column:span 8;justify-content:space-between}
+.b-weeks .wk{height:52px;border-radius:12px}
+.b-pre{grid-column:span 4}
+.b-quick .qsticker{transform:none;width:auto;height:auto;border-radius:16px;align-items:flex-start;text-align:left;padding:14px 16px}
+.b-quick .qsticker .q1{font-size:30px}
+.b-pipe .pipe{grid-template-columns:repeat(2,minmax(0,1fr))}
+@media (max-width:1099px){
+  .b-head{grid-column:1/-1}.b-badge,.b-ring{grid-column:span 6}
+  .b-tiles{grid-template-columns:repeat(3,minmax(0,1fr))}
+  .b-next,.b-quick{grid-column:span 6}.b-pipe,.b-weeks,.b-pre{grid-column:1/-1}
+  .b-pipe .pipe{grid-template-columns:repeat(4,minmax(0,1fr))}
+}
+@media (max-width:640px){
+  .bento{gap:12px}.cell{padding:18px;border-radius:20px}
+  .b-head{padding:24px 20px}
+  .b-badge{min-height:170px}.b-badge .badge3d{--w:96px}
+  .b-ring .dh-ring{width:124px;height:124px;justify-self:center}
+  .b-tiles{grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}
+  .b-next,.b-quick{grid-column:1/-1}
+  .b-pipe .pipe{grid-template-columns:repeat(2,minmax(0,1fr))}
+  .b-weeks .weeks{grid-template-columns:repeat(6,minmax(0,1fr))}
+}
+/* welcome preview as cells */
+.lp-art{display:grid;grid-template-columns:repeat(6,minmax(0,1fr));gap:12px;align-items:stretch}
+.lpb-badge{grid-column:span 2;grid-row:span 2;background:#0F0F0F;border-radius:22px;display:grid;place-items:center;min-height:200px;overflow:hidden}
+:root[data-theme=dark] .lpb-badge{background:#000;border:1px solid var(--line)}
+.lp-art .lpb-badge .badge3d{--w:104px}
+.lp-art .b3-shadow{background:rgba(255,0,51,.4)}
+.lp-art .lpp-head{grid-column:span 4;border-radius:22px;align-items:center;padding:22px}
+.lp-art .lpp-tiles{grid-column:span 4;gap:12px}
+.lp-art .lpp-tiles div{background:var(--surface);border-radius:18px;padding:12px}
+.lpb-chart{grid-column:1/-1;background:var(--surface);border:1px solid var(--line);border-radius:22px;padding:16px}
+.lpf{border-radius:24px}
+@media (max-width:759px){.lpb-badge{grid-row:span 1}.lp-art .lpp-tiles{grid-column:1/-1}.lp-art .lpb-badge .badge3d{--w:80px}.lpb-badge{min-height:150px}.lp-art .lpp-head{flex-direction:column;align-items:flex-start;gap:4px}}
+@media (prefers-reduced-motion:no-preference){
+  .enter .bento>*{animation:cardIn 460ms var(--ease-out) both}
+  .bento>*:nth-child(2){animation-delay:40ms}.bento>*:nth-child(3){animation-delay:80ms}.bento>*:nth-child(4){animation-delay:120ms}.bento>*:nth-child(5){animation-delay:160ms}.bento>*:nth-child(6){animation-delay:200ms}.bento>*:nth-child(7){animation-delay:240ms}.bento>*:nth-child(8){animation-delay:280ms}.bento>*:nth-child(9){animation-delay:320ms}
+  .lp-art>*{animation:cardIn 600ms var(--ease-out) both}
+  .lp-art>*:nth-child(2){animation-delay:90ms}.lp-art>*:nth-child(3){animation-delay:180ms}.lp-art>*:nth-child(4){animation-delay:270ms}
+  .cell{transition:border-color 160ms,box-shadow 220ms}
+}
 </style>
 </head><body>
 <svg width="0" height="0" style="position:absolute" aria-hidden="true"><defs>
@@ -652,49 +701,42 @@ body{background:radial-gradient(900px 520px at 88% -8%,color-mix(in srgb,var(--r
 
 <main>
   <section class="page" id="view-home">
-    <div class="dash-head">
-      <div class="dh-left">
-        <div class="badge3d" aria-hidden="true"><div class="b3-spin"><i style="--z:-8"></i><i style="--z:-6"></i><i style="--z:-4"></i><i style="--z:-2"></i><i style="--z:0"></i><i style="--z:2"></i><i style="--z:4"></i><i style="--z:6"></i><i style="--z:8"></i><i class="b3-f" style="--z:9"></i><i class="b3-b" style="--z:9"></i></div><span class="b3-shadow"></span></div>
-        <p class="dh-date" id="dhDate"></p>
-        <h1 id="greet">Week 1 of 12</h1>
-        <p class="dh-sub" id="dhSub"></p>
-        <div class="dh-pills" id="dhPills"></div>
-        <div class="dh-actions">
-          <a class="btn bright" href="#plan" id="openWeek">Continue</a>
-          <a class="btn ghost-light" href="#money">Run the numbers</a>
-          <div class="start"><label for="startDate">Day 1</label><input type="date" id="startDate"><span class="small" id="dayLabel"></span></div>
-        </div>
-      </div>
-      <div class="dh-ring" id="ring" role="img" aria-label="Tasks done"></div>
-    </div>
-    <div class="dash-grid">
-      <div class="tiles" id="tiles"></div>
-      <aside class="dash-side">
-        <div class="panel pad side-card"><div class="side-head"><h3>Next up</h3><a href="#plan" class="small">Full guide</a></div><div id="nextList"></div></div>
-        <div class="panel pad side-card"><div class="side-head"><h3>Before every upload</h3></div><ol class="pre" id="preList"></ol></div>
-      </aside>
-    </div>
-    <div class="dash-row2">
-      <div class="panel pad quick">
-        <div class="side-head"><h3>Quick earnings check</h3><a href="#money" class="small">Open full calculator</a></div>
-        <div class="quick-body">
-          <div class="quick-form">
-            <div class="field"><label for="qViews">Views a month</label><input type="number" id="qViews" min="0" step="1000" placeholder="100000"></div>
-            <div class="field"><label for="qNiche">Niche</label><select id="qNiche"></select></div>
-            <p class="small muted" id="qMath">Ad revenue only, after YouTube's share, once the channel is in the Partner Program.</p>
+    <div class="bento">
+      <div class="dash-head cell b-head">
+        <div class="dh-left">
+          <p class="dh-date" id="dhDate"></p>
+          <h1 id="greet">Week 1 of 12</h1>
+          <p class="dh-sub" id="dhSub"></p>
+          <div class="dh-pills" id="dhPills"></div>
+          <div class="dh-actions">
+            <a class="btn bright" href="#plan" id="openWeek">Continue</a>
+            <a class="btn ghost-light" href="#money">Run the numbers</a>
+            <div class="start"><label for="startDate">Day 1</label><input type="date" id="startDate"><span class="small" id="dayLabel"></span></div>
           </div>
-          <div class="qsticker idle" id="qSticker" aria-live="polite"><span class="q1" id="qV">Type</span><span class="q2" id="qP">your views</span></div>
         </div>
       </div>
-      <div class="panel pad pipeline">
+      <div class="cell b-badge" aria-hidden="true"><div class="badge3d" aria-hidden="true"><div class="b3-spin"><i style="--z:-8"></i><i style="--z:-6"></i><i style="--z:-4"></i><i style="--z:-2"></i><i style="--z:0"></i><i style="--z:2"></i><i style="--z:4"></i><i style="--z:6"></i><i style="--z:8"></i><i class="b3-f" style="--z:9"></i><i class="b3-b" style="--z:9"></i></div><span class="b3-shadow"></span></div></div>
+      <div class="cell b-ring"><h3>Guide progress</h3><div class="dh-ring" id="ring" role="img" aria-label="Tasks done"></div></div>
+      <div class="tiles b-tiles" id="tiles"></div>
+      <div class="cell b-next"><div class="side-head"><h3>Next up</h3><a href="#plan" class="small">Full guide</a></div><div id="nextList"></div></div>
+      <div class="cell b-quick quick">
+        <div class="side-head"><h3>Quick earnings check</h3><a href="#money" class="small">Open full calculator</a></div>
+        <div class="field"><label for="qViews">Views a month</label><input type="number" id="qViews" min="0" step="1000" placeholder="100000"></div>
+        <div class="field"><label for="qNiche">Niche</label><select id="qNiche"></select></div>
+        <div class="qsticker idle" id="qSticker" aria-live="polite"><span class="q1" id="qV">Type</span><span class="q2" id="qP">your views</span></div>
+        <p class="small muted" id="qMath">Ad revenue only, after YouTube's share, once the channel is in the Partner Program.</p>
+      </div>
+      <div class="cell b-pipe pipeline">
         <div class="side-head"><h3>Video pipeline</h3><a href="#studio" class="small">Open the studio</a></div><p class="small muted" id="pipeNote"></p>
         <div class="segbar" id="pipeBar"></div>
         <div class="pipe" id="pipe"></div>
       </div>
-    </div>
-    <div class="row-gap">
-      <div class="week-legend"><h2 id="homeWeekTitle">Week 1</h2><span class="small muted" id="homeWeekGoal"></span></div>
-      <div class="weeks" id="weeks"></div>
+      <div class="cell b-weeks">
+        <h3>Your 12 weeks</h3>
+        <div class="week-legend"><h2 id="homeWeekTitle">Week 1</h2><span class="small muted" id="homeWeekGoal"></span></div>
+        <div class="weeks" id="weeks"></div>
+      </div>
+      <div class="cell b-pre"><div class="side-head"><h3>Before every upload</h3></div><ol class="pre" id="preList"></ol></div>
     </div>
   </section>
 
@@ -780,12 +822,10 @@ body{background:radial-gradient(900px 520px at 88% -8%,color-mix(in srgb,var(--r
         <p class="small muted" id="lpNote">Takes about a minute. No account, no credit card.</p>
       </div>
       <div class="lp-art" aria-hidden="true">
-        <div class="badge3d" aria-hidden="true"><div class="b3-spin"><i style="--z:-8"></i><i style="--z:-6"></i><i style="--z:-4"></i><i style="--z:-2"></i><i style="--z:0"></i><i style="--z:2"></i><i style="--z:4"></i><i style="--z:6"></i><i style="--z:8"></i><i class="b3-f" style="--z:9"></i><i class="b3-b" style="--z:9"></i></div><span class="b3-shadow"></span></div>
-      <div class="lp-preview">
+        <div class="lpb-badge"><div class="badge3d" aria-hidden="true"><div class="b3-spin"><i style="--z:-8"></i><i style="--z:-6"></i><i style="--z:-4"></i><i style="--z:-2"></i><i style="--z:0"></i><i style="--z:2"></i><i style="--z:4"></i><i style="--z:6"></i><i style="--z:8"></i><i class="b3-f" style="--z:9"></i><i class="b3-b" style="--z:9"></i></div><span class="b3-shadow"></span></div></div>
         <div class="lpp-head"><span>Good evening, Ana</span><b>Week 4 of 12</b></div>
         <div class="lpp-tiles"><div><span>Videos posted</span><b>9</b><i style="width:38%"></i></div><div><span>Subscribers</span><b>312</b><i style="width:31%;background:var(--good)"></i></div><div><span>Guide</span><b>12/32</b><i style="width:37%"></i></div></div>
-        <svg class="lpp-chart" viewBox="0 0 300 110" preserveAspectRatio="none"><path d="M0 104 L60 98 L120 80 L180 62 L240 40 L300 20" fill="none" stroke="var(--ink-2)" stroke-width="1.5" stroke-dasharray="5 5" opacity=".6"/><path d="M0 104 L60 97 L120 84 L180 60 L215 44" fill="none" stroke="var(--blue)" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/><circle cx="215" cy="44" r="5" fill="var(--blue)"/></svg>
-      </div>
+        <div class="lpb-chart"><svg class="lpp-chart" viewBox="0 0 300 110" preserveAspectRatio="none"><path d="M0 104 L60 98 L120 80 L180 62 L240 40 L300 20" fill="none" stroke="var(--ink-2)" stroke-width="1.5" stroke-dasharray="5 5" opacity=".6"/><path d="M0 104 L60 97 L120 84 L180 60 L215 44" fill="none" stroke="var(--blue)" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/><circle cx="215" cy="44" r="5" fill="var(--blue)"/></svg></div>
       </div>
     </div>
     <div class="lp-features">
