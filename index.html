@@ -4,29 +4,29 @@
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src https://fonts.gstatic.com; img-src 'self' data:; connect-src https://gsxrhrlznsgyrxmjexsh.supabase.co; manifest-src 'self'; base-uri 'none'; form-action 'none'; object-src 'none'">
 <meta name="referrer" content="no-referrer">
 <meta name="description" content="A free 12-week guide to starting an AI YouTube automation channel: weekly steps, an honest earnings check, costs and a video board.">
-<meta name="theme-color" content="#F3F5FC" media="(prefers-color-scheme: light)">
-<meta name="theme-color" content="#0A0F24" media="(prefers-color-scheme: dark)">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="theme-color" content="#FFFFFF">
+<script src="theme.js"></script>
 <title>Tubeline</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,500;12..96,700;12..96,800&family=Instrument+Sans:wght@400;500;600;700&display=swap">
 <style>
 /* Same shell as Flipline: sidebar on desktop, tab bar on phones, a blue head card with a ring, quiet panels, one loud yellow sticker. */
 :root{
-  --page:#F3F5FC; --surface:#FFFFFF; --ink:#0E1430; --ink-2:#4A5476; --line:#D9DEEE; --line-2:#ECEFF8;
-  --sticker:#FFD60A; --sticker-ink:#231A00; --link:#2F6BFF;
-  --blue:#2F6BFF; --pink:#FF3D81; --lime:#8BE000; --head:#2F6BFF; --head-ink:#FFFFFF;
-  --good:#2F8A00; --good-bg:rgba(139,224,0,.2); --warn:#B85C00; --warn-bg:rgba(255,150,0,.16); --bad:#D81B60; --bad-bg:rgba(255,61,129,.12);
+  --page:#F9F9F9; --surface:#FFFFFF; --ink:#0F0F0F; --ink-2:#606060; --line:#E2E2E2; --line-2:#F0F0F0;
+  --red:#FF0033; --sticker:#E0002D; --sticker-ink:#FFFFFF; --link:#C70028;
+  --blue:#E0002D; --pink:#606060; --lime:#8BE000; --head:linear-gradient(135deg,#F5002F 0%,#C70028 100%); --head-ink:#FFFFFF;
+  --good:#2F8A00; --good-bg:rgba(139,224,0,.2); --warn:#B85C00; --warn-bg:rgba(255,150,0,.16); --bad:#A8001F; --bad-bg:rgba(255,0,51,.1);
   --display:"Bricolage Grotesque","Arial Narrow",system-ui,sans-serif;
   --body:"Instrument Sans",system-ui,-apple-system,"Segoe UI",sans-serif;
   --ease-out:cubic-bezier(.16,1,.3,1); --spring:cubic-bezier(.34,1.56,.64,1);
   color-scheme:light;
 }
-@media (prefers-color-scheme:dark){:root{
-  --page:#0A0F24; --surface:#131A38; --ink:#EEF1FF; --ink-2:#A6B0D8; --line:#27305C; --line-2:#1B2348;
-  --link:#7DA2FF; --blue:#5B8CFF; --pink:#FF5C97; --lime:#A6F23A; --head:#2A4FD8;
-  --good:#A6F23A; --good-bg:rgba(166,242,58,.15); --warn:#FFB547; --warn-bg:rgba(255,181,71,.15); --bad:#FF6B9B; --bad-bg:rgba(255,92,151,.15);
-  color-scheme:dark}}
+:root[data-theme=dark]{
+  --page:#0F0F0F; --surface:#1C1C1C; --ink:#F1F1F1; --ink-2:#AAAAAA; --line:#3A3A3A; --line-2:#272727;
+  --sticker:#D9002B; --link:#FF6B81; --blue:#FF4E45; --pink:#AAAAAA; --lime:#A6F23A; --head:linear-gradient(135deg,#E0002D 0%,#8F001C 100%);
+  --good:#A6F23A; --good-bg:rgba(166,242,58,.15); --warn:#FFB547; --warn-bg:rgba(255,181,71,.15); --bad:#FF8093; --bad-bg:rgba(255,36,69,.16);
+  color-scheme:dark}
 *{box-sizing:border-box}
 [hidden]{display:none!important}
 html{scroll-padding-top:72px}
@@ -70,7 +70,7 @@ input:focus,select:focus{border-color:var(--ink)}
 
 /* home */
 .dash-head{background:var(--head);color:var(--head-ink);border-radius:24px;padding:30px 32px;display:grid;grid-template-columns:minmax(0,1fr) auto;gap:28px;align-items:center;position:relative;overflow:hidden;isolation:isolate}
-.dash-head::before{content:"";position:absolute;right:-60px;top:-80px;width:280px;height:280px;border-radius:50%;background:var(--sticker);opacity:.95;z-index:-1}
+.dash-head::before{content:"";position:absolute;right:-60px;top:-80px;width:280px;height:280px;border-radius:50%;background:#fff;opacity:.13;z-index:-1}
 .dh-left{display:flex;flex-direction:column;gap:10px;min-width:0}
 .dh-date{font-weight:600;opacity:.85}
 .dash-head h1{font-size:clamp(36px,5vw,60px);line-height:1;font-weight:800}
@@ -81,7 +81,7 @@ input:focus,select:focus{border-color:var(--ink)}
 .dh-actions{display:flex;flex-wrap:wrap;gap:10px;align-items:center;margin-top:6px}
 .start{display:flex;flex-wrap:wrap;align-items:center;gap:8px;margin-left:4px}
 .start label{font-weight:600}
-.start input{background:rgba(255,255,255,.95);color:#0E1430;border-color:transparent}
+.start input{background:rgba(255,255,255,.95);color:#0F0F0F;border-color:transparent}
 .dh-ring{width:168px;height:168px;flex:none;display:grid;place-items:center;position:relative;background:var(--surface);border-radius:50%;box-shadow:0 18px 40px -18px rgba(0,0,0,.45)}
 .dh-ring svg{position:absolute;inset:0;width:100%;height:100%;transform:rotate(-90deg)}
 .dh-ring .rc{display:flex;flex-direction:column;align-items:center}
@@ -183,8 +183,8 @@ input:focus,select:focus{border-color:var(--ink)}
   -webkit-mask:radial-gradient(circle 7px at 50% 100%,transparent 6.5px,#000 7px) 0 0/18px 100% repeat-x;mask:radial-gradient(circle 7px at 50% 100%,transparent 6.5px,#000 7px) 0 0/18px 100% repeat-x}
 .receipt-head{display:flex;justify-content:space-between;gap:12px;align-items:flex-start;padding-bottom:14px;border-bottom:1.5px dashed var(--line)}
 .verdict{font-family:var(--display);font-weight:800;font-size:30px;line-height:1;padding:8px 14px;border-radius:10px;transform:rotate(-4deg);white-space:nowrap}
-.verdict.buy{background:var(--good);color:#fff} .verdict.close{background:var(--sticker);color:var(--sticker-ink)} .verdict.pass{background:var(--bad);color:#fff}
-@media (prefers-color-scheme:dark){.verdict.buy{color:#132400}}
+.verdict.buy{background:var(--good);color:#fff} .verdict.close{background:var(--warn);color:#fff} .verdict.pass{background:var(--bad);color:#fff}
+:root[data-theme=dark] .verdict.buy{color:#132400}
 .lines{display:grid;grid-template-columns:1fr auto;gap:6px 16px;padding:16px 0;border-bottom:1.5px dashed var(--line);font-size:15px}
 .lines .tot{font-weight:700;font-size:17px;padding-top:6px;border-top:1px solid var(--line-2)}
 .figs{display:grid;grid-template-columns:1fr 1fr;gap:12px;padding:16px 0;border-bottom:1.5px dashed var(--line)}
@@ -340,7 +340,7 @@ input[type=text],input[type=url]{background:var(--surface);border:1.5px solid va
 .lp-lead{font-size:19px;color:var(--ink-2);max-width:48ch}
 .lp-cta{display:flex;gap:12px;flex-wrap:wrap}
 .btn.big{padding:15px 22px;font-size:16px;border-radius:12px;text-decoration:none}
-.lp-preview{position:relative;background:var(--surface);border:1px solid var(--line);border-radius:24px;padding:22px;box-shadow:0 30px 60px -36px rgba(14,20,48,.45);display:flex;flex-direction:column;gap:14px}
+.lp-preview{position:relative;background:var(--surface);border:1px solid var(--line);border-radius:24px;padding:22px;box-shadow:0 30px 60px -36px rgba(0,0,0,.4);display:flex;flex-direction:column;gap:14px}
 .lpp-head{display:flex;justify-content:space-between;align-items:baseline;gap:10px;background:var(--head);color:var(--head-ink);border-radius:14px;padding:16px 18px;font-family:var(--display);font-size:20px;font-weight:800}
 .lpp-head b{font-family:var(--body);font-size:13px;font-weight:600;opacity:.85}
 .lpp-tiles{display:grid;grid-template-columns:repeat(3,1fr);gap:10px}
@@ -349,7 +349,7 @@ input[type=text],input[type=url]{background:var(--surface);border:1.5px solid va
 .lpp-tiles b{font-family:var(--display);font-size:22px;font-weight:800}
 .lpp-tiles i{display:block;height:5px;border-radius:3px;background:var(--blue)}
 .lpp-chart{width:100%;height:110px}
-.lpp-sticker{position:absolute;right:-18px;top:-22px;width:96px;height:96px;border-radius:50%;background:var(--lime);color:#132400;display:flex;flex-direction:column;align-items:center;justify-content:center;font-family:var(--display);font-weight:800;font-size:26px;line-height:1;transform:rotate(-8deg);box-shadow:0 14px 28px -14px rgba(0,0,0,.5)}
+.lpp-sticker{position:absolute;left:-18px;bottom:-26px;width:96px;height:96px;border-radius:50%;background:var(--ink);color:var(--surface);display:flex;flex-direction:column;align-items:center;justify-content:center;font-family:var(--display);font-weight:800;font-size:26px;line-height:1;transform:rotate(-8deg);box-shadow:0 14px 28px -14px rgba(0,0,0,.5)}
 .lpp-sticker small{font-family:var(--body);font-size:11px;font-weight:700;margin-top:3px}
 .lp-features{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:18px}
 .lpf{display:flex;flex-direction:column;gap:8px;padding:22px;border-radius:18px;background:var(--surface);border:1px solid var(--line)}
@@ -426,8 +426,54 @@ body.public .nav a[href="#shorts"]{display:none}
   .faq details[open] p{animation:riseIn 300ms var(--ease-out)}
   .pill{transition:background-color 200ms,color 200ms}
   /* reveal on scroll, where the browser can drive it from the scroll position */
-  @supports (animation-timeline:view()){
-    .month,.lp-how,.job,.rung{animation:riseIn linear both;animation-timeline:view();animation-range:entry 0% entry 40%}
+}
+
+/* ===== red and white: theme switch, 3D play badge, scroll motion ===== */
+.dash-head .btn.bright{background:#fff;color:#0F0F0F}
+.dash-head{box-shadow:0 30px 60px -40px var(--red)}
+.prep-tip{background:color-mix(in srgb,var(--blue) 9%,var(--surface));color:var(--ink);border-left:4px solid var(--blue)}
+.btn.bright{box-shadow:0 10px 24px -12px var(--red)}
+.theme-btn{display:inline-flex;align-items:center;justify-content:center;gap:8px;min-width:40px;min-height:40px;padding:8px 10px;border:1.5px solid var(--line);border-radius:10px;background:var(--surface);color:var(--ink-2);font:600 14px var(--body);cursor:pointer;white-space:nowrap}
+.theme-btn:hover{color:var(--ink);border-color:var(--ink-2)}
+.theme-btn span{display:none}
+:root[data-theme=dark] .t-moon,:root:not([data-theme=dark]) .t-sun{display:none}
+.theme-btn.float{position:fixed;top:calc(14px + env(safe-area-inset-top,0px));right:max(16px,env(safe-area-inset-right,0px));z-index:6;border-radius:999px;box-shadow:0 8px 24px -14px rgba(0,0,0,.5)}
+body:not(.on-welcome) .theme-btn.float{display:none}
+@media (min-width:1100px){.bar .theme-btn{width:100%;justify-content:flex-start;padding:8px 12px}.bar .theme-btn span{display:inline}}
+.sheet button.sheet-item .ico{color:var(--ink-2)}
+/* the badge: Tubeline's own play mark, built from stacked layers so it has a real edge when it turns */
+.badge3d{--w:170px;width:var(--w);height:var(--w);position:relative;perspective:1400px;flex:none;pointer-events:none}
+.b3-spin{position:absolute;inset:0;transform-style:preserve-3d;transform:rotateY(-28deg) rotateX(8deg)}
+.b3-spin i{position:absolute;inset:0;border-radius:28%;background:#B80025;transform:translateZ(calc(var(--z)*var(--w)/150))}
+.b3-spin i.b3-f,.b3-spin i.b3-b{background:linear-gradient(155deg,#FF5C77 0%,#FF0033 38%,#D6002B 100%);backface-visibility:hidden;box-shadow:inset 0 0 0 1.5px rgba(255,255,255,.22)}
+.b3-spin i.b3-b{transform:rotateY(180deg) translateZ(calc(var(--z)*var(--w)/150))}
+.b3-spin i.b3-f::after,.b3-spin i.b3-b::after{content:"";position:absolute;left:38%;top:22%;width:30%;height:36%;background:#fff;clip-path:polygon(0 0,100% 50%,0 100%)}
+.b3-spin i.b3-f::before,.b3-spin i.b3-b::before{content:"";position:absolute;left:28%;right:28%;top:70%;height:7%;border-radius:99px;background:#fff}
+.b3-shadow{position:absolute;left:14%;right:14%;bottom:-26%;height:14%;border-radius:50%;background:rgba(0,0,0,.28);filter:blur(10px)}
+:root[data-theme=dark] .b3-shadow{background:rgba(255,0,51,.35)}
+.lp-preview .badge3d{position:absolute;right:-34px;top:-104px;z-index:2}
+.dh-left .badge3d{--w:76px;margin-bottom:14px}
+.dh-left .b3-shadow{background:rgba(0,0,0,.3)}
+.progress{position:fixed;left:0;right:0;top:0;height:3px;background:var(--red);transform-origin:0 50%;transform:scaleX(0);z-index:20;pointer-events:none}
+@media (max-width:759px){.lp-preview .badge3d{--w:112px;right:-6px;top:-74px}.lp-hero{grid-template-columns:minmax(0,1fr);gap:96px}.lp-features,.lp-steps{grid-template-columns:minmax(0,1fr)}.lp h1{font-size:clamp(34px,10vw,44px)}}
+@media (prefers-reduced-motion:no-preference){
+  html{scroll-behavior:smooth}
+  .badge3d{animation:b3float 4.5s ease-in-out infinite alternate}
+  .b3-spin{animation:b3spin 9s linear infinite}
+  .badge3d.off,.badge3d.off *{animation-play-state:paused}
+  .b3-shadow{animation:b3shadow 4.5s ease-in-out infinite alternate}
+  @keyframes b3spin{from{transform:rotateX(8deg) rotateY(0)}to{transform:rotateX(8deg) rotateY(360deg)}}
+  @keyframes b3float{from{translate:0 6px}to{translate:0 -10px}}
+  @keyframes b3shadow{from{scale:1;opacity:1}to{scale:.82;opacity:.6}}
+  .rv{opacity:0;transform:translateY(30px) scale(.975);transition:opacity 700ms var(--ease-out),transform 900ms var(--ease-out)!important}
+  .rv.in{opacity:1;transform:none}
+  html.theming::view-transition-old(root){animation:none;mix-blend-mode:normal}
+  html.theming::view-transition-new(root){animation:fadeIn 320ms both;mix-blend-mode:normal}
+  @supports (animation-timeline:scroll()){
+    .progress{animation:grow linear both;animation-timeline:scroll(root)}
+    @keyframes grow{to{transform:scaleX(1)}}
+    .lp-hero{animation:heroOut linear both;animation-timeline:view();animation-range:exit 10% exit 90%}
+    @keyframes heroOut{to{opacity:.15;transform:scale(.94) translateY(-24px)}}
   }
 }
 /* ===== getting around: grouped sidebar, phone tab bar with More, search, page help ===== */
@@ -532,15 +578,20 @@ div.tile{cursor:default}
 <symbol id="i-clip" viewBox="0 0 24 24"><path d="M7 3h10a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2zM10.5 9v6l5-3z"/></symbol>
 <symbol id="i-board" viewBox="0 0 24 24"><path d="M4 5h16v14H4zM9.300 5v14M14.700 5v14M4 10h5.300M9.300 13h5.400M14.700 9h5.300"/></symbol>
 <symbol id="i-help" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M9.5 9.5a2.5 2.5 0 1 1 3.6 2.2c-.7.4-1.100 1-1.100 1.800M12 17h.01"/></symbol>
+<symbol id="i-sun" viewBox="0 0 24 24"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"/></symbol>
+<symbol id="i-moon" viewBox="0 0 24 24"><path d="M20 14.5A8 8 0 0 1 9.5 4a8 8 0 1 0 10.5 10.5z"/></symbol>
 <symbol id="i-more" viewBox="0 0 24 24"><path d="M5 12h.01M12 12h.01M19 12h.01"/></symbol>
 <symbol id="i-search" viewBox="0 0 24 24"><circle cx="11" cy="11" r="6.5"/><path d="M16 16l4 4"/></symbol>
 <symbol id="i-lock" viewBox="0 0 24 24"><rect x="5" y="11" width="14" height="9" rx="2"/><path d="M8 11V8a4 4 0 0 1 8 0v3"/></symbol>
 <symbol id="i-book" viewBox="0 0 24 24"><path d="M5 4h11a3 3 0 0 1 3 3v13H8a3 3 0 0 1-3-3zM5 17a3 3 0 0 1 3-3h11"/></symbol>
 </defs></svg>
 
+<div class="progress" aria-hidden="true"></div>
+<button type="button" class="theme-btn float" data-theme-btn><svg class="ico t-moon" aria-hidden="true"><use href="#i-moon"/></svg><svg class="ico t-sun" aria-hidden="true"><use href="#i-sun"/></svg><span></span></button>
 <header class="bar"><div class="bar-in">
-  <a class="brand" href="#home" aria-label="Tubeline home"><svg class="logo-mark" viewBox="0 0 32 32" aria-hidden="true"><rect x="2" y="2" width="28" height="28" rx="9" fill="var(--blue)"/><path d="M12.500 10.500v11l9.500-5.500z" fill="#fff"/><circle cx="24.500" cy="8" r="3" fill="var(--sticker)"/></svg><span>Tubeline</span></a>
+  <a class="brand" href="#home" aria-label="Tubeline home"><svg class="logo-mark" viewBox="0 0 32 32" aria-hidden="true"><rect x="2" y="2" width="28" height="28" rx="9" fill="var(--red)"/><path d="M12.5 8v10l8.5-5z" fill="#fff"/><rect x="10" y="22" width="12" height="2.4" rx="1.2" fill="#fff"/></svg><span>Tubeline</span></a>
   <button type="button" class="search-btn" id="searchBtn" aria-haspopup="dialog" aria-keyshortcuts="Control+K Meta+K"><svg class="ico" aria-hidden="true"><use href="#i-search"/></svg><span>Search</span><kbd>Ctrl K</kbd></button>
+  <button type="button" class="theme-btn" data-theme-btn><svg class="ico t-moon" aria-hidden="true"><use href="#i-moon"/></svg><svg class="ico t-sun" aria-hidden="true"><use href="#i-sun"/></svg><span></span></button>
   <nav class="nav" aria-label="Pages">
     <span class="nav-g" aria-hidden="true">Do</span>
     <a href="#home" class="pri"><svg class="ico"><use href="#i-home"/></svg>Home</a>
@@ -563,6 +614,7 @@ div.tile{cursor:default}
   <section class="page" id="view-home">
     <div class="dash-head">
       <div class="dh-left">
+        <div class="badge3d" aria-hidden="true"><div class="b3-spin"><i style="--z:-8"></i><i style="--z:-6"></i><i style="--z:-4"></i><i style="--z:-2"></i><i style="--z:0"></i><i style="--z:2"></i><i style="--z:4"></i><i style="--z:6"></i><i style="--z:8"></i><i class="b3-f" style="--z:9"></i><i class="b3-b" style="--z:9"></i></div><span class="b3-shadow"></span></div>
         <p class="dh-date" id="dhDate"></p>
         <h1 id="greet">Week 1 of 12</h1>
         <p class="dh-sub" id="dhSub"></p>
@@ -681,13 +733,14 @@ div.tile{cursor:default}
   <section class="page lp" id="view-welcome" hidden>
     <div class="lp-hero">
       <div class="lp-copy">
-        <span class="brand lp-brand"><svg class="logo-mark" viewBox="0 0 32 32" aria-hidden="true"><rect x="2" y="2" width="28" height="28" rx="9" fill="var(--blue)"/><path d="M12.5 10.5v11l9.5-5.5z" fill="#fff"/><circle cx="24.5" cy="8" r="3" fill="var(--sticker)"/></svg><span class="brand-text">Tubeline</span></span>
+        <span class="brand lp-brand"><svg class="logo-mark" viewBox="0 0 32 32" aria-hidden="true"><rect x="2" y="2" width="28" height="28" rx="9" fill="var(--red)"/><path d="M12.5 8v10l8.5-5z" fill="#fff"/><rect x="10" y="22" width="12" height="2.4" rx="1.2" fill="#fff"/></svg><span class="brand-text">Tubeline</span></span>
         <h1>Build an AI YouTube channel, one clear week at a time.</h1>
         <p class="lp-lead">Tubeline turns YouTube automation into a 12-week plan: what to do this week, what it costs, and what it can honestly earn.</p>
         <div class="lp-cta"><button type="button" class="btn bright big" id="lpStart">Start my 12 weeks</button><button type="button" class="btn ghost big" id="lpHowBtn">See how it works</button></div>
         <p class="small muted" id="lpNote">Takes about a minute. No account, no credit card.</p>
       </div>
       <div class="lp-preview" aria-hidden="true">
+        <div class="badge3d" aria-hidden="true"><div class="b3-spin"><i style="--z:-8"></i><i style="--z:-6"></i><i style="--z:-4"></i><i style="--z:-2"></i><i style="--z:0"></i><i style="--z:2"></i><i style="--z:4"></i><i style="--z:6"></i><i style="--z:8"></i><i class="b3-f" style="--z:9"></i><i class="b3-b" style="--z:9"></i></div><span class="b3-shadow"></span></div>
         <div class="lpp-head"><span>Good evening, Ana</span><b>Week 4 of 12</b></div>
         <div class="lpp-tiles"><div><span>Videos posted</span><b>9</b><i style="width:38%"></i></div><div><span>Subscribers</span><b>312</b><i style="width:31%;background:var(--good)"></i></div><div><span>Guide</span><b>12/32</b><i style="width:37%"></i></div></div>
         <svg class="lpp-chart" viewBox="0 0 300 110" preserveAspectRatio="none"><path d="M0 104 L60 98 L120 80 L180 62 L240 40 L300 20" fill="none" stroke="var(--ink-2)" stroke-width="1.5" stroke-dasharray="5 5" opacity=".6"/><path d="M0 104 L60 97 L120 84 L180 60 L215 44" fill="none" stroke="var(--blue)" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/><circle cx="215" cy="44" r="5" fill="var(--blue)"/></svg>

@@ -283,7 +283,7 @@ function renderPrivacy(){const b=$('#pvBody');b.textContent='';const on=!!(windo
     b.appendChild(el('div',{style:'display:flex;flex-wrap:wrap;gap:10px'},[bk,rs,pick]));
     h('Erase your data');b.appendChild(el('p',{text:"This deletes everything Tubeline saved in this browser and starts you over. It can't be undone."}));
     const er=el('button',{type:'button',class:'btn danger',text:'Erase everything on this device'});let armed=false;
-    er.addEventListener('click',()=>{if(!armed){armed=true;er.textContent='Click again to erase for good';setTimeout(()=>{armed=false;er.textContent='Erase everything on this device'},4000);return}try{[KEY,'ap-share','ap-lastping','ap-device'].forEach(k=>localStorage.removeItem(k))}catch(e){}location.hash='welcome';location.reload()});
+    er.addEventListener('click',()=>{if(!armed){armed=true;er.textContent='Click again to erase for good';setTimeout(()=>{armed=false;er.textContent='Erase everything on this device'},4000);return}try{[KEY,'ap-share','ap-lastping','ap-device','tl-theme'].forEach(k=>localStorage.removeItem(k))}catch(e){}location.hash='welcome';location.reload()});
     b.appendChild(er)}
   else{
     h('What this workspace saves');ul(['Your ticked steps, videos, channel details, numbers and welcome answers are saved to this page in your Claude account, with a copy in this browser.','The Shorts maker keeps its queue, the clips and their titles and descriptions here too.']);
@@ -323,10 +323,26 @@ function splitWords(){
 }
 let shown='';
 function go(){
-  const page=()=>{route();const h=(VIEWS.find(v=>{const e=$('#view-'+v);return e&&!e.hidden}))||'home';markMore();if(h!==shown){shown=h;const el=$('#view-'+h);el.classList.add('enter');setTimeout(()=>el.classList.remove('enter'),1100);countUp(el)}};
+  const page=()=>{route();const h=(VIEWS.find(v=>{const e=$('#view-'+v);return e&&!e.hidden}))||'home';markMore();if(h!==shown){shown=h;const el=$('#view-'+h);el.classList.add('enter');setTimeout(()=>el.classList.remove('enter'),1100);countUp(el);requestAnimationFrame(()=>reveal(el))}};
   if(document.startViewTransition&&!calm.matches&&shown){document.startViewTransition(page)}else page();
 }
 addEventListener('hashchange',go);
+
+/* ---- theme: light or dark, kept on this device ---- */
+function themeUi(){const dark=document.documentElement.dataset.theme==='dark';
+  $$('[data-theme-btn]').forEach(b=>{const t=dark?'Light mode':'Dark mode';b.setAttribute('aria-label','Switch to '+t.toLowerCase());b.title=t;const sp=b.querySelector('span');if(sp)sp.textContent=t});
+  const m=$('meta[name="theme-color"]');if(m)m.content=dark?'#0F0F0F':'#FFFFFF'}
+function themeFlip(){const T=window.TL_THEME;if(!T)return;const d=document.documentElement,f=()=>{T.toggle();themeUi()};
+  if(document.startViewTransition&&!calm.matches){d.classList.add('theming');document.startViewTransition(f).finished.finally(()=>d.classList.remove('theming'))}else f()}
+document.addEventListener('click',e=>{if(e.target.closest('[data-theme-btn]'))themeFlip()});
+matchMedia('(prefers-color-scheme:dark)').addEventListener('change',()=>setTimeout(themeUi,0));
+themeUi();
+
+/* ---- things below the fold rise into place the first time they are scrolled to ---- */
+const io=('IntersectionObserver' in window)?new IntersectionObserver(es=>es.forEach(e=>{if(!e.isIntersecting)return;const n=e.target;io.unobserve(n);n.classList.add('in');setTimeout(()=>n.classList.remove('rv','in'),1000)}),{rootMargin:'0px 0px -6% 0px'}):null;
+if(io){const bo=new IntersectionObserver(es=>es.forEach(e=>e.target.classList.toggle('off',!e.isIntersecting)));$$('.badge3d').forEach(b=>bo.observe(b))}
+function reveal(root){if(!io||calm.matches||!root)return;
+  root.querySelectorAll('.panel,.lpf,.lp-steps li,.lp-how>h2,.month,.faq details,.tile').forEach(n=>{if(n.classList.contains('rv'))return;const r=n.getBoundingClientRect();if(!r.height||r.top<innerHeight*.94)return;n.classList.add('rv');io.observe(n)})}
 
 /* ---- getting around ---- */
 function goToTask(id){
@@ -343,11 +359,12 @@ function closeOnBackdrop(d){d.addEventListener('click',e=>{if(e.target===d)d.clo
 
 /* phone: three tabs and a More sheet */
 const moreSheet=$('#moreSheet'),moreBtn=$('#moreBtn');
-function fillMore(){const L=$('#moreList');L.textContent='';
-  $$('.nav a:not(.pri),.side-links a').forEach(a=>{const c=a.cloneNode(true);c.removeAttribute('class');if(!c.querySelector('svg'))c.insertAdjacentHTML('afterbegin','<svg class="ico" aria-hidden="true"><use href="#i-lock"/></svg>');L.appendChild(c)})}
+function fillMore(){const L=$('#moreList');L.textContent='';const dk=document.documentElement.dataset.theme==='dark';
+  $$('.nav a:not(.pri),.side-links a').forEach(a=>{const c=a.cloneNode(true);c.removeAttribute('class');if(!c.querySelector('svg'))c.insertAdjacentHTML('afterbegin','<svg class="ico" aria-hidden="true"><use href="#i-lock"/></svg>');L.appendChild(c)});
+  const tb=el('button',{type:'button',class:'sheet-item','data-theme-btn':''});tb.innerHTML='<svg class="ico" aria-hidden="true"><use href="#i-'+(dk?'sun':'moon')+'"/></svg>';tb.appendChild(document.createTextNode(dk?'Light mode':'Dark mode'));L.appendChild(tb)}
 moreBtn.addEventListener('click',()=>{fillMore();moreSheet.showModal();moreBtn.setAttribute('aria-expanded','true')});
 moreSheet.addEventListener('close',()=>{moreBtn.setAttribute('aria-expanded','false')});
-moreSheet.addEventListener('click',e=>{if(e.target.closest('a'))moreSheet.close()});
+moreSheet.addEventListener('click',e=>{if(e.target.closest('a,button'))moreSheet.close()});
 closeOnBackdrop(moreSheet);
 function markMore(){const cur=$('.nav a[aria-current="page"],.side-links a[aria-current="page"]');moreBtn.classList.toggle('on',!!cur&&!cur.classList.contains('pri'))}
 

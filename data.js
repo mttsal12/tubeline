@@ -282,5 +282,5 @@ faq: [
   ["When should I give up on a niche?", "Nobody in the videos gives a number. This guide's own rule: decide at 12 videos and again at about 24, and switch niche only once while keeping your workflow."]
 ],
 footLine: "Built 3 December 2026 from 8 video transcripts, YouTube Help pages and two written data sources.",
-disclaimer: "Not financial advice. Income figures quoted from videos are the creators' own claims unless marked as measured. Weekly targets and the checkpoint rules are this guide's suggestions. YouTube's policies change; check the linked pages before you apply."
+disclaimer: "Not financial advice. Income figures quoted from videos are the creators' own claims unless marked as measured. Weekly targets and the checkpoint rules are this guide's suggestions. YouTube's policies change; check the linked pages before you apply. Tubeline is not affiliated with, endorsed or sponsored by YouTube or Google. YouTube is a trademark of Google LLC."
 };
