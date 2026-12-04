@@ -14,8 +14,8 @@
 /* Same shell as Flipline: sidebar on desktop, tab bar on phones, a blue head card with a ring, quiet panels, one loud yellow sticker. */
 :root{
   --page:#F9F9F9; --surface:#FFFFFF; --ink:#0F0F0F; --ink-2:#606060; --line:#E2E2E2; --line-2:#F0F0F0;
-  --red:#FF0033; --sticker:#E0002D; --sticker-ink:#FFFFFF; --link:#C70028;
-  --blue:#E0002D; --pink:#606060; --lime:#8BE000; --head:linear-gradient(135deg,#F5002F 0%,#C70028 100%); --head-ink:#FFFFFF;
+  --red:#FF0033; --sticker:#CC0022; --sticker-ink:#FFFFFF; --link:#C70028;
+  --blue:#E0002D; --pink:#606060; --lime:#8BE000; --head:linear-gradient(135deg,#D6002B 0%,#AD0023 100%); --head-ink:#FFFFFF;
   --good:#2F8A00; --good-bg:rgba(139,224,0,.2); --warn:#B85C00; --warn-bg:rgba(255,150,0,.16); --bad:#A8001F; --bad-bg:rgba(255,0,51,.1);
   --display:"Bricolage Grotesque","Arial Narrow",system-ui,sans-serif;
   --body:"Instrument Sans",system-ui,-apple-system,"Segoe UI",sans-serif;
@@ -576,7 +576,7 @@ body{background:radial-gradient(900px 520px at 88% -8%,color-mix(in srgb,var(--r
 .btn{background:color-mix(in srgb,var(--ink) 84%,transparent);--g-hi:rgba(255,255,255,.22)}
 .btn.ghost,.mini,.search-btn,.theme-btn,.help-q{background:color-mix(in srgb,var(--surface) 58%,transparent);color:var(--ink)}
 .search-btn,.theme-btn,.help-q{color:var(--ink-2)}
-.btn.bright,.mini.go{background:linear-gradient(180deg,rgba(255,255,255,.16),rgba(255,255,255,0) 55%),color-mix(in srgb,var(--sticker) 90%,transparent);color:#fff;border-color:rgba(255,255,255,.3);--g-hi:rgba(255,255,255,.4);box-shadow:inset 0 1px 0 var(--g-hi),0 12px 26px -12px var(--red)}
+.btn.bright,.mini.go{background:linear-gradient(180deg,rgba(255,255,255,.1),rgba(255,255,255,0) 50%),color-mix(in srgb,var(--sticker) 90%,transparent);color:#fff;border-color:rgba(255,255,255,.3);--g-hi:rgba(255,255,255,.4);box-shadow:inset 0 1px 0 var(--g-hi),0 12px 26px -12px var(--red)}
 .btn.danger{background:color-mix(in srgb,var(--bad) 90%,transparent);color:#fff}
 :root[data-theme=dark] .btn.danger{color:#2B0008}
 .dash-head .btn.bright{background:rgba(255,255,255,.9);color:#0F0F0F;border-color:rgba(255,255,255,.7);box-shadow:inset 0 1px 0 #fff,0 12px 26px -14px rgba(0,0,0,.6)}
@@ -600,6 +600,14 @@ body{background:radial-gradient(900px 520px at 88% -8%,color-mix(in srgb,var(--r
   .btn:hover,.mini:hover:not(:disabled){transform:translateY(-1px);filter:brightness(1.06)}
   .btn:active,.mini:active,.theme-btn:active,.search-btn:active{transform:scale(.97)}
 }
+/* tidy: nothing crowds or covers anything on small screens */
+.spill{background:rgba(0,0,0,.2)}
+.receipt-head{flex-wrap:wrap;gap:10px}
+.verdict{font-size:clamp(20px,5vw,30px)}
+.qsticker{padding:12px}.qsticker .q1{font-size:26px;max-width:100%;overflow-wrap:anywhere}
+.dh-left .badge3d{margin-bottom:22px}
+@media (max-width:759px){.bar{-webkit-backdrop-filter:none!important;backdrop-filter:none!important;background:var(--surface)}.bar-in .nav{background:color-mix(in srgb,var(--surface) 80%,transparent);-webkit-backdrop-filter:blur(20px) saturate(180%);backdrop-filter:blur(20px) saturate(180%)}.bar .sync{display:none}.toast{bottom:calc(env(safe-area-inset-bottom,0px) + 84px)}}
+@media (max-width:480px){.vrow{grid-template-columns:1fr 1fr}}
 </style>
 </head><body>
 <svg width="0" height="0" style="position:absolute" aria-hidden="true"><defs>
