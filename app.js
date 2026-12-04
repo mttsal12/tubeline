@@ -262,26 +262,26 @@ function renderPrivacy(){const b=$('#pvBody');b.textContent='';const on=!!(windo
   const h=t=>b.appendChild(el('h3',{text:t})),ul=items=>b.appendChild(el('ul',null,items.map(t=>el('li',{text:t}))));
   if(PUBLIC){
     h('What stays on your device');ul(['Your ticked steps, your videos, your channel details and your numbers.','Your answers to the welcome questions.','Your name. It is used for your greeting.']);
-    b.appendChild(el('p',{text:'None of that is sent anywhere. Autopilot has no accounts and no ads, and nothing is sold.'}));
-    b.appendChild(el('p',{text:'Like any website, loading the page shows your internet address (IP) to the services that deliver it: GitHub, which hosts the site, and Google Fonts, which supplies the lettering'+(on?', and the visit log\u2019s host, Supabase':'')+'. Autopilot does not store it.'}));
+    b.appendChild(el('p',{text:'None of that is sent anywhere. Tubeline has no accounts and no ads, and nothing is sold.'}));
+    b.appendChild(el('p',{text:'Like any website, loading the page shows your internet address (IP) to the services that deliver it: GitHub, which hosts the site, and Google Fonts, which supplies the lettering'+(on?', and the visit log\u2019s host, Supabase':'')+'. Tubeline does not store it.'}));
     h('What the developer can see');
-    if(on){ul(['Your first name, a random device ID, and the times you open Autopilot.',"That's it. Not your steps, videos, numbers, answers, or anything you type.",'Visit records are kept for up to 12 months. Turn sharing off below at any time; to have your past visits deleted, open an issue on the site\u2019s GitHub page.']);
+    if(on){ul(['Your first name, a random device ID, and the times you open Tubeline.',"That's it. Not your steps, videos, numbers, answers, or anything you type.",'Visit records are kept for up to 12 months. Turn sharing off below at any time; to have your past visits deleted, open an issue on the site\u2019s GitHub page.']);
       const cb=el('input',{type:'checkbox',id:'shareSw','aria-label':'Share my visits with the developer'});try{cb.checked=localStorage.getItem('ap-share')!=='off'}catch(e){cb.checked=true}
       cb.addEventListener('change',()=>{try{localStorage.setItem('ap-share',cb.checked?'on':'off')}catch(e){}toast(cb.checked?'Visit sharing turned on.':'Visit sharing turned off.')});
       b.appendChild(el('div',{class:'doc-row'},[el('span',null,[el('b',{text:'Share my visits'}),el('br'),el('span',{class:'small muted',text:'Lets the developer see your first name and how often you visit.'})]),el('label',{class:'switch'},[cb,el('span')])]))}
-    else b.appendChild(el('p',{text:'Nothing. Autopilot does not track you.'}));
+    else b.appendChild(el('p',{text:'Nothing. Tubeline does not track you.'}));
     h('Back up your progress');b.appendChild(el('p',{text:'Save a backup file, then open it here on another phone, computer or browser to carry your progress over.'}));
     const bk=el('button',{type:'button',class:'btn',text:'Download a backup'}),rs=el('button',{type:'button',class:'btn ghost',text:'Restore from a backup'}),pick=el('input',{type:'file',accept:'.json,application/json',hidden:''});
-    bk.addEventListener('click',()=>{const a=el('a',{href:URL.createObjectURL(new Blob([JSON.stringify({app:'autopilot',version:BACKUP_VERSION,saved:new Date().toISOString(),data:S},null,1)],{type:'application/json'})),download:'autopilot-backup-'+new Date().toISOString().slice(0,10)+'.json'});
+    bk.addEventListener('click',()=>{const a=el('a',{href:URL.createObjectURL(new Blob([JSON.stringify({app:'autopilot',version:BACKUP_VERSION,saved:new Date().toISOString(),data:S},null,1)],{type:'application/json'})),download:'tubeline-backup-'+new Date().toISOString().slice(0,10)+'.json'});
       document.body.appendChild(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(a.href),10000);toast('Backup saved. Keep the file somewhere safe.')});
     rs.addEventListener('click',()=>{pick.value='';pick.click()});
-    pick.addEventListener('change',()=>{const f=pick.files&&pick.files[0];if(!f)return;if(f.size>2e6){toast("That file isn't an Autopilot backup.");return}f.text().then(t=>{const o=JSON.parse(t);
-      if(!o||o.app!=='autopilot'||!o.data||typeof o.data!=='object'||Array.isArray(o.data)){toast("That file isn't an Autopilot backup.");return}
-      if(o.version>BACKUP_VERSION){toast('That backup is from a newer Autopilot. Reload the page and try again.');return}
+    pick.addEventListener('change',()=>{const f=pick.files&&pick.files[0];if(!f)return;if(f.size>2e6){toast("That file isn't a Tubeline backup.");return}f.text().then(t=>{const o=JSON.parse(t);
+      if(!o||o.app!=='autopilot'||!o.data||typeof o.data!=='object'||Array.isArray(o.data)){toast("That file isn't a Tubeline backup.");return}
+      if(o.version>BACKUP_VERSION){toast('That backup is from a newer Tubeline. Reload the page and try again.');return}
       if(!confirm('Replace your progress on this device with the backup from '+String(o.saved||'').slice(0,10)+'?'))return;
       localStorage.setItem(KEY,JSON.stringify(normalize(o.data)));location.hash='home';location.reload()}).catch(()=>toast("That file couldn't be read."))});
     b.appendChild(el('div',{style:'display:flex;flex-wrap:wrap;gap:10px'},[bk,rs,pick]));
-    h('Erase your data');b.appendChild(el('p',{text:"This deletes everything Autopilot saved in this browser and starts you over. It can't be undone."}));
+    h('Erase your data');b.appendChild(el('p',{text:"This deletes everything Tubeline saved in this browser and starts you over. It can't be undone."}));
     const er=el('button',{type:'button',class:'btn danger',text:'Erase everything on this device'});let armed=false;
     er.addEventListener('click',()=>{if(!armed){armed=true;er.textContent='Click again to erase for good';setTimeout(()=>{armed=false;er.textContent='Erase everything on this device'},4000);return}try{[KEY,'ap-share','ap-lastping','ap-device'].forEach(k=>localStorage.removeItem(k))}catch(e){}location.hash='welcome';location.reload()});
     b.appendChild(er)}
@@ -292,7 +292,7 @@ function renderPrivacy(){const b=$('#pvBody');b.textContent='';const on=!!(windo
 }
 function publicCopy(){
   if(!PUBLIC)return;document.body.classList.add('public');
-  $('#wizPrivacy').textContent=window.AP_USAGE&&window.AP_USAGE.url?"Autopilot's developer sees only your first name and how often you open the app. Your answers, videos and numbers stay on this device.":'Your name and answers stay in this browser. Nobody else can see them.';
+  $('#wizPrivacy').textContent=window.AP_USAGE&&window.AP_USAGE.url?"Tubeline's developer sees only your first name and how often you open the app. Your answers, videos and numbers stay on this device.":'Your name and answers stay in this browser. Nobody else can see them.';
 }
 publicCopy();
 

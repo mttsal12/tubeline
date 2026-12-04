@@ -1,4 +1,4 @@
-# Autopilot
+# Tubeline
 
 A free 12-week guide and dashboard for starting an AI YouTube automation channel: weekly steps, an honest earnings check, costs, and a video board.
 
