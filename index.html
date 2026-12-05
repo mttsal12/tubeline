@@ -1,7 +1,7 @@
 <!DOCTYPE html>
 <html lang="en"><head>
 <meta charset="utf-8">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src https://fonts.gstatic.com; img-src 'self' data:; connect-src https://gsxrhrlznsgyrxmjexsh.supabase.co; manifest-src 'self'; base-uri 'none'; form-action 'none'; object-src 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src https://fonts.gstatic.com; img-src 'self' data:; connect-src https://api.elevenlabs.io https://gsxrhrlznsgyrxmjexsh.supabase.co; media-src 'self' blob:; manifest-src 'self'; base-uri 'none'; form-action 'none'; object-src 'none'">
 <meta name="referrer" content="no-referrer">
 <meta name="description" content="A free 10-week plan to a first profitable month with an AI YouTube automation channel: weekly steps, an honest earnings check, costs and a video board.">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
@@ -597,7 +597,7 @@ main{max-width:1240px}
   .search-btn{order:2;border-radius:999px}.theme-btn{order:3;border-radius:999px}.sync{order:4;display:none}
   main{padding-top:28px}
 }
-@media (min-width:1240px){.bar-in{margin-left:auto;margin-right:auto}.nav a .ico{display:block}}
+@media (min-width:1240px){.bar-in{margin-left:auto;margin-right:auto}}
 @media (min-width:1500px){.sync{display:inline-block}}
 @media (prefers-reduced-transparency:reduce),(prefers-contrast:more){.bar-in{background:var(--surface);-webkit-backdrop-filter:none;backdrop-filter:none}}
 .bento{display:grid;grid-template-columns:repeat(12,minmax(0,1fr));gap:16px}
@@ -657,6 +657,92 @@ main{max-width:1240px}
   .lp-art>*:nth-child(2){animation-delay:90ms}.lp-art>*:nth-child(3){animation-delay:180ms}.lp-art>*:nth-child(4){animation-delay:270ms}
   .cell{transition:border-color 160ms,box-shadow 220ms}
 }
+/* voice page (ElevenLabs) */
+.vo-grid{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:18px;align-items:start}
+.vo-box{display:flex;flex-direction:column;gap:12px;min-width:0}
+.vo-box>.btn{align-self:flex-start}
+.vo-wide{grid-column:1/-1}
+.vo-step{display:grid;grid-template-columns:20px minmax(0,1fr);gap:12px;padding:12px 0;border-top:1px solid var(--line-2)}
+.vo-step:first-child{border-top:none;padding-top:0}
+.vo-step .ck{margin-top:3px}
+.vo-step label{font-weight:700;cursor:pointer}
+.vo-links{display:flex;flex-wrap:wrap;gap:4px 14px;font-size:14px;font-weight:600;margin-top:4px}
+.vo-in{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:12px}
+.vo-chars{font-size:14.5px;color:var(--ink-2)}
+.vo-cl{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:2px 12px;padding:12px 14px;border-radius:12px;background:var(--line-2)}
+.vo-cl .vo-cn{font-weight:600;min-width:0}
+.vo-cl .small{grid-column:1/-1;color:var(--ink-2)}
+.vo-set{margin:0;display:flex;flex-direction:column;gap:10px}
+.vo-set dt{font-weight:700}
+.vo-set dd{margin:2px 0 0;font-size:14.5px;color:var(--ink-2)}
+.vo-row{display:flex;flex-wrap:wrap;gap:12px;align-items:flex-end}
+.vo-row .field{flex:1 1 200px}
+.vo-box input[type=password],.vo-box textarea{background:var(--surface);border:1.5px solid var(--line);border-radius:8px;padding:8px 10px;min-width:0;width:100%;font:inherit;color:inherit}
+.vo-box textarea{resize:vertical;min-height:84px}
+.vo-box input[type=password]:focus,.vo-box textarea:focus{border-color:var(--ink)}
+.vo-box select{width:100%}
+.vo-out{display:flex;flex-wrap:wrap;gap:12px;align-items:center}
+.vo-out:empty{display:none}
+.vo-out audio{width:100%;max-width:420px}
+.vo-bad{color:var(--bad)}
+.vo-link{display:flex;flex-direction:column;gap:2px;padding:14px 18px;border-radius:14px;border:1px solid var(--line);background:var(--surface);color:var(--ink);text-decoration:none;max-width:80ch}
+.vo-link b{color:var(--link)}
+.vo-link span{font-size:14.5px;color:var(--ink-2)}
+.vo-link:hover{border-color:var(--blue)}
+:root[data-theme=dark] .vo-cl{background:var(--line-2);border:1px solid var(--line)}
+@media (max-width:900px){.vo-grid{grid-template-columns:minmax(0,1fr)}}
+@media (max-width:480px){.vo-in{grid-template-columns:minmax(0,1fr)}}
+/* channel page (YouTube sign-in on the live site, the PC uploader in the workspace) */
+.yt-acts{display:flex;flex-wrap:wrap;gap:10px;align-items:center}
+.yt-stats .tile .val{font-size:clamp(20px,4.6vw,28px);overflow-wrap:anywhere}
+.yt-stats .tile .val.yt-name{font-size:19px;line-height:1.2}
+.yt-stats .tile:hover{transform:none;box-shadow:none;border-color:var(--line)}
+.yt-tbl td:first-child{min-width:190px;overflow-wrap:anywhere}
+.yt-tbl td:first-child a{color:var(--ink);font-weight:600}
+.yt-tbl .yt-nw{white-space:nowrap}
+.yt-list{margin:0;padding-left:20px;display:flex;flex-direction:column;gap:6px;font-size:15px}
+.yt-cmd{margin:0;display:flex;flex-direction:column;gap:12px}
+.yt-cmd code{font:600 13.5px ui-monospace,Consolas,monospace;padding:3px 8px;border-radius:6px;background:var(--line-2);overflow-wrap:anywhere}
+.yt-cmd dd{margin:4px 0 0;font-size:14.5px;color:var(--ink-2)}
+.b-offer,.b-chan{grid-column:1/-1}
+.b-offer p{max-width:70ch}
+.b-chan{flex-direction:row;flex-wrap:wrap;align-items:baseline;gap:4px 14px;text-decoration:none;color:var(--ink)}
+.b-chan b{color:var(--link)}
+.b-chan span{font-size:14.5px;color:var(--ink-2)}
+.b-chan:hover{border-color:var(--blue)}
+:root[data-theme=dark] .yt-cmd code{background:var(--line)}
+/* shorts page: the AI clip picker (workspace only) */
+.pk{margin-top:22px;display:flex;flex-direction:column;gap:14px;min-width:0}
+.pk h3{margin:0}
+.pk p{margin:0}
+.pk select{width:100%;max-width:520px}
+.pk textarea,.pk-card input,.pk-card textarea{background:var(--surface);border:1.5px solid var(--line);border-radius:8px;padding:8px 10px;min-width:0;width:100%;font:inherit;color:inherit}
+.pk textarea{resize:vertical;min-height:150px;font-size:14px}
+.pk textarea:focus,.pk-card input:focus{border-color:var(--ink)}
+.pk-acts{display:flex;flex-wrap:wrap;gap:10px;align-items:center}
+.pk-acts[hidden],.pk-acts .mini[hidden]{display:none}
+.pk-list{display:grid;grid-template-columns:repeat(auto-fill,minmax(260px,1fr));gap:14px}
+.pk-list:empty{display:none}
+.pk-card{display:flex;flex-direction:column;gap:8px;border:1px solid var(--line);border-radius:14px;padding:12px;background:var(--page);min-width:0}
+.pk-card .pk-time{font-weight:700;font-size:13.5px}
+.pk-card textarea{resize:vertical;min-height:64px;font-size:13.5px}
+.pk-card .why,.pk-card .hook{font-size:12.5px;color:var(--ink-2);overflow-wrap:anywhere}
+.pk-card .mini{align-self:flex-start;margin-top:auto}
+.pk-card.pk-off{opacity:.55;border-style:dashed}
+.pk-bad{color:var(--bad)}
+:root[data-theme=dark] .pk-card{background:var(--surface)}
+:root[data-theme=dark] .pk-card input,:root[data-theme=dark] .pk-card textarea{background:var(--page)}
+@media (max-width:640px){.pk-list{grid-template-columns:minmax(0,1fr)}}
+.vo-step p,#ytMsg,#voMsg{overflow-wrap:anywhere}
+/* desktop: a More pill in the bar opens the same sheet, as a small centred card */
+@media (min-width:760px){
+  .bar-in .nav .more-btn{display:inline-flex;align-items:center;gap:8px;padding:8px 13px;border-radius:999px;background:none;border:none;color:var(--ink-2);font:600 14.5px var(--body);white-space:nowrap;cursor:pointer}
+  .bar-in .nav .more-btn:hover{color:var(--ink);background:var(--line-2)}
+  .bar-in .nav .more-btn.on{background:var(--ink);color:var(--surface)}
+  .bar-in .nav .more-btn .ico{display:none}
+  dialog.sheet{margin:auto;max-width:340px;border-radius:20px;padding:12px}
+}
+@media (min-width:760px) and (max-width:1179px){.bar-in .nav a:not(.pri){display:none}}
 </style>
 </head><body>
 <svg width="0" height="0" style="position:absolute" aria-hidden="true"><defs>
@@ -673,7 +759,9 @@ main{max-width:1240px}
 <symbol id="i-more" viewBox="0 0 24 24"><path d="M5 12h.01M12 12h.01M19 12h.01"/></symbol>
 <symbol id="i-search" viewBox="0 0 24 24"><circle cx="11" cy="11" r="6.5"/><path d="M16 16l4 4"/></symbol>
 <symbol id="i-lock" viewBox="0 0 24 24"><rect x="5" y="11" width="14" height="9" rx="2"/><path d="M8 11V8a4 4 0 0 1 8 0v3"/></symbol>
+<symbol id="i-mic" viewBox="0 0 24 24"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5.5 11a6.5 6.5 0 0 0 13 0M12 17.5V21M8.5 21h7"/></symbol>
 <symbol id="i-book" viewBox="0 0 24 24"><path d="M5 4h11a3 3 0 0 1 3 3v13H8a3 3 0 0 1-3-3zM5 17a3 3 0 0 1 3-3h11"/></symbol>
+<symbol id="i-tv" viewBox="0 0 24 24"><rect x="3" y="5" width="18" height="12" rx="2"/><path d="M8 21h8M12 17v4"/></symbol>
 </defs></svg>
 
 <div class="progress" aria-hidden="true"></div>
@@ -702,6 +790,7 @@ main{max-width:1240px}
 <main>
   <section class="page" id="view-home">
     <div class="bento">
+      <div class="cell b-offer" id="ytOffer" hidden></div>
       <div class="dash-head cell b-head">
         <div class="dh-left">
           <p class="dh-date" id="dhDate"></p>
@@ -737,6 +826,7 @@ main{max-width:1240px}
         <div class="weeks" id="weeks"></div>
       </div>
       <div class="cell b-pre"><div class="side-head"><h3>Before every upload</h3></div><ol class="pre" id="preList"></ol></div>
+      <a class="cell b-chan" href="#channel" id="homeCh" hidden><b></b><span></span></a>
     </div>
   </section>
 
@@ -765,6 +855,7 @@ main{max-width:1240px}
       <div class="panel" id="vList"></div>
       <p class="note" id="vSum" style="font-weight:700;color:var(--ink)"></p>
       <p class="note">Move a video along with its stage. Give it a date when you schedule it, and type its views and what it earned a week after it goes up. The total shows your real pay per 1,000 views.</p>
+      <a class="vo-link" href="#voice"><b>The Voice stage: set up ElevenLabs</b><span>The plan you need, what it costs, the starting settings and when YouTube wants the AI label.</span></a>
     </div>
   </section>
 
@@ -792,13 +883,70 @@ main{max-width:1240px}
       <div class="seg" id="costSeg" role="group" aria-label="Setup"></div>
       <div class="panel tbl"><table id="costTable"></table></div>
       <p class="note" id="costNote"></p>
+      <a class="vo-link" href="#voice"><b>The ElevenLabs line: work out your own bill</b><span>The Voice page turns your script length into credits and shows the cheapest plan that covers them.</span></a>
     </div>
     <div class="row-gap"><h3>The tool stack</h3><p class="muted small">By job. Prices as the videos stated them; check the tool's page before paying.</p><div class="panel tbl"><table id="toolTable"></table></div></div>
+  </section>
+
+  <section class="page" id="view-voice" hidden>
+    <div class="page-head"><h2>Voice</h2><p>ElevenLabs is a website that reads your script aloud in a natural-sounding AI voice (free to try; a paid plan is needed for videos that earn money). It is the second step of every video: script, then voice, then visuals, then the edit.</p></div>
+    <div class="vo-grid">
+      <div class="panel pad vo-box"><h3>Set it up</h3><p class="small muted">Tick each step when it is done. It is saved with your progress.</p><div id="voSteps"></div></div>
+      <div class="panel pad vo-box"><h3>How much will it cost?</h3>
+        <div class="vo-in"><div class="field"><label for="voWords">Words per video</label><input type="number" id="voWords" min="0" max="100000" step="50"></div><div class="field"><label for="voVids">Videos a month</label><input type="number" id="voVids" min="0" max="500" step="1"></div></div>
+        <div class="vo-box" id="voCost" aria-live="polite"></div>
+        <p class="note">How it is worked out: about 6 characters per English word, counting spaces and punctuation (an estimate). With the normal models, 1 credit is about 1 character. ElevenLabs lists Flash at half price, so it is counted at half the credits here; check that on your account. The Free plan (10,000 credits) is left out because it has no commercial licence. If you make the voice through the API instead (the try-it box or a PC helper), ElevenLabs bills per character: $0.08 per 1,000 for the normal models and $0.04 for Flash.</p>
+        <p class="note">Prices as checked in December 2026 on <a href="https://elevenlabs.io/pricing" target="_blank" rel="noopener">ElevenLabs' pricing page</a>. Starter's first month was $1. Check the page before you pay; prices change.</p>
+      </div>
+      <div class="panel pad vo-box"><h3>Starting settings</h3>
+        <dl class="vo-set">
+          <dt>Model: Multilingual v2</dt><dd>The safe default. ElevenLabs calls it the most stable for long scripts, and the speed setting works on it.</dd>
+          <dt>Model: Eleven v4</dt><dd>The highest quality and most expressive; ElevenLabs suggests it for narration. Speed can't be changed on it.</dd>
+          <dt>Model: Flash v2.5</dt><dd>Half the price and fast. Good for drafts and quick tests.</dd>
+          <dt>Stability 0.5 (0.5 to 0.6 for calm narration)</dt><dd>Lower sounds livelier but less even; higher sounds steadier but flatter.</dd>
+          <dt>Similarity 0.75</dt><dd>How closely it keeps to the voice you picked.</dd>
+          <dt>Style 0</dt><dd>Adds extra flair; ElevenLabs recommends leaving it at 0.</dd>
+          <dt>Speed 1.0 (0.7 to 1.2)</dt><dd>How fast it talks. Not available on v3 or v4.</dd>
+          <dt>Speaker boost on</dt><dd>Left on, as ElevenLabs sets it.</dd>
+        </dl>
+        <p class="note">Proofread the script first: it reads typos exactly as written. Write numbers and symbols out in words. <a href="https://elevenlabs.io/docs/product-guides/playground/text-to-speech" target="_blank" rel="noopener">Settings guide</a> · <a href="https://elevenlabs.io/docs/models" target="_blank" rel="noopener">Models</a></p>
+      </div>
+      <div class="panel pad vo-box"><h3>Before you publish</h3>
+        <p>Tick YouTube's “altered or synthetic content” box when the video looks or sounds real and could mislead people: for example, it makes a real person seem to say or do something they didn't, or changes real events. A clone of your own voice reading your voice-over is listed as not needing the label. An AI narrator that isn't presented as a real person isn't clearly covered; if you're unsure, tick the box. Leaving the label off again and again can get a channel suspended from the Partner Program.</p>
+        <p>A separate rule: YouTube doesn't pay for “inauthentic” content, meaning videos that are mass-produced, generic or repetitive, and it names AI-generated content made from generic or unoriginal templates. Using an AI voice is not named as a problem on its own; what YouTube names is generic, template-made content. Each video needs your own idea, research and point of view, posted at a human pace.</p>
+        <p class="note"><a href="https://support.google.com/youtube/answer/14328491" target="_blank" rel="noopener">Disclosing altered or synthetic content</a> · <a href="https://support.google.com/youtube/answer/1311392" target="_blank" rel="noopener">Channel monetization policies</a></p>
+      </div>
+      <div class="panel pad vo-box vo-wide" id="voTry" hidden>
+        <h3>Try a voice</h3>
+        <p class="small">Paste an ElevenLabs API key to hear your own voices here. The key stays in this tab's memory and is sent only to ElevenLabs.</p>
+        <p class="note">ElevenLabs advises against using a key in a web page, so make a separate key for this: Text to Speech and Voices only, with a small credit cap. Delete it in ElevenLabs when you're done.</p>
+        <div class="vo-row">
+          <div class="field"><label for="voKey">API key</label><input type="password" id="voKey" autocomplete="off" spellcheck="false" autocapitalize="off" placeholder="Paste your key"></div>
+          <button type="button" class="btn ghost" id="voLoad">Load my voices</button>
+          <button type="button" class="btn ghost" id="voForget">Forget key</button>
+        </div>
+        <div class="vo-row">
+          <div class="field"><label for="voVoice">Voice</label><select id="voVoice" disabled><option value="">Load your voices first</option></select></div>
+          <div class="field"><label for="voModel">Model</label><select id="voModel"><option value="eleven_multilingual_v2" selected>Multilingual v2</option><option value="eleven_v4">Eleven v4</option><option value="eleven_flash_v2_5">Flash v2.5</option></select></div>
+        </div>
+        <div class="field"><label for="voText">Test text (up to 300 characters)</label><textarea id="voText" maxlength="300" rows="3">Hello. This is a short test of the voice I might use for my channel.</textarea><span class="hint" id="voCount"></span></div>
+        <button type="button" class="btn" id="voMake" disabled>Make the audio</button>
+        <p class="note" id="voMsg" role="status" aria-live="polite"></p>
+        <div class="vo-out" id="voOut"></div>
+      </div>
+      <div class="panel pad vo-box vo-wide" id="voOff" hidden></div>
+    </div>
+  </section>
+
+  <section class="page" id="view-channel" hidden>
+    <div class="page-head"><h2>Channel</h2><p id="ytIntro"></p></div>
+    <div class="vo-grid" id="ytBody"></div>
   </section>
 
   <section class="page" id="view-score" hidden>
     <div class="page-head"><h2>Am I on track?</h2><p id="scoreIntro"></p></div>
     <div class="panel" id="metrics"></div>
+    <a class="vo-link" href="#channel" id="scoreCh" hidden><b></b><span></span></a>
     <div class="row-gap"><h3>The milestones</h3><div class="panel ladder" id="ladder"></div></div>
   </section>
 

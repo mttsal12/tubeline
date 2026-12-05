@@ -154,6 +154,10 @@ window.DATA = {
         [
          "ElevenLabs pricing",
          "https://elevenlabs.io/pricing"
+        ],
+        [
+         "Voice page: set up ElevenLabs",
+         "#voice"
         ]
        ]
       },
