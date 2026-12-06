@@ -1,0 +1,201 @@
+/* Tubeline workspace: shared contracts.
+ * Every module reads and writes these shapes only. The lead owns this file; builders ask before changing it.
+ * Shapes are plain JSON so the same records live in the demo (browser storage) and in Supabase (jsonb + columns).
+ * Bump SCHEMA and add a step to MIGRATIONS whenever a shape changes. Never delete a field that saved data may hold.
+ */
+export const SCHEMA = 1;
+
+/* ---- enums ---- */
+export const MODE = Object.freeze({ DEMO: 'demo', LIVE: 'live' });
+export const PROVIDERS = Object.freeze(['youtube', 'elevenlabs']);
+/* connection.status */
+export const CONN = Object.freeze({ NONE: 'not_connected', SKIPPED: 'skipped', OK: 'connected', EXPIRED: 'expired', ERROR: 'error', TESTING: 'testing' });
+/* job / stage status */
+export const JOB = Object.freeze({ QUEUED: 'queued', RUNNING: 'running', NEEDS_YOU: 'needs_you', FAILED: 'failed', DONE: 'done', CANCELLED: 'cancelled' });
+export const STAGES = Object.freeze(['script', 'facts', 'storyboard', 'visuals', 'narration', 'captions', 'assembly', 'metadata', 'preflight']);
+/* where a video is in its life */
+export const VIDEO_STAGE = Object.freeze(['idea', 'draft', 'producing', 'review', 'approved', 'scheduled', 'published']);
+export const VISIBILITY = Object.freeze(['private', 'unlisted', 'public']);
+export const SEVERITY = Object.freeze({ BLOCK: 'block', WARN: 'warn', INFO: 'info' });
+
+/* ---- the setup questions RICHARD asks, one at a time (order matters) ---- */
+export const SETUP_FIELDS = Object.freeze([
+  { k: 'name',      label: 'Preferred name',             why: 'So RICHARD and your Overview speak to you by name.' },
+  { k: 'niche',     label: 'Niche and subtopics',        why: 'Decides which channels Research compares you with, and which ideas it suggests.' },
+  { k: 'audience',  label: 'Language and target audience', why: 'Shapes vocabulary, examples and posting times.' },
+  { k: 'format',    label: 'Format and length',          why: 'Sets Studio defaults: long video, Short, or both, and target length.' },
+  { k: 'voice',     label: 'Voice and tone',             why: 'Picks narration style and script tone for every take.' },
+  { k: 'goals',     label: 'Goals and upload cadence',   why: 'Sets your weekly upload goal on the Overview and the Channel plan.' },
+  { k: 'budget',    label: 'Budget and limits',          why: 'Caps spend per video and per month. Nothing paid runs past it.' },
+  { k: 'timezone',  label: 'Time zone',                  why: 'Every schedule and posting window is shown in your time.' },
+  { k: 'boundaries',label: 'Creative boundaries',        why: 'Topics, styles or claims RICHARD must never use.' },
+  { k: 'availability', label: 'When you can review',     why: 'RICHARD queues decisions for the times you are free.' }
+]);
+
+/* ---- record factories (always build records through these) ---- */
+const now = () => new Date().toISOString();
+export const uid = (p = 'id') => p + '_' + Math.random().toString(36).slice(2, 10) + Date.now().toString(36).slice(-4);
+
+/** Channel profile: the owner's answers. Every field editable later in Settings. */
+export function channelProfile(x = {}) {
+  return {
+    name: str(x.name, 40), niche: str(x.niche, 80), subtopics: arr(x.subtopics, 12, 40),
+    language: str(x.language, 30) || 'English', audience: str(x.audience, 120),
+    format: oneOf(x.format, ['long', 'short', 'both'], 'long'), lengthMin: num(x.lengthMin, 1, 60, 8),
+    tone: str(x.tone, 60), voiceId: str(x.voiceId, 60),
+    goal: str(x.goal, 160), cadencePerWeek: num(x.cadencePerWeek, 0, 14, 2),
+    budgetPerVideo: num(x.budgetPerVideo, 0, 500, 5), budgetPerMonth: num(x.budgetPerMonth, 0, 5000, 40),
+    timezone: str(x.timezone, 60) || guessTz(), boundaries: arr(x.boundaries, 20, 80),
+    availability: str(x.availability, 120), updatedAt: x.updatedAt || now()
+  };
+}
+
+/** Provider connection. Tokens are NEVER stored here or anywhere in the browser: only status and public facts. */
+export function providerConnection(provider, x = {}) {
+  return {
+    provider, status: oneOf(x.status, Object.values(CONN), CONN.NONE),
+    account: str(x.account, 120),            // e.g. channel title or ElevenLabs workspace name (display only)
+    channelId: str(x.channelId, 40),         // YouTube only: the connected channel
+    verifiedChannelId: x.channelId && x.verifiedChannelId === x.channelId ? x.verifiedChannelId : '', // owner confirmed this is the target channel; empty again if the channel changes
+    scopes: arr(x.scopes, 10, 120), lastTestAt: x.lastTestAt || null, lastOkAt: x.lastOkAt || null,
+    error: str(x.error, 240), demo: !!x.demo
+  };
+}
+
+/** Research: one ranked channel. `signals` say where each number came from. */
+export function researchChannel(x = {}) {
+  return {
+    id: str(x.id, 40) || uid('ch'), title: str(x.title, 120), url: str(x.url, 200), rank: num(x.rank, 1, 20, 1),
+    score: num(x.score, 0, 100, 0), fit: num(x.fit, 0, 100, 0), momentum: num(x.momentum, 0, 100, 0),
+    subscribers: x.subscribers ?? null, cadencePerWeek: x.cadencePerWeek ?? null,
+    topics: arr(x.topics, 12, 60), formats: arr(x.formats, 6, 40), uploads: Array.isArray(x.uploads) ? x.uploads.slice(0, 25) : [],
+    signals: x.signals || { source: 'public', window: '', refreshedAt: null }, demo: !!x.demo
+  };
+}
+
+/** Idea card. `evidence` links back to research or to the owner's own feedback. */
+export function idea(x = {}) {
+  return {
+    id: str(x.id, 40) || uid('idea'), batchId: str(x.batchId, 40), title: str(x.title, 100), payoff: str(x.payoff, 200),
+    hook: str(x.hook, 240), audience: str(x.audience, 120), format: oneOf(x.format, ['long', 'short'], 'long'),
+    why: str(x.why, 300), evidence: Array.isArray(x.evidence) ? x.evidence.slice(0, 6) : [],
+    favorite: !!x.favorite, status: oneOf(x.status, ['new', 'draft', 'producing', 'dismissed'], 'new'), createdAt: x.createdAt || now(), demo: !!x.demo
+  };
+}
+
+/** A video in the pipeline. One idea -> one video -> three variants -> one approved. */
+export function video(x = {}) {
+  return {
+    id: str(x.id, 40) || uid('vid'), ideaId: str(x.ideaId, 40), title: str(x.title, 100),
+    stage: oneOf(x.stage, VIDEO_STAGE, 'idea'), variants: Array.isArray(x.variants) ? x.variants.map(variant) : [],
+    approvedVariantId: str(x.approvedVariantId, 40), publishJobId: str(x.publishJobId, 40),
+    youtubeId: str(x.youtubeId, 20), publishedAt: x.publishedAt || null, scheduledFor: x.scheduledFor || null,
+    format: oneOf(x.format, ['long', 'short'], 'long'), thumb: str(x.thumb, 300),
+    cost: num(x.cost, 0, 10000, 0), createdAt: x.createdAt || now(), updatedAt: x.updatedAt || now(), demo: !!x.demo
+  };
+}
+
+/** One of three takes. `stages` is per-stage status so a failed stage retries alone. */
+export function variant(x = {}) {
+  return {
+    id: str(x.id, 40) || uid('var'), label: str(x.label, 2) || 'A', angle: str(x.angle, 160), version: num(x.version, 1, 999, 1),
+    stages: Object.fromEntries(STAGES.map(s => [s, stageState((x.stages || {})[s])])),
+    media: { preview: str(x.media?.preview, 300), poster: str(x.media?.poster, 300), durationSec: num(x.media?.durationSec, 0, 7200, 0) },
+    script: str(x.script, 40000), title: str(x.title, 100), description: str(x.description, 5000),
+    cost: num(x.cost, 0, 10000, 0), provenance: Array.isArray(x.provenance) ? x.provenance.map(provenance) : []
+  };
+}
+export function stageState(x = {}) {
+  return { status: oneOf(x?.status, Object.values(JOB), JOB.QUEUED), attempts: num(x?.attempts, 0, 99, 0), error: str(x?.error, 240), updatedAt: x?.updatedAt || null, inputHash: str(x?.inputHash, 64) };
+}
+
+/** Where every asset came from and under what licence. */
+export function provenance(x = {}) {
+  return { assetId: str(x.assetId, 60), kind: oneOf(x.kind, ['voice', 'music', 'image', 'footage', 'font', 'caption', 'script'], 'image'),
+    source: str(x.source, 120), licence: str(x.licence, 120), url: str(x.url, 300), synthetic: !!x.synthetic };
+}
+
+/** Feedback on one variant version. Preference signal only: never the same as approval. */
+export function feedback(x = {}) {
+  return { id: str(x.id, 40) || uid('fb'), videoId: str(x.videoId, 40), variantId: str(x.variantId, 40), version: num(x.version, 1, 999, 1),
+    thumb: oneOf(x.thumb, ['up', 'down', ''], ''), tags: arr(x.tags, 10, 30), note: str(x.note, 1000), createdAt: x.createdAt || now(), editedAt: x.editedAt || null };
+}
+
+/** Preflight finding. `at` is seconds into the cut, or null. */
+export function preflightFinding(x = {}) {
+  return { id: str(x.id, 40) || uid('pf'), check: str(x.check, 40), severity: oneOf(x.severity, Object.values(SEVERITY), SEVERITY.INFO),
+    message: str(x.message, 300), at: x.at ?? null, fix: str(x.fix, 300), resolved: !!x.resolved };
+}
+
+/** Publish job. `idempotencyKey` = videoId + approved variant version: the same key can never upload twice. */
+export function publishJob(x = {}) {
+  return { id: str(x.id, 40) || uid('pub'), videoId: str(x.videoId, 40), channelId: str(x.channelId, 40),
+    idempotencyKey: str(x.idempotencyKey, 120), action: oneOf(x.action, ['draft', 'upload_private', 'schedule', 'publish'], 'draft'),
+    visibility: oneOf(x.visibility, VISIBILITY, 'private'), publishAt: x.publishAt || null,
+    status: oneOf(x.status, ['staged', 'uploading', 'processing', 'scheduled', 'live', 'failed', 'uncertain'], 'staged'),
+    youtubeId: str(x.youtubeId, 20), attempts: num(x.attempts, 0, 20, 0), error: str(x.error, 240), updatedAt: x.updatedAt || now() };
+}
+
+/** Analytics snapshot. Always says where it came from and which dates it covers. */
+export function analyticsSnapshot(x = {}) {
+  return { id: str(x.id, 40) || uid('an'), scope: oneOf(x.scope, ['channel', 'video'], 'channel'), videoId: str(x.videoId, 40),
+    from: str(x.from, 10), to: str(x.to, 10), source: oneOf(x.source, ['demo', 'youtube_data', 'youtube_analytics', 'manual'], 'demo'),
+    metrics: x.metrics && typeof x.metrics === 'object' ? x.metrics : {}, fetchedAt: x.fetchedAt || now() };
+}
+
+/** Audit event: every consequential action, by the owner or by RICHARD. Append-only. */
+export function auditEvent(x = {}) {
+  return { id: str(x.id, 40) || uid('ev'), at: x.at || now(), actor: oneOf(x.actor, ['owner', 'richard', 'system'], 'system'),
+    action: str(x.action, 60), target: str(x.target, 80), detail: str(x.detail, 400), link: str(x.link, 120) };
+}
+
+/** The whole workspace document. One per owner. */
+export function workspace(x = {}) {
+  const conns = x.connections || {};
+  return {
+    schema: SCHEMA, mode: oneOf(x.mode, Object.values(MODE), MODE.DEMO),
+    profile: channelProfile(x.profile || {}),
+    setup: { step: num(x.setup?.step, 0, SETUP_FIELDS.length + 3, 0), done: !!x.setup?.done, skipped: arr(x.setup?.skipped, 20, 30), startedAt: x.setup?.startedAt || null },
+    connections: Object.fromEntries(PROVIDERS.map(p => [p, providerConnection(p, conns[p] || {})])),
+    plan: { start: str(x.plan?.start, 10), ticks: x.plan?.ticks && typeof x.plan.ticks === 'object' ? x.plan.ticks : {} },
+    ideas: Array.isArray(x.ideas) ? x.ideas.map(idea) : [],
+    videos: Array.isArray(x.videos) ? x.videos.map(video) : [],
+    feedback: Array.isArray(x.feedback) ? x.feedback.map(feedback) : [],
+    publishJobs: Array.isArray(x.publishJobs) ? x.publishJobs.map(publishJob) : [],
+    analytics: Array.isArray(x.analytics) ? x.analytics.map(analyticsSnapshot) : [],
+    audit: Array.isArray(x.audit) ? x.audit.slice(-500).map(auditEvent) : [],
+    automation: { enabled: !!x.automation?.enabled, paused: x.automation?.paused !== false, cadencePerWeek: num(x.automation?.cadencePerWeek, 0, 14, 0),
+      spendCapMonth: num(x.automation?.spendCapMonth, 0, 5000, 0), perRunCap: num(x.automation?.perRunCap, 0, 500, 0) },
+    beta: { baselineMinutesPerVideo: x.beta?.baselineMinutesPerVideo ?? null },
+    ui: x.ui && typeof x.ui === 'object' ? x.ui : {},
+    updatedAt: x.updatedAt || now()
+  };
+}
+
+/* ---- migrations: run on every load. Index n upgrades schema n to n+1. ---- */
+export const MIGRATIONS = [
+  /* 0 -> 1: first workspace. Imports the public guide's progress (localStorage 'autopilot-v1') when present. */
+  (old, legacy) => {
+    const w = workspace(old || {});
+    if (legacy && typeof legacy === 'object') {
+      if (!w.profile.name && legacy.name) w.profile.name = str(legacy.name, 40);
+      if (!w.plan.start && /^\d{4}-\d\d-\d\d$/.test(legacy.start || '')) w.plan.start = legacy.start;
+      if (legacy.ticks && typeof legacy.ticks === 'object') for (const k of Object.keys(legacy.ticks)) if (/^[\w-]{1,20}$/.test(k)) w.plan.ticks[k] = 1;
+      if (legacy.ch?.niche && !w.profile.niche) w.profile.niche = str(legacy.ch.niche, 80);
+    }
+    w.schema = 1; return w;
+  }
+];
+export function migrate(doc, legacy) {
+  let d = doc && typeof doc === 'object' ? doc : null, v = d ? (Number(d.schema) || 0) : 0;
+  if (!d) return MIGRATIONS[0](null, legacy);
+  while (v < SCHEMA) { d = MIGRATIONS[v](d, legacy); v++; }
+  return workspace(d);
+}
+
+/* ---- tiny validators ---- */
+function str(v, n) { return typeof v === 'string' ? v.slice(0, n) : ''; }
+function num(v, lo, hi, d) { v = Number(v); return Number.isFinite(v) ? Math.min(hi, Math.max(lo, v)) : d; }
+function arr(v, n, len) { return Array.isArray(v) ? v.filter(s => typeof s === 'string').slice(0, n).map(s => s.slice(0, len)) : []; }
+function oneOf(v, list, d) { return list.includes(v) ? v : d; }
+function guessTz() { try { return Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC'; } catch { return 'UTC'; } }
