@@ -136,7 +136,9 @@ div.thumb span{position:relative;z-index:1;color:#fff;font:700 11px/1.2 var(--di
 .brand small{display:block;font:500 var(--fs-xs)/1.2 var(--body);color:var(--ink-3);letter-spacing:0;margin-top:3px}
 .mark{width:30px;height:30px;flex:none;border-radius:9px;background:linear-gradient(160deg,var(--red-mark),var(--red-btn));display:grid;place-items:center;
   box-shadow:0 6px 16px -6px rgba(255,0,51,.6),inset 0 1px 0 rgba(255,255,255,.25)}
-.mark svg{width:13px;height:13px;margin-left:2px}
+.mark{position:relative}
+.mark svg{width:11px;height:11px;margin:-5px 0 0 2px}
+.mark::after{content:"";position:absolute;left:28%;right:28%;top:70%;height:2.5px;border-radius:99px;background:#fff}  /* the line under the triangle: Tubeline's own mark, as on the public guide's badge */
 .nav-link{display:flex;align-items:center;gap:var(--sp-3);min-height:40px;padding:0 var(--sp-3);border-radius:var(--r-md);color:var(--ink-2);text-decoration:none;
   font-weight:600;font-size:var(--fs-md);position:relative;transition:background-color var(--t-fast) var(--ease),color var(--t-fast) var(--ease)}
 .nav-link svg{width:18px;height:18px;flex:none}
@@ -384,6 +386,7 @@ a.row:focus-visible{box-shadow:inset 0 0 0 2px var(--ink);border-radius:0}
 .feed li{display:grid;grid-template-columns:auto minmax(0,1fr);gap:var(--sp-3);padding:var(--sp-3) 0;border-top:1px solid var(--line)}
 .feed li:first-child{border-top:0}
 .feed .who{width:28px;height:28px;border-radius:50%;display:grid;place-items:center;font:700 11px/1 var(--display);background:var(--s3);color:var(--ink-2)}
+.feed .who svg{width:15px;height:15px}
 .feed .who.richard{background:var(--red-soft);color:var(--red)}
 .feed a{color:var(--ink);text-decoration:none;font-weight:500}
 .feed a:hover{text-decoration:underline}
@@ -434,3 +437,40 @@ a.row:focus-visible{box-shadow:inset 0 0 0 2px var(--ink);border-radius:0}
   .tb-channel .name{min-width:0}
 }
 @media (max-width:480px){.wide-only{display:none}.tb-channel .av{display:none}}
+.row-cta{color:var(--red);font-weight:600;white-space:nowrap}
+@media (max-width:600px){.row-end{flex-wrap:wrap;gap:var(--sp-2)}}
+.group-h{flex-wrap:wrap}
+.group-h .count{white-space:nowrap}
+@media (max-width:600px){.group-h .faint{flex-basis:100%;margin-left:0!important}}
+/* ---------- R06: top bar keeps the channel name readable ---------- */
+/* The channel name never shrinks (up to 26 characters); connection chips and the refresh time give way first. */
+.tb-channel{flex:0 1 auto}
+.tb-channel .name{flex:0 0 auto;max-width:26ch}
+.tb-health{min-width:0;flex:0 1 auto;overflow:hidden}
+.tb-health .chip-link{flex:none}
+.tb-health .hl-sum{display:none}
+@media (max-width:1439px){
+  .tb-health .hl-full{display:none}
+  .tb-health .hl-sum{display:inline-flex}
+  .tb-channel .wide-only{display:none}
+}
+@media (max-width:1023px){.tb-channel{flex:1 1 0}.tb-channel .name{flex:0 1 auto;min-width:0}}
+/* ---------- R09: a video's page (Studio) and the Channel plan summary ---------- */
+/* Title block and thumbnail side by side on wide screens, stacked (title first) below 760px. Nothing overlaps. */
+.vid-hero{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,320px);gap:var(--sp-4);align-items:start}
+.vid-head{min-width:0}
+.vid-head h1{overflow-wrap:anywhere}
+.vid-thumb{min-width:0}
+.vid-thumb .thumb{width:100%;height:auto}
+@media (max-width:759px){
+  .vid-hero{grid-template-columns:minmax(0,1fr)}
+  .vid-thumb{max-width:420px}
+}
+.plan-sum{min-width:240px;max-width:400px;flex:1 1 300px}
+.plan-you{display:grid;gap:var(--sp-1);margin:0;font-size:var(--fs-sm)}
+.plan-you dt{color:var(--ink-3);margin-top:var(--sp-1)}
+.plan-you dd{margin:0;color:var(--ink);font-weight:500}
+@media (max-width:600px){.plan-sum{min-width:0;max-width:none}}
+/* Publishing details: label and value stack on narrow phones so long values never squeeze */
+@media (max-width:420px){.kv{grid-template-columns:minmax(0,1fr)}.kv dd{margin-bottom:var(--sp-2)}}
+.kv dd{min-width:0;overflow-wrap:anywhere}

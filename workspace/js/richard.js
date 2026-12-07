@@ -13,12 +13,50 @@ import { html, raw, esc, rel } from './ui.js';
 import { SETUP_FIELDS, CONN, MODE } from './contracts.js';
 
 const PROVIDER = { youtube: 'YouTube', elevenlabs: 'ElevenLabs' };
+/* Why each question is asked: ONE source of truth, contracts.js SETUP_FIELDS[].why (lead-owned). Setup, the setup
+ * summary, Settings and this panel all show that exact sentence, so no screen claims a use the demo does not have. */
+export const whyFor = (k) => (SETUP_FIELDS.find(f => f.k === k) || {}).why || '';
+/** "$0 a video and $0 a month" is a real answer (free tools only). The defaults are $5 and $40, so 0 and 0 can only
+ *  come from the owner. store.missingSetupFields counts it as missing; this corrects that one case. */
+export const budgetIsZero = (p) => Number(p.budgetPerVideo) === 0 && Number(p.budgetPerMonth) === 0;
+export const FREE_ONLY = '$0, free tools only';
+/** Setup questions still unanswered: store.missingSetupFields, except that a $0 budget counts as answered. */
+export function missingFields(store, d = store.get()) {
+  return store.missingSetupFields(d).filter(f => !(f.k === 'budget' && budgetIsZero(d.profile)));
+}
 const CONN_WORDS = {
   [CONN.OK]: ['Connected', 'ok'], [CONN.SKIPPED]: ['Skipped for now', 'warn'], [CONN.NONE]: ['Not connected', 'idle'],
   [CONN.EXPIRED]: ['Needs reconnecting', 'warn'], [CONN.ERROR]: ['Not working', 'bad'], [CONN.TESTING]: ['Testing…', 'info']
 };
 export const connWords = (s) => CONN_WORDS[s] || ['Unknown', 'idle'];
 const FIELD = Object.fromEntries(SETUP_FIELDS.map((f, i) => [f.k, { ...f, i }]));
+
+/** Budget answers: the number stored in the profile, and the label shown for it. */
+export const BUDGET_VIDEO = [[0, FREE_ONLY], [2, 'Under $2'], [5, '$2–5'], [10, '$5–10'], [25, '$10–25'], [50, '$25+']];
+export const BUDGET_MONTH = [[0, FREE_ONLY], [20, '$20'], [40, '$40'], [75, '$75'], [150, '$150'], [300, '$300+']];
+
+/** Length answers for long videos: the number stored in profile.lengthMin, and the one label used everywhere for it. */
+export const LENGTHS = [[4, '3–5 min'], [8, '6–8 min'], [10, '8–12 min'], [15, '12–20 min'], [25, '20+ min']];
+export const LONG_MIN = 3;   // a long video is at least this many minutes; anything shorter is a Short
+/** Length answers for Shorts (format 'short'): stored in profile.lengthMin as 1 (under 60 s) or 3 (up to 3 min, YouTube's limit). */
+export const SHORT_LENGTHS = [[1, 'Under 60 seconds'], [3, 'Up to 3 minutes']];
+export const SHORT_LENGTH = 1, SHORT_WORDS = 'under 60 seconds';
+export const lengthLabel = (n) => (LENGTHS.find(([v]) => v === Number(n)) || [n, Number(n) + ' min'])[1];
+const shortLabel = (n) => Number(n) <= 1 ? 'under 60 seconds' : 'up to 3 minutes';
+/** The format answer in words, read correctly for every combination:
+ *  'Shorts, under 60 seconds' | 'Shorts, up to 3 minutes' | 'Long videos, 6–8 min' | 'Long videos (6–8 min) and Shorts'.
+ *  A long length below LONG_MIN (left over from a Shorts answer) is shown as not picked, never as a long length. */
+export function formatLabel(p) {
+  if (p.format === 'short') return 'Shorts, ' + shortLabel(p.lengthMin);
+  const len = Number(p.lengthMin) >= LONG_MIN ? lengthLabel(p.lengthMin) : 'length not picked yet';
+  if (p.format === 'both') return 'Long videos (' + len + ') and Shorts';
+  return 'Long videos, ' + len;
+}
+
+/** Time zone option labels, as the setup question shows them. */
+export const ZONE_NAMES = { 'America/New_York': 'US Eastern (New York)', 'America/Chicago': 'US Central (Chicago)', 'America/Denver': 'US Mountain (Denver)', 'America/Los_Angeles': 'US Pacific (Los Angeles)',
+  'America/Sao_Paulo': 'Brazil (São Paulo)', 'Europe/London': 'UK (London)', 'Europe/Paris': 'France (Paris)', 'Europe/Berlin': 'Germany (Berlin)', 'Africa/Lagos': 'West Africa (Lagos)',
+  'Asia/Dubai': 'Gulf (Dubai)', 'Asia/Kolkata': 'India', 'Asia/Singapore': 'Singapore', 'Asia/Tokyo': 'Japan (Tokyo)', 'Australia/Sydney': 'Australia East (Sydney)', 'UTC': 'UTC (world time)' };
 
 /** Human value of one setup answer, for Before -> After rows and summaries. */
 export function fieldValue(p, k) {
@@ -29,11 +67,15 @@ export function fieldValue(p, k) {
       const lang = p.language || '', aud = (p.audience || '').replace(new RegExp('[,;]?\\s*' + lang.replace(/[^\w ]/g, '') + '\\s*$', 'i'), '').trim();
       return [lang, aud].filter(Boolean).join(' · ');
     }
-    case 'format': return ({ long: 'Long videos', short: 'Shorts', both: 'Long videos and Shorts' })[p.format] + ', about ' + p.lengthMin + ' min';
+    case 'format': return formatLabel(p);
     case 'voice': return p.tone;
     case 'goals': return [p.goal, p.cadencePerWeek ? p.cadencePerWeek + ' a week' : ''].filter(Boolean).join(', ');
-    case 'budget': return `$${p.budgetPerVideo} a video, $${p.budgetPerMonth} a month (US dollars)`;
-    case 'timezone': return p.timezone;
+    case 'budget': {
+      if (budgetIsZero(p)) return FREE_ONLY;
+      const lab = (list, n) => Number(n) === 0 ? '$0 (free tools only)' : (list.find(([v]) => v === n) || [n, '$' + n])[1];
+      return lab(BUDGET_VIDEO, p.budgetPerVideo) + ' a video, ' + lab(BUDGET_MONTH, p.budgetPerMonth) + ' a month (US dollars)';
+    }
+    case 'timezone': return p.timezone ? ZONE_NAMES[p.timezone] || p.timezone : '';
     case 'boundaries': return p.boundaries.join('; ');
     case 'availability': return p.availability;
   }
@@ -76,27 +118,27 @@ export function mountRichard(el, { store, go, toast }) {
 
   /* ---------- rules: what RICHARD says on each screen ---------- */
   function contextCards(doc, r) {
-    const cards = [], missing = store.missingSetupFields(doc), health = store.connectionHealth(doc);
+    const cards = [], missing = missingFields(store, doc), health = store.connectionHealth(doc);
     const yt = doc.connections.youtube, el11 = doc.connections.elevenlabs;
     const resume = () => {
       if (doc.setup.done) return null;
       const f = SETUP_FIELDS[Math.max(0, doc.setup.step - 1)];
       return { title: doc.setup.step > 0 ? `Setup stopped at "${stepName(doc.setup.step)}"` : 'Setup has not started',
-        why: 'Your answers decide what Research ranks, what Studio makes by default and what the Overview puts first.',
+        why: 'Your niche decides which channels Research compares you with and which sample ideas you see. Each question says what its answer does.',
         link: '#/setup', linkLabel: doc.setup.step > 0 ? 'Pick up where you stopped' : 'Start setup', f };
     };
 
     if (topic && typeof topic === 'object') cards.push({ title: topic.title, why: topic.why, link: topic.link, linkLabel: topic.linkLabel || 'Open it' });
-    else if (topic && FIELD[topic]) { const f = FIELD[topic]; cards.push({ title: `Why "${f.label}" matters`, why: f.why, link: '#/setup/' + f.k, linkLabel: 'Answer or change it' }); }
+    else if (topic && FIELD[topic]) { const f = FIELD[topic]; cards.push({ title: `Why "${f.label}" matters`, why: whyFor(f.k), link: '#/setup/' + f.k, linkLabel: 'Answer or change it' }); }
     else if (topic === 'connections') cards.push(...connCards(health));
 
     switch (r.id) {
       case 'setup': {
         const k = r.params[0], step = FIELD[k] ? FIELD[k].i + 1 : doc.setup.step;
-        if (step >= 1 && step <= SETUP_FIELDS.length) { const f = SETUP_FIELDS[step - 1]; cards.push({ title: `This question: ${f.label}`, why: f.why + ' You can skip it and come back; it stays editable in Settings.' }); }
-        else if (step === SETUP_FIELDS.length + 1) cards.push({ title: 'Connecting YouTube', why: 'Tubeline reads your channel\'s numbers to rank ideas and report results, and uploads only videos you approve. Google shows its own screen listing exactly that. You can skip and still work on drafts.' });
-        else if (step === SETUP_FIELDS.length + 2) cards.push({ title: 'Connecting ElevenLabs', why: 'ElevenLabs reads your scripts aloud. Your key stays on the server, never in this browser. Skip it and Studio still writes scripts; narration waits until you connect.' });
-        else if (step > SETUP_FIELDS.length + 2) cards.push({ title: 'Last step: check and finish', why: 'The summary shows where each answer is used. Edit anything before you finish; you can also change it later in Settings.' });
+        if (step >= 1 && step <= SETUP_FIELDS.length) { const f = SETUP_FIELDS[step - 1]; cards.push({ title: `This question: ${f.label}`, why: whyFor(f.k) + ' You can skip it and come back; it stays editable in Settings.' }); }
+        else if (step === SETUP_FIELDS.length + 1) cards.push({ title: 'Connecting YouTube', why: 'In the demo, connecting only pretends: no account is touched. Once switched on, Tubeline will read your channel\'s numbers and upload only videos you approve, and Google shows its own screen listing exactly that. You can skip and still work on drafts.' });
+        else if (step === SETUP_FIELDS.length + 2) cards.push({ title: 'Connecting ElevenLabs', why: 'In the demo, connecting only pretends. Once switched on, ElevenLabs will read your scripts aloud and your key will be kept only on Tubeline\'s server, never in this browser. Skip it and you can still work on drafts; narration waits until you connect.' });
+        else if (step > SETUP_FIELDS.length + 2) cards.push({ title: 'Last step: check and finish', why: 'The summary shows what each answer does today, or that it is saved for later. Edit anything before you finish; you can also change it later in Settings.' });
         else cards.push({ title: 'Welcome', why: 'Setup asks one question at a time. It saves after every step, so you can stop and come back.' });
         break;
       }
@@ -106,12 +148,12 @@ export function mountRichard(el, { store, go, toast }) {
         const narr = failed.find(x => x.s === 'narration');
         if (narr && el11.status !== CONN.OK) cards.push({ title: `Take ${narr.vr.label} of "${narr.v.title}" is stuck at narration`, why: 'ElevenLabs is not connected, so there is no voice to read the script. Connect it, then retry just that step: the other steps are kept.', link: '#/settings/connections', linkLabel: 'Connect ElevenLabs', kind: 'warn', link2: '#/studio/' + narr.v.id, link2Label: 'Open the video' });
         else if (failed.length) cards.push({ title: `${failed.length} step${failed.length > 1 ? 's' : ''} failed`, why: `First: take ${failed[0].vr.label} of "${failed[0].v.title}" at ${failed[0].s}. ${failed[0].st.error || ''}`, link: '#/studio/' + failed[0].v.id, linkLabel: 'Open the video', kind: 'warn' });
-        const p = doc.profile; cards.push({ title: 'Studio uses your setup', why: `New takes default to ${fieldValue(p, 'format')}${p.tone ? ', in a ' + p.tone + ' tone' : ''}, and stop before going past $${p.budgetPerVideo} a video.`, link: '#/setup/format', linkLabel: 'Change format' });
+        cards.push({ title: 'Studio and your setup', why: 'A new video takes its format from the idea it came from. The demo Studio does not read your tone, voice or budget answers yet.', link: '#/settings', linkLabel: 'See your answers' });
         break;
       }
       case 'research':
         if (!doc.profile.niche) cards.push({ title: 'Research needs your niche', why: 'Without a niche there is nothing to rank. Missing field: "Niche and subtopics".', link: '#/setup/niche', linkLabel: 'Add your niche', kind: 'warn' });
-        else cards.push({ title: 'Research is filtered by your niche', why: `Ranking channels about "${doc.profile.niche}"${doc.profile.subtopics.length ? ' with ' + doc.profile.subtopics.join(', ') : ''}, for ${doc.profile.audience || 'your audience'}.`, link: '#/setup/niche', linkLabel: 'Change niche' });
+        else { const p = doc.profile; cards.push({ title: 'What Research uses from your setup', why: `Niche "${p.niche}"${p.subtopics.length ? ' (' + p.subtopics.join(', ') + ')' : ''}: ${whyFor('niche')} Format: ${whyFor('format')} Boundaries: ${whyFor('boundaries')}`, link: '#/setup/niche', linkLabel: 'Change niche' }); }
         break;
       case 'publishing':
         if (yt.status !== CONN.OK) cards.push({ title: 'YouTube is not connected', why: 'You can stage uploads, but nothing can go to YouTube until you connect and confirm the right channel.', link: '#/settings/connections', linkLabel: 'Connect YouTube', kind: 'warn' });
@@ -125,7 +167,7 @@ export function mountRichard(el, { store, go, toast }) {
     const res = resume(); if (res && r.id !== 'setup') cards.push({ ...res, kind: 'info' });
     if (missing.length && r.id !== 'setup') {
       const f = missing[0];
-      cards.push({ title: `Missing: ${f.label}`, why: f.why + (missing.length > 1 ? ` (${missing.length - 1} more after this.)` : ''), link: '#/setup/' + f.k, linkLabel: `Fill in ${f.label.toLowerCase()}` });
+      cards.push({ title: `Missing: ${f.label}`, why: whyFor(f.k) + (missing.length > 1 ? ` (${missing.length - 1} more after this.)` : ''), link: '#/setup/' + f.k, linkLabel: `Fill in ${f.label.toLowerCase()}` });
     }
     if (!cards.length || (r.id === 'overview' && !topic)) {
       const bad = health.filter(h => !h.ok);
@@ -150,10 +192,10 @@ export function mountRichard(el, { store, go, toast }) {
     const p = doc.profile, out = [];
     const monthNeed = Math.round(p.budgetPerVideo * p.cadencePerWeek * 4.35);
     if (p.budgetPerVideo && p.cadencePerWeek && monthNeed > p.budgetPerMonth)
-      out.push({ label: `Raise the monthly limit to $${monthNeed} to fit ${p.cadencePerWeek} videos a week`, change: { kind: 'profile', title: 'Make the monthly budget fit your upload goal', why: `${p.cadencePerWeek} a week at up to $${p.budgetPerVideo} each needs about $${monthNeed} a month. Otherwise Studio stops part-way through the month.`, patch: { budgetPerMonth: monthNeed } } });
+      out.push({ label: `Raise the monthly limit to $${monthNeed} to fit ${p.cadencePerWeek} videos a week`, change: { kind: 'profile', title: 'Make the monthly budget fit your upload goal', why: `${p.cadencePerWeek} a week at up to $${p.budgetPerVideo} each needs about $${monthNeed} a month. Your monthly limit is now $${p.budgetPerMonth}. The demo makes no paid calls, so this only changes your saved answer.`, patch: { budgetPerMonth: monthNeed } } });
     let browserTz = ''; try { browserTz = Intl.DateTimeFormat().resolvedOptions().timeZone; } catch {}
     if (browserTz && p.timezone && browserTz !== p.timezone)
-      out.push({ label: `Use this device's time zone (${browserTz})`, change: { kind: 'profile', title: 'Switch your time zone', why: 'Schedules and posting windows are shown in this time zone.', patch: { timezone: browserTz } } });
+      out.push({ label: `Use this device's time zone (${browserTz})`, change: { kind: 'profile', title: 'Switch your time zone', why: whyFor('timezone'), patch: { timezone: browserTz } } });
     if (doc.connections.elevenlabs.status === CONN.NONE)
       out.push({ label: 'Mark ElevenLabs as skipped for now', change: { kind: 'connection', provider: 'elevenlabs', patch: { status: CONN.SKIPPED } } });
     if (doc.connections.youtube.status === CONN.NONE)

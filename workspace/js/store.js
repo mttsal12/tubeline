@@ -4,7 +4,7 @@
  * - Live mode hands saving to an adapter (js/live.js) that talks to Supabase under row-level security.
  * - All changes go through ACTIONS. RICHARD may only call actions, and consequential ones need a confirmed proposal.
  */
-import { migrate, workspace, auditEvent, channelProfile, providerConnection, CONN, MODE, SETUP_FIELDS } from './contracts.js';
+import { migrate, workspace, auditEvent, channelProfile, providerConnection, CONN, MODE, SETUP_FIELDS, research as researchRec, idea as ideaRec, ideaBatch, video as videoRec } from './contracts.js';
 import { demoWorkspace } from './fixtures.js';
 
 const KEY = 'tl-workspace-v1', LEGACY = 'autopilot-v1';
@@ -78,7 +78,40 @@ export const ACTIONS = {
   setBaseline(min) { doc.beta.baselineMinutesPerVideo = min == null || min === '' ? null : Math.max(0, Math.min(6000, Number(min) || 0)); commit('beta'); },
   /** Demo only: start over with fresh demo data. */
   resetDemo() { if (doc.mode !== MODE.DEMO) return; doc = migrate(demoWorkspace(), null); commit('load'); },
-  logAudit(actor, action, target, detail, link) { audit(actor, action, target, detail, link); commit('audit'); }
+  logAudit(actor, action, target, detail, link) { audit(actor, action, target, detail, link); commit('audit'); },
+
+  /* ---- Wave 2: research and ideas ---- */
+  /** Replace the research snapshot (after a refresh). Pass status 'loading' first so views show progress. */
+  /** detail: optional plain sentence for the activity log (the view knows ranked vs not-enough-evidence counts). */
+  setResearch(patch, actor = 'system', detail = '') {
+    doc.research = researchRec({ ...doc.research, ...patch });
+    if (patch.status === 'ready' || patch.status === 'partial') audit(actor, 'research.refresh', 'research', detail || `Refreshed ${doc.research.channels.length} channels for "${doc.research.niche}"`, '#/research');
+    commit('research');
+  },
+  /** Add a batch of exactly five new ideas. Earlier batches and favourites are kept. */
+  addIdeaBatch(ideas, meta = {}, actor = 'system') {
+    const b = ideaBatch({ ...meta, ideaIds: [] });
+    for (const x of ideas.slice(0, 5)) { const i = ideaRec({ ...x, batchId: b.id }); doc.ideas.push(i); b.ideaIds.push(i.id); }
+    doc.ideaBatches.push(b);
+    audit(actor, 'idea.batch', b.id, `${b.ideaIds.length} new ideas`, '#/research?tab=ideas&batch=' + b.id); commit('ideas'); return b;
+  },
+  failIdeaBatch(error) { const b = ideaBatch({ status: 'failed', error }); doc.ideaBatches.push(b); commit('ideas'); return b; },
+  updateIdea(id, patch) { const i = doc.ideas.find(x => x.id === id); if (!i) return; Object.assign(i, ideaRec({ ...i, ...patch })); commit('ideas'); },
+  /** Save an idea as a resumable draft: creates its video record once (stage 'draft'). Returns the video id. */
+  saveIdeaDraft(id, actor = 'owner', { quiet = false } = {}) {
+    const i = doc.ideas.find(x => x.id === id); if (!i) return '';
+    let v = i.videoId && doc.videos.find(x => x.id === i.videoId);
+    if (!v) { v = videoRec({ ideaId: i.id, title: i.title, stage: 'draft', format: i.format, demo: i.demo }); doc.videos.push(v); i.videoId = v.id; }
+    if (quiet) return v.id;                 // used by ideaToProduction: no 'saved as draft' entry for an idea that was never a draft
+    if (i.status === 'new') i.status = 'draft';
+    audit(actor, 'idea.save_draft', v.id, `Saved "${i.title}" as a draft`, '#/research?tab=ideas&idea=' + i.id); commit('ideas'); return v.id;
+  },
+  /** Owner pressed Proceed to production: the draft is queued for Studio (production itself is not built yet). */
+  ideaToProduction(id, actor = 'owner') {
+    const vid = ACTIONS.saveIdeaDraft(id, actor, { quiet: true }); const i = doc.ideas.find(x => x.id === id), v = doc.videos.find(x => x.id === vid);
+    if (!v) return ''; v.productionRequestedAt = new Date().toISOString(); v.updatedAt = v.productionRequestedAt; i.status = 'producing';
+    audit(actor, 'idea.to_production', v.id, `Asked for three takes of "${i.title}"`, '#/studio/' + v.id); commit('ideas'); return vid;
+  }
 };
 
 /* ---------- derived facts views and RICHARD share ---------- */

@@ -27,7 +27,9 @@ export const ROUTES = {
 };
 
 const $ = (s) => document.querySelector(s);
-let current = null, currentId = '', richard = null, shell = null;
+let current = null, currentId = '', richard = null, shell = null, viewEl = null;
+/* every route gets a fresh container so listeners a view adds to `el` can never pile up across visits */
+function freshView() { const main = $('#main'); main.innerHTML = ''; viewEl = document.createElement('div'); viewEl.className = 'view'; main.append(viewEl); return viewEl; }
 
 export function parseRoute(h = location.hash) {
   const [path, qs] = h.replace(/^#\/?/, '').split('?');
@@ -54,7 +56,7 @@ async function route() {
   catch (e) { console.error(e); main.innerHTML = '<section class="page"><h1>Not built yet</h1><p class="muted">This part of the workspace arrives in a later wave.</p></section>'; return; }
   current = mod; currentId = location.hash;
   document.title = (mod.title || ROUTES[r.id].label) + ' · Tubeline Workspace';
-  main.innerHTML = ''; mod.render(main, ctxFor(r));
+  mod.render(freshView(), ctxFor(r));
   shell?.paintShell(store.get(), r);
   const y = Number(sessionStorage.getItem(scrollKey) || 0); requestAnimationFrame(() => scrollTo(0, y));
   if (document.activeElement === document.body || !document.activeElement) main.focus({ preventScroll: true });
@@ -62,8 +64,8 @@ async function route() {
 
 store.subscribe((doc, why) => {
   if (!current || why === 'status') { shell?.paintShell(doc, parseRoute(), why); return; }
-  const r = parseRoute(), main = $('#main');
-  if (current.update) current.update(main, ctxFor(r), why); else if (why !== 'ui' && why !== 'audit') { const y = scrollY; main.innerHTML = ''; current.render(main, ctxFor(r)); scrollTo(0, y); }
+  const r = parseRoute();
+  if (current.update) current.update(viewEl, ctxFor(r), why); else if (why !== 'ui' && why !== 'audit') { const y = scrollY; current.render(freshView(), ctxFor(r)); scrollTo(0, y); }
   shell?.paintShell(doc, r, why);
 });
 
@@ -76,7 +78,7 @@ async function boot() {
   $('#gate').innerHTML = ''; $('#shell').hidden = false;
   try { const rm = await import('./richard.js'); richard = rm.mountRichard($('#richard'), { store, go, toast }); } catch { richard = null; }
   addEventListener('hashchange', route);
-  if (!location.hash) location.replace(store.get().setup.done ? '#/overview' : '#/setup');
+  if (!location.hash) { location.replace(store.get().setup.done ? '#/overview' : '#/setup'); return; }  // the hashchange routes it, once
   route();
 }
 boot();

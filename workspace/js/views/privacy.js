@@ -17,6 +17,7 @@ export function privacyHtml(ctx = {}) {
     <h2>In the demo workspace</h2>
     <ul>
       <li>Everything stays in this browser, under the storage name <code>tl-workspace-v1</code>. Nothing you type is sent anywhere.</li>
+      <li>This browser also remembers that you chose the demo (<code>tl-ws-entry</code>), so a reload keeps you in it. Settings &gt; Leave the demo forgets that choice.</li>
       <li>The channel "Pocket Physics (demo)" and its numbers are made up. Connections to YouTube and ElevenLabs are pretend: no account is touched.</li>
       <li>If you used the free public Tubeline guide in this browser, the workspace reads its saved name, start date and ticks to fill in your plan. It never changes that saved progress.</li>
       <li>To delete it all: Settings &gt; Reset demo data, or clear this site's data in your browser.</li>

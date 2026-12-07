@@ -2,7 +2,7 @@
  * Upload, schedule and publish actions are not built yet.
  */
 import { html, raw, chip, demoBadge, thumb, when, rel, tz } from '../ui.js';
-import { ICONS, VIS_WORDS } from '../shell.js';
+import { ICONS, VIS_WORDS, uploadHold, decorThumb } from '../shell.js';
 
 const JOB_STATUS = { staged: ['Ready to send', 'idle'], uploading: ['Uploading', 'info'], processing: ['YouTube is processing', 'info'], scheduled: ['Scheduled on YouTube', 'ok'],
   live: ['Live', 'ok'], failed: ['Failed', 'bad'], uncertain: ['Checking with YouTube', 'warn'] };
@@ -14,24 +14,29 @@ function visText(job) {
   return VIS_WORDS[job.visibility];
 }
 
+/* Setup and Settings promise nothing uploads until the channel is confirmed, so an upcoming video is never shown
+ * as sent to YouTube while that is not done, whatever its saved job says. */
+function holdChip(hold) { return [`On hold: ${hold.toLowerCase()}`, 'warn']; }
 function rowHtml(doc, v, job, sel) {
-  const t = v.stage === 'published' ? v.publishedAt : v.scheduledFor;
-  const [sw, sk] = v.stage === 'published' ? ['Live', 'ok'] : JOB_STATUS[job?.status] || ['Not sent to YouTube yet', 'warn'];
-  return html`<a class="row" href="#/publishing/${v.id}" ${raw(sel ? 'aria-current="true" style="background:var(--s2)"' : '')}>${raw(thumb(v.thumb, v.title))}
-    <span><span class="row-t">${v.title}</span><span class="row-s" style="display:block">${v.stage === 'published' ? 'Went live' : 'Goes out'} ${when(t, doc)} (${rel(t)}) · ${v.stage === 'published' ? 'Public' : visText(job)}</span></span>
+  const t = v.stage === 'published' ? v.publishedAt : v.scheduledFor, hold = v.stage !== 'published' && uploadHold(doc);
+  const [sw, sk] = v.stage === 'published' ? ['Live', 'ok'] : hold ? holdChip(hold) : JOB_STATUS[job?.status] || ['Not sent to YouTube yet', 'warn'];
+  return html`<a class="row" href="#/publishing/${v.id}" ${raw(sel ? 'aria-current="true" style="background:var(--s2)"' : '')}>${raw(decorThumb(v.thumb, v.title))}
+    <span><span class="row-t">${v.title}</span><span class="row-s" style="display:block">${v.stage === 'published' ? 'Went live' : hold ? 'Planned for' : 'Goes out'} ${t ? `${when(t, doc)} (${rel(t)})` : 'no time set yet'} · ${v.stage === 'published' ? 'Public' : visText(job)}</span></span>
     <span class="row-end">${raw(chip(sw, sk))}${chev()}</span></a>`;
 }
 function detailHtml(doc, v, job) {
-  const t = v.stage === 'published' ? v.publishedAt : v.scheduledFor;
+  const t = v.stage === 'published' ? v.publishedAt : v.scheduledFor, hold = v.stage !== 'published' && uploadHold(doc);
+  const happened = hold ? `Nothing sent to YouTube: ${hold === 'Channel not confirmed' ? 'your channel is not confirmed yet' : 'YouTube is not connected'}`
+    : job ? ACTION_WORDS[job.action] : (v.stage === 'published' ? 'Published' : 'Not sent to YouTube yet');
   return html`<section class="card stack" aria-labelledby="pb-d" id="pb-detail" tabindex="-1">
     <div class="sec-h"><h2 id="pb-d">${v.title}</h2><div class="right">${raw(v.demo ? demoBadge() : '')}<a class="btn btn-quiet btn-sm" href="#/publishing">Close</a></div></div>
     <dl class="kv">
-      <dt>${v.stage === 'published' ? 'Went live' : 'Release time'}</dt><dd>${when(t, doc)} <span class="faint">(${tz(doc)})</span></dd>
-      <dt>Visibility</dt><dd>${v.stage === 'published' ? 'Public (everyone)' : visText(job)}</dd>
-      <dt>What happened</dt><dd>${job ? ACTION_WORDS[job.action] : (v.stage === 'published' ? 'Published' : 'Not sent to YouTube yet')}</dd>
+      <dt>${v.stage === 'published' ? 'Went live' : hold ? 'Planned release time' : 'Release time'}</dt><dd>${t ? when(t, doc) : 'Not set yet'} <span class="faint">(${tz(doc)})</span></dd>
+      <dt>${hold ? 'Planned visibility' : 'Visibility'}</dt><dd>${v.stage === 'published' ? 'Public (everyone)' : visText(job)}</dd>
+      <dt>What happened</dt><dd>${happened}${raw(hold ? html` · <a href="#/settings/connections">${hold === 'Channel not confirmed' ? 'Confirm your channel' : 'Connect YouTube'}</a>` : '')}</dd>
       <dt>Channel</dt><dd>${doc.connections.youtube.account || 'No channel connected'}</dd>
-      ${raw(v.youtubeId ? html`<dt>YouTube video</dt><dd>${v.demo ? `${v.youtubeId} (demo, no real video)` : v.youtubeId}</dd>` : '')}
-      ${raw(job?.attempts ? html`<dt>Attempts</dt><dd>${job.attempts}</dd>` : '')}
+      ${raw(v.youtubeId && !hold ? html`<dt>YouTube video</dt><dd>${v.demo ? `${v.youtubeId} (demo, no real video)` : v.youtubeId}</dd>` : '')}
+      ${raw(job?.attempts && !hold ? html`<dt>Attempts</dt><dd>${job.attempts}</dd>` : '')}
       ${raw(job?.error ? html`<dt>Problem</dt><dd style="color:var(--red)">${job.error}</dd>` : '')}
     </dl>
     <div class="row-flex"><a class="btn btn-ghost btn-sm" href="#/studio/${v.id}">Open in Studio</a>${raw(v.stage === 'published' ? html`<a class="btn btn-ghost btn-sm" href="#/live?video=${v.id}">See its numbers</a>` : '')}</div>

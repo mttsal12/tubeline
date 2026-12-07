@@ -3,7 +3,7 @@
  * Shapes are plain JSON so the same records live in the demo (browser storage) and in Supabase (jsonb + columns).
  * Bump SCHEMA and add a step to MIGRATIONS whenever a shape changes. Never delete a field that saved data may hold.
  */
-export const SCHEMA = 1;
+export const SCHEMA = 2;
 
 /* ---- enums ---- */
 export const MODE = Object.freeze({ DEMO: 'demo', LIVE: 'live' });
@@ -21,15 +21,15 @@ export const SEVERITY = Object.freeze({ BLOCK: 'block', WARN: 'warn', INFO: 'inf
 /* ---- the setup questions RICHARD asks, one at a time (order matters) ---- */
 export const SETUP_FIELDS = Object.freeze([
   { k: 'name',      label: 'Preferred name',             why: 'So RICHARD and your Overview speak to you by name.' },
-  { k: 'niche',     label: 'Niche and subtopics',        why: 'Decides which channels Research compares you with, and which ideas it suggests.' },
-  { k: 'audience',  label: 'Language and target audience', why: 'Shapes vocabulary, examples and posting times.' },
-  { k: 'format',    label: 'Format and length',          why: 'Sets Studio defaults: long video, Short, or both, and target length.' },
-  { k: 'voice',     label: 'Voice and tone',             why: 'Picks narration style and script tone for every take.' },
-  { k: 'goals',     label: 'Goals and upload cadence',   why: 'Sets your weekly upload goal on the Overview and the Channel plan.' },
-  { k: 'budget',    label: 'Budget and limits',          why: 'Caps spend per video and per month. Nothing paid runs past it.' },
-  { k: 'timezone',  label: 'Time zone',                  why: 'Every schedule and posting window is shown in your time.' },
-  { k: 'boundaries',label: 'Creative boundaries',        why: 'Topics, styles or claims RICHARD must never use.' },
-  { k: 'availability', label: 'When you can review',     why: 'RICHARD queues decisions for the times you are free.' }
+  { k: 'niche',     label: 'Niche and subtopics',        why: 'Decides which channels Research compares you with, and which sample ideas you see.' },
+  { k: 'audience',  label: 'Language and target audience', why: 'Shown on your ideas so you can judge them for your viewers. Script writing will use it once video making is switched on.' },
+  { k: 'format',    label: 'Format and length',          why: 'Filters Research and the ideas you see to long videos, Shorts, or both.' },
+  { k: 'voice',     label: 'Voice and tone',             why: 'Saved for when RICHARD writes scripts and narration. The demo does not use it yet.' },
+  { k: 'goals',     label: 'Goals and upload cadence',   why: 'Shown on your Overview and Channel plan, with your weekly upload target.' },
+  { k: 'budget',    label: 'Budget and limits',          why: 'Will cap spending per video and per month once video making is switched on. Nothing is spent in the demo.' },
+  { k: 'timezone',  label: 'Time zone',                  why: 'Every time and schedule is shown in your time zone.' },
+  { k: 'boundaries',label: 'Creative boundaries',        why: 'Ideas that use words from your boundaries are left out.' },
+  { k: 'availability', label: 'When you can review',     why: 'Saved for scheduling reviews later. The demo does not use it yet.' }
 ]);
 
 /* ---- record factories (always build records through these) ---- */
@@ -79,8 +79,24 @@ export function idea(x = {}) {
     id: str(x.id, 40) || uid('idea'), batchId: str(x.batchId, 40), title: str(x.title, 100), payoff: str(x.payoff, 200),
     hook: str(x.hook, 240), audience: str(x.audience, 120), format: oneOf(x.format, ['long', 'short'], 'long'),
     why: str(x.why, 300), evidence: Array.isArray(x.evidence) ? x.evidence.slice(0, 6) : [],
-    favorite: !!x.favorite, status: oneOf(x.status, ['new', 'draft', 'producing', 'dismissed'], 'new'), createdAt: x.createdAt || now(), demo: !!x.demo
+    favorite: !!x.favorite, status: oneOf(x.status, ['new', 'draft', 'producing', 'dismissed'], 'new'), createdAt: x.createdAt || now(), demo: !!x.demo,
+    videoId: str(x.videoId, 40),             // set once saved as a draft or sent to production
+    dismissedReason: str(x.dismissedReason, 120), source: oneOf(x.source, ['demo_generator', 'richard_ai', 'owner'], 'demo_generator')
   };
+}
+
+/** One generated batch of exactly five ideas. Batches are kept so earlier ones can be reopened. */
+export function ideaBatch(x = {}) {
+  return { id: str(x.id, 40) || uid('b'), createdAt: x.createdAt || now(), ideaIds: arr(x.ideaIds, 5, 40),
+    basedOn: str(x.basedOn, 300), status: oneOf(x.status, ['ready', 'failed'], 'ready'), error: str(x.error, 240), demo: !!x.demo };
+}
+
+/** The research snapshot: up to 20 ranked channels, how they were ranked, and how fresh it is. */
+export function research(x = {}) {
+  return { channels: Array.isArray(x.channels) ? x.channels.slice(0, 20).map(researchChannel) : [],
+    niche: str(x.niche, 80), method: str(x.method, 600), window: str(x.window, 60), refreshedAt: x.refreshedAt || null,
+    expiresAt: x.expiresAt || null,          // YouTube rule: other channels' public data is kept at most 30 days
+    status: oneOf(x.status, ['empty', 'loading', 'ready', 'partial', 'failed', 'stale'], 'empty'), error: str(x.error, 240), demo: !!x.demo };
 }
 
 /** A video in the pipeline. One idea -> one video -> three variants -> one approved. */
@@ -91,7 +107,8 @@ export function video(x = {}) {
     approvedVariantId: str(x.approvedVariantId, 40), publishJobId: str(x.publishJobId, 40),
     youtubeId: str(x.youtubeId, 20), publishedAt: x.publishedAt || null, scheduledFor: x.scheduledFor || null,
     format: oneOf(x.format, ['long', 'short'], 'long'), thumb: str(x.thumb, 300),
-    cost: num(x.cost, 0, 10000, 0), createdAt: x.createdAt || now(), updatedAt: x.updatedAt || now(), demo: !!x.demo
+    cost: num(x.cost, 0, 10000, 0), createdAt: x.createdAt || now(), updatedAt: x.updatedAt || now(), demo: !!x.demo,
+    productionRequestedAt: x.productionRequestedAt || null   // owner pressed Proceed to production; Studio picks it up
   };
 }
 
@@ -158,7 +175,9 @@ export function workspace(x = {}) {
     setup: { step: num(x.setup?.step, 0, SETUP_FIELDS.length + 3, 0), done: !!x.setup?.done, skipped: arr(x.setup?.skipped, 20, 30), startedAt: x.setup?.startedAt || null },
     connections: Object.fromEntries(PROVIDERS.map(p => [p, providerConnection(p, conns[p] || {})])),
     plan: { start: str(x.plan?.start, 10), ticks: x.plan?.ticks && typeof x.plan.ticks === 'object' ? x.plan.ticks : {} },
-    ideas: Array.isArray(x.ideas) ? x.ideas.map(idea) : [],
+    ideas: Array.isArray(x.ideas) ? x.ideas.slice(-300).map(idea) : [],
+    ideaBatches: Array.isArray(x.ideaBatches) ? x.ideaBatches.slice(-60).map(ideaBatch) : [],
+    research: research(x.research || {}),
     videos: Array.isArray(x.videos) ? x.videos.map(video) : [],
     feedback: Array.isArray(x.feedback) ? x.feedback.map(feedback) : [],
     publishJobs: Array.isArray(x.publishJobs) ? x.publishJobs.map(publishJob) : [],
@@ -184,11 +203,13 @@ export const MIGRATIONS = [
       if (legacy.ch?.niche && !w.profile.niche) w.profile.niche = str(legacy.ch.niche, 80);
     }
     w.schema = 1; return w;
-  }
+  },
+  /* 1 -> 2: research snapshot, idea batches, idea.videoId, video.productionRequestedAt. All have safe defaults. */
+  (old) => { const w = workspace(old); w.schema = 2; return w; }
 ];
 export function migrate(doc, legacy) {
   let d = doc && typeof doc === 'object' ? doc : null, v = d ? (Number(d.schema) || 0) : 0;
-  if (!d) return MIGRATIONS[0](null, legacy);
+  if (!d) { d = MIGRATIONS[0](null, legacy); v = 1; }
   while (v < SCHEMA) { d = MIGRATIONS[v](d, legacy); v++; }
   return workspace(d);
 }

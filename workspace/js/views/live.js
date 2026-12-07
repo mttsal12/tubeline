@@ -2,7 +2,7 @@
  * early numbers. ?metric=<k> highlights a card; ?range= and ?video= are kept in the URL when you click around.
  */
 import { html, raw, chip, demoBadge, thumb, when, rel, num, pct } from '../ui.js';
-import { ICONS, latestRefresh } from '../shell.js';
+import { ICONS, latestRefresh, decorThumb } from '../shell.js';
 import { channelSnap, deltaWords, SOURCE_WORDS } from './overview.js';
 
 const CARDS = [
@@ -42,7 +42,7 @@ export default {
       <section class="sec" aria-labelledby="lv-v">
         <div class="sec-h"><div><h2 id="lv-v">Recent videos, early numbers</h2><div class="sub">Each video's first days after release. Videos younger than 7 days are still collecting, so they are not directly comparable.</div></div>${raw(vids.some(x => x.a.source === 'demo') ? demoBadge() : '')}</div>
         ${raw(vids.length ? html`<div class="rows">${vids.map(({ a, v }) => { const full = a.metrics.age === '7d', sel = q.video === v.id;
-          return raw(html`<a class="row" href="#/publishing/${v.id}" ${raw(sel ? 'style="background:var(--s2)" aria-current="true"' : '')}>${raw(thumb(v.thumb, v.title))}
+          return raw(html`<a class="row" href="#/publishing/${v.id}" ${raw(sel ? 'style="background:var(--s2)" aria-current="true"' : '')}>${raw(decorThumb(v.thumb, v.title))}
             <span><span class="row-t">${v.title}</span><span class="row-s" style="display:block">${full ? 'First 7 days' : `First ${String(a.metrics.age || '').replace('d', '')} days, still collecting`} · released ${when(v.publishedAt, doc)}</span>
               <span class="row-s num" style="display:block;color:var(--ink-2)">${num(a.metrics.views)} views · ${pct(a.metrics.ctr)} click-through · ${pct(a.metrics.avgViewPct)} viewed · ${num(a.metrics.subscribersGained)} subscribers</span></span>
             <span class="row-end">${raw(full ? chip('7-day mark reached', 'ok') : chip('Too early to compare', 'warn'))}</span></a>`); })}</div>`

@@ -391,15 +391,22 @@ function toast(msg){const t=$('#toast');t.textContent=msg;t.classList.add('show'
 function firstName(n){n=String(n||'').trim().split(/\s+/)[0]||'';return n?n.charAt(0).toUpperCase()+n.slice(1,24):''}
 const QUESTIONS=[
  {k:'name',title:'What should we call you?',sub:'A first name or nickname is fine. It shows in your greeting.',type:'text'},
- {k:'niche',title:'Which niche is your channel in?',sub:'This sets the pay rate in your earnings calculator.',type:'one',opts:D.niches.slice(1).map((n,i)=>['n'+(i+1),n.name])},
- {k:'style',title:'How will you make your videos?',sub:'This decides which tools the guide points you to.',type:'one',opts:[['aivoice','Faceless, with an AI voice'],['myvoice','Faceless, with my own voice'],['camera','On camera'],['unsure','Not sure yet']]},
- {k:'hours',title:'How many hours a week can you put in?',sub:'This sets your weekly pace.',type:'one',opts:[['u5','Under 5'],['5_10','5 to 10'],['10_15','10 to 15'],['15p','More than 15']]},
- {k:'budget',title:'How much can you spend a month?',sub:'This picks your setup on the Costs page.',type:'one',opts:[['free','$0, free tools only'],['diy','About $30 on AI tools'],['more','$100 or more on tools'],['out','I will pay freelancers']]},
- {k:'exp',title:'Have you posted on YouTube before?',sub:'This decides where the guide starts you.',type:'one',opts:[['never','Never'],['few','A few videos'],['subs','I have a channel with subscribers'],['ypp','My channel is already monetized']]},
- {k:'goal',title:"What's your 10-week goal?",sub:'It shows on your dashboard so you keep it in view.',type:'one',opts:[['profit','A first profitable month'],['first','Post my first 10 videos'],['1k','Reach 1,000 subscribers'],['ypp','Get monetized'],['500','$500 a month']]}
+ {k:'niche',title:'Which niche is your channel in?',sub:'Pick the closest one. It sets the measured pay rate in your earnings calculator.',type:'one',opts:[
+   ['n1-sci','Science explained'],['n1-space','Space and astronomy'],['n1-hist','History'],['n1-geo','Geography and travel facts'],['n1-psy','Psychology and the mind'],['n1-nature','Nature and animals'],['n1-learn','How-to and study tips'],
+   ['n2-crime','True crime and mysteries'],['n2-horror','Scary stories and horror'],['n2-film','Movies and TV explained'],['n2-music','Music stories'],['n2-comedy','Comedy and funny facts'],
+   ['n3-tech','Tech explained'],['n3-ai','AI and software tools'],['n3-gadget','Gadget reviews'],
+   ['n4-lore','Gaming lore and history'],['n4-news','Gaming news and tips'],
+   ['n5-fin','Personal finance basics'],['n5-biz','Business stories'],['n5-side','Side hustles'],['n5-cars','Cars and motors'],
+   ['n6-fit','Fitness and workouts'],['n6-food','Cooking and food science'],['n6-sport','Sports stories'],['n6-health','Health and body facts'],
+   ['n7-kids','Kids and family']]},
+ {k:'style',title:'How will you make your videos?',sub:'This decides which tools the guide points you to.',type:'one',opts:[['aivoice','Faceless, with an AI voice'],['myvoice','Faceless, with my own voice'],['mix','A mix of AI voice and my voice'],['camera','On camera'],['stock','Stock footage with narration'],['anim','Animation or illustrations'],['screen','Screen recordings and tutorials'],['textmusic','Text and music, no voice'],['unsure','Not sure yet']]},
+ {k:'hours',title:'How many hours a week can you put in?',sub:'This sets your weekly pace.',type:'one',opts:[['u2','Under 2'],['u5','2 to 5'],['5_10','5 to 10'],['10_15','10 to 15'],['15p','More than 15'],['ft','Full time, 40 or more'],['varies','It changes week to week']]},
+ {k:'budget',title:'How much can you spend a month?',sub:'This picks your setup on the Costs page.',type:'one',opts:[['free','$0, free tools only'],['low','Under $15 on AI tools'],['diy','About $30 on AI tools'],['mid','$50 to $100 on tools'],['more','$100 or more on tools'],['mixpay','Tools plus a freelancer now and then'],['out','I will pay freelancers']]},
+ {k:'exp',title:'Have you posted on YouTube before?',sub:'This decides where the guide starts you.',type:'one',opts:[['never','Never'],['few','A few videos'],['shorts','Only Shorts so far'],['subs','I have a channel with subscribers'],['ypp','My channel is already monetized'],['restart','I have an old channel I want to restart'],['social','I post on TikTok or Instagram'],['work','I have made videos for work or school']]},
+ {k:'goal',title:"What's your 10-week goal?",sub:'It shows on your dashboard so you keep it in view.',type:'one',opts:[['profit','A first profitable month'],['first','Post my first 10 videos'],['1k','Reach 1,000 subscribers'],['ypp','Get monetized'],['500','$500 a month'],['side','A steady side income'],['full','Replace my job income, long term'],['brand','Build a brand or an audience'],['learn','Learn the skills'],['fun','Mostly for fun']]}
 ];
 function cleanProfile(p){if(!p||typeof p!=='object')return null;const o={};QUESTIONS.forEach(q=>{if(q.k==='name')return;const v=p[q.k];if(typeof v==='string')o[q.k]=v.slice(0,60);const ot=p[q.k+'Other'];if(typeof ot==='string')o[q.k+'Other']=ot.slice(0,60)});return o}
-function optLabel(q,v,p){if(v==='other')return (p&&p[q.k+'Other'])||'Other';const f=q.opts.find(o=>o[0]===v);return f?f[1]:''}
+function optLabel(q,v,p){if(v==='other')return (p&&p[q.k+'Other'])||'Other';const f=q.opts.find(o=>o[0]===v);if(f)return f[1];if(q.k==='niche'&&/^n\d$/.test(v||'')){const n=D.niches[+v.slice(1)];return n?n.name:''}return ''}
 function profileSummary(p){if(!p)return [];return QUESTIONS.filter(q=>q.k!=='name'&&p[q.k]!=null).map(q=>optLabel(q,p[q.k],p)).filter(Boolean)}
 const wiz={step:0,ans:{},cancellable:false};
 function askName(cancellable,startStep){wiz.cancellable=!!cancellable;wiz.ans=Object.assign({name:S.name||''},S.profile||{});wiz.step=startStep||0;$('#nameModal').hidden=false;renderWiz()}
@@ -423,8 +430,8 @@ function wizErr(t){const e=$('#wizErr');e.textContent=t;e.hidden=false}
 function wizDone(){
   const first=!S.name;S.name=String(wiz.ans.name||'').trim().slice(0,40);S.profile=cleanProfile(wiz.ans);
   const p=S.profile||{};
-  if(/^n\d$/.test(p.niche||'')){const i=+p.niche.slice(1),n=D.niches[i];if(n){S.calc=Object.assign({},D.calcDefaults,S.calc,{niche:i,cRpm:+((n.lo+n.hi)/2).toFixed(2)});if(!S.ch||typeof S.ch!=='object')S.ch={};if(!S.ch.niche)S.ch.niche=n.name}}
-  if(p.budget)S.cost=p.budget==='free'?0:p.budget==='out'?2:1;
+  if(/^n\d(-|$)/.test(p.niche||'')){const i=+p.niche.charAt(1),n=D.niches[i];if(n){S.calc=Object.assign({},D.calcDefaults,S.calc,{niche:i,cRpm:+((n.lo+n.hi)/2).toFixed(2)});if(!S.ch||typeof S.ch!=='object')S.ch={};if(!S.ch.niche)S.ch.niche=optLabel(QUESTIONS.find(q=>q.k==='niche'),p.niche,p)||n.name}}
+  if(p.budget)S.cost=p.budget==='free'?0:(p.budget==='out'||p.budget==='mixpay')?2:1;
   if(first&&!S.start)S.start=new Date(Date.now()-new Date().getTimezoneOffset()*6e4).toISOString().slice(0,10);
   $('#nameModal').hidden=true;save();renderAll();logVisit(true);if(first)ytOffer();
   toast(first?'Welcome, '+firstName(S.name)+'. Your dashboard is ready.':'Your answers are saved.');
@@ -650,7 +657,8 @@ function renderHome(){
   const nx=TASKS.find(t=>!S.ticks[t.id]),ow=$('#openWeek');ow.dataset.task=nx?nx.id:'';ow.textContent=nx?'Continue: '+nx.t:'Open the guide';ow.title=nx?nx.t:'';ow.setAttribute('href',nx?'#week-'+nx.week:'#plan');
   $('#startDate').value=S.start||'';
   $('#dayLabel').textContent=S.start?'Day '+Math.max(1,Math.floor((Date.now()-new Date(S.start+'T00:00').getTime())/864e5)+1):'Pick the day you start';
-  $('#dhPills').innerHTML=D.pills.map(p=>'<span class="spill"><b>'+esc(p[0])+'</b>'+esc(p[1])+'</span>').join('');
+  const gq=QUESTIONS.find(q=>q.k==='goal'),gl=S.profile&&S.profile.goal?optLabel(gq,S.profile.goal,S.profile):'';
+  $('#dhPills').innerHTML=(gl?'<span class="spill"><b>Your goal</b>'+esc(gl)+'</span>':'')+D.pills.map(p=>'<span class="spill"><b>'+esc(p[0])+'</b>'+esc(p[1])+'</span>').join('');
   const C=2*Math.PI*74;
   $('#ring').innerHTML='<svg viewBox="0 0 168 168"><circle cx="84" cy="84" r="74" fill="none" stroke="var(--line-2)" stroke-width="12"/><circle class="prog" cx="84" cy="84" r="74" fill="none" stroke="var(--good)" stroke-width="12" stroke-linecap="round" stroke-dasharray="'+C+'" stroke-dashoffset="'+(C*(1-pct/100))+'"/></svg><div class="rc"><span class="rv">'+pct+'%</span><span class="rl">'+done+' of '+TASKS.length+' steps</span></div>';
   const cols=['var(--blue)','var(--pink)','var(--good)','var(--warn)','var(--blue)','var(--pink)'];

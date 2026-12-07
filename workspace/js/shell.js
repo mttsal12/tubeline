@@ -4,7 +4,7 @@
  * Also exports small shared pieces the views use: icons, derived facts (week, attention, next upload, refresh).
  */
 import * as store from './store.js';
-import { esc, rel, chip } from './ui.js';
+import { esc, rel, chip, thumb } from './ui.js';
 import { CONN, STAGES } from './contracts.js';
 
 /* ---------- icons (stroke, 24 grid, currentColor) ---------- */
@@ -48,6 +48,44 @@ export const VIS_WORDS = { private: 'Private (only you can see it)', unlisted: '
 export const PROVIDER_WORDS = { youtube: 'YouTube', elevenlabs: 'ElevenLabs' };
 export const CONN_WORDS = { connected: ['Connected', 'ok'], not_connected: ['Not connected', 'idle'], skipped: ['Skipped for now', 'warn'], expired: ['Access expired', 'bad'], error: ['Problem', 'bad'], testing: ['Checking…', 'info'] };
 
+/** Owner pressed Proceed to production, and no takes exist yet. */
+export const isQueued = (v) => !!v.productionRequestedAt && !(v.variants || []).length && ['idea', 'draft', 'producing'].includes(v.stage);
+/** A draft the owner has not sent to production yet: it belongs back in Research. */
+export const isOpenDraft = (v) => v.stage === 'draft' && !v.productionRequestedAt;
+export function draftLink(doc, v) {
+  const id = v.ideaId || (doc.ideas || []).find(i => i.videoId === v.id)?.id || (doc.ideas || []).find(i => i.title && i.title === v.title)?.id;
+  return id ? `#/research?tab=ideas&idea=${encodeURIComponent(id)}` : `#/studio/${v.id}`;
+}
+/** One bucket per video, shared by Overview and Studio so their counts agree with Research:
+ * a video the owner sent to production (productionRequestedAt) is 'queued', never a draft. */
+export function videoBucket(v) {
+  if (isQueued(v)) return 'queued';
+  if (isOpenDraft(v)) return 'draft';
+  if (v.stage === 'draft') return 'producing';   // sent to production and takes exist: no longer a draft
+  return v.stage;
+}
+/** Overview's queue numbers: unsent drafts are counted apart from videos in progress. */
+export function queueCounts(doc) {
+  const open = (doc.videos || []).filter(v => v.stage !== 'published');
+  const drafts = open.filter(v => videoBucket(v) === 'draft').length;
+  return { open, drafts, inProgress: open.length - drafts };
+}
+/** A video the demo ships with already part-made (its takes were never made by Tubeline and never move). */
+export const isDemoSample = (v) => !!v.demo && !isQueued(v) && (v.variants || []).length > 0 && ['producing', 'review', 'draft'].includes(v.stage);
+/** Stage chip words for a video, aware of the production queue and of pre-made demo samples. */
+export function videoChip(v) {
+  if (isQueued(v)) return ['Queued for production', 'info'];
+  const [w, k] = VSTAGE_WORDS[videoBucket(v)] || VSTAGE_WORDS[v.stage];
+  return isDemoSample(v) ? [`${w} (demo sample)`, k] : [w, k];
+}
+/** A thumbnail next to the video's own title: decorative, so screen readers hear the title once, not twice. */
+export function decorThumb(src, title, cls = '') {
+  return thumb(src, title, cls).replace(/ role="img" aria-label="[^"]*"/, ' aria-hidden="true"').replace(/^<img ([^>]*)alt="[^"]*"/, '<img $1alt="" aria-hidden="true"');
+}
+/** Row target and trailing label for a video in a queue list. */
+export function videoRowLink(doc, v) { return isOpenDraft(v) ? { href: draftLink(doc, v), label: 'Continue this draft' } : { href: `#/studio/${v.id}`, label: '' }; }
+/** "just now" / "3 hours ago" */
+export const ago = (t) => { const r = rel(t); return r === 'now' ? 'just now' : r; };
 export function weekNow(doc) {
   const s = doc.plan?.start;
   if (!/^\d{4}-\d\d-\d\d$/.test(s || '')) return { n: 1, started: false, of: 10 };
@@ -59,6 +97,18 @@ export function latestRefresh(doc) {
   const t = (ch.length ? ch : all).map(a => a.fetchedAt).filter(Boolean).sort().pop() || null;
   return { at: t, stale: !t || Date.now() - new Date(t) > STALE_MS };
 }
+/** The owner confirmed the connected YouTube channel is the one to upload to (same test as Setup and Settings). */
+export const ytConfirmed = (doc) => { const y = doc.connections?.youtube; return !!y && y.status === CONN.OK && !!y.channelId && y.verifiedChannelId === y.channelId; };
+/** Why nothing can go to YouTube right now, in plain words, or '' when uploads may go. Setup and Settings promise
+ * "nothing uploads until you confirm it", so every upload status must agree with that. */
+export function uploadHold(doc) {
+  const y = doc.connections?.youtube;
+  if (!y || y.status !== CONN.OK) return 'YouTube is not connected';
+  if (!ytConfirmed(doc)) return 'Channel not confirmed';
+  return '';
+}
+/** Videos waiting to go out (scheduled or approved, not yet published). */
+export const waitingUploads = (doc) => (doc.videos || []).filter(v => ['scheduled', 'approved'].includes(v.stage));
 export function nextUpload(doc) {
   const now = Date.now();
   const list = (doc.videos || []).filter(v => v.scheduledFor && new Date(v.scheduledFor) > now).sort((a, b) => new Date(a.scheduledFor) - new Date(b.scheduledFor));
@@ -88,14 +138,15 @@ export function blockingProviders(doc) {
   if (c.youtube && c.youtube.status !== CONN.OK && publishWork) out.push({ provider: 'youtube', status: c.youtube.status, why: 'Scheduled and approved videos need your channel connected to publish.' });
   return out;
 }
+const c0 = (doc) => doc.connections || {};
 /** Everything that needs the owner, most urgent first. Each item links to the exact place. */
 export function attention(doc) {
   const items = [];
   for (const f of failedStages(doc)) items.push({ kind: f.state.status === 'failed' ? 'bad' : 'warn', icon: 'alert',
-    title: `Take ${f.take.label} · ${STAGE_WORDS[f.stage]} ${f.state.status === 'failed' ? 'failed' : 'needs you'}`,
+    title: `Take ${f.take.label} · ${STAGE_WORDS[f.stage]} ${f.state.status === 'failed' ? 'failed' : 'needs you'}${isDemoSample(f.video) ? ' (demo sample)' : ''}`,
     detail: `${f.video.title}${f.state.error ? ' — ' + f.state.error : ''}${f.state.attempts ? ` (${f.state.attempts} ${f.state.attempts === 1 ? 'try' : 'tries'})` : ''}`,
     link: `#/studio/${f.video.id}?take=${f.take.id}`, label: 'Open in Studio' });
-  for (const r of readyTakes(doc)) items.push({ kind: 'warn', icon: 'studio', title: `${r.takes.length} ${r.takes.length === 1 ? 'take is' : 'takes are'} ready to review`, detail: r.video.title, link: `#/studio/${r.video.id}`, label: 'Review' });
+  for (const r of readyTakes(doc)) items.push({ kind: 'warn', icon: 'studio', title: `${r.takes.length} ${r.takes.length === 1 ? 'take is' : 'takes are'} ready to review${isDemoSample(r.video) ? ' (demo sample)' : ''}`, detail: r.video.title, link: `#/studio/${r.video.id}`, label: 'Review' });
   for (const [p, c] of Object.entries(doc.connections || {})) {
     if (c.status === CONN.OK) continue;
     const [w] = CONN_WORDS[c.status] || ['Not connected'];
@@ -103,17 +154,35 @@ export function attention(doc) {
     items.push({ kind: c.status === CONN.EXPIRED || c.status === CONN.ERROR ? 'bad' : 'warn', icon: 'plug', title: `${PROVIDER_WORDS[p]}: ${w.toLowerCase()}`,
       detail: blocking ? blocking.why : (p === 'youtube' ? 'Needed to read your numbers and to publish.' : 'Needed for narration.'), link: '#/settings/connections', label: 'Connect' });
   }
+  const y = c0(doc).youtube;
+  if (y && y.status === CONN.OK && !ytConfirmed(doc)) {
+    const n = waitingUploads(doc).length, acc = y.account || 'the connected channel';
+    items.push({ kind: 'warn', icon: 'plug', title: 'Confirm your YouTube channel',
+      detail: `Nothing uploads until you confirm ${acc} is the right channel.${n ? ` ${n} ${n === 1 ? 'video is' : 'videos are'} waiting to go out.` : ''}`,
+      link: '#/settings/connections', label: 'Confirm' });
+  }
   const r = latestRefresh(doc);
   if (r.stale) items.push({ kind: 'warn', icon: 'clock', title: r.at ? 'Channel numbers are out of date' : 'No channel numbers yet', detail: r.at ? `Last refreshed ${rel(r.at)}. Numbers older than a day may have changed.` : 'Connect YouTube to see real numbers.', link: '#/live', label: 'Open Live' });
   return items;
 }
 /** Connection chips. Before setup is finished they would claim connections the owner has not made, so show one neutral chip. */
-export function healthHtml(doc) {
+export function healthHtml(doc, { compact = false } = {}) {
   if (!doc.setup?.done) return `<a href="#/setup" class="chip-link" title="Connections are set up during setup">${chip('Setup in progress', 'idle')}</a>`;
-  return Object.values(doc.connections || {}).map(c => {
-    const [w, k] = CONN_WORDS[c.status] || ['Unknown', 'idle'];
-    return `<a href="#/settings/connections" class="chip-link" title="${esc(PROVIDER_WORDS[c.provider] + ': ' + w)}">${chip(PROVIDER_WORDS[c.provider] + ' ' + w.toLowerCase(), k)}</a>`;
+  const conns = Object.values(doc.connections || {});
+  /* connected but not confirmed: Setup and Settings say nothing uploads yet, so the chip must not read as all good */
+  const unconf = (c) => c.provider === 'youtube' && c.status === CONN.OK && !ytConfirmed(doc);
+  const words = (c) => unconf(c) ? ['Channel not confirmed', 'warn'] : CONN_WORDS[c.status] || ['Unknown', 'idle'];
+  const full = conns.map(c => {
+    const [w, k] = words(c);
+    return `<a href="#/settings/connections" class="chip-link${compact ? ' hl-full' : ''}" title="${esc(PROVIDER_WORDS[c.provider] + ': ' + w)}">${chip(PROVIDER_WORDS[c.provider] + ' ' + w.toLowerCase(), k)}</a>`;
   }).join('');
+  if (!compact) return full;
+  /* Narrower top bars get one summary chip instead, so the channel name keeps its room. */
+  const bad = conns.filter(c => c.status !== CONN.OK || unconf(c));
+  const worst = bad.some(c => c.status === CONN.EXPIRED || c.status === CONN.ERROR) ? 'bad' : 'warn';
+  const title = conns.map(c => PROVIDER_WORDS[c.provider] + ': ' + words(c)[0]).join(', ');
+  const sum = bad.length ? chip(bad.length === 1 ? `${PROVIDER_WORDS[bad[0].provider]} needs you` : `${bad.length} connections need you`, worst) : chip('All connected', 'ok');
+  return full + `<a href="#/settings/connections" class="chip-link hl-sum" title="${esc(title)}">${sum}</a>`;
 }
 let lastDoc = null;
 export function saveState() {
@@ -196,7 +265,7 @@ export function paintShell(doc, route, why) {
     ? `<span class="av" aria-hidden="true">${esc(chName.trim()[0] || 'C')}</span><span class="name" title="${demo ? 'Sample channel for the demo, not a real channel' : 'Selected channel'}">${esc(chName)}</span>${demo ? `<span class="tb-sample chip chip-demo"><i aria-hidden="true"></i>Sample<span class="wide-only" style="margin-left:-2px">channel</span></span>` : ''}`
     : `<span class="name muted">No channel connected</span> <a href="#/settings/connections" class="small">Connect</a>`);
 
-  patch(document.querySelector('[data-p=health]'), 'health', healthHtml(doc));
+  patch(document.querySelector('[data-p=health]'), 'health', healthHtml(doc, { compact: true }));
 
   const r = latestRefresh(doc), [sk, sw] = saveState();
   patch(document.querySelector('[data-p=meta]'), 'meta',

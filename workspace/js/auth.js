@@ -10,7 +10,12 @@ import { privacyHtml } from './views/privacy.js';
 import { createLiveAdapter } from './live.js';
 
 const SUPABASE_ESM = 'https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/+esm';
-const ENTRY_KEY = 'tl-ws-entry';                 // sessionStorage: remembers "demo" for this tab only
+const ENTRY_KEY = 'tl-ws-entry';                 // remembers "demo" in this browser until Leave the demo / sign out
+/* Kept in localStorage (and sessionStorage, for tabs opened before this change), so a reload, a restored tab or a new
+ * tab on any route, #/privacy included, goes straight back into the demo instead of the signed-out entry screen. */
+function remembered() { try { return localStorage.getItem(ENTRY_KEY) || sessionStorage.getItem(ENTRY_KEY) || ''; } catch { return ''; } }
+function remember(v) { try { localStorage.setItem(ENTRY_KEY, v); sessionStorage.setItem(ENTRY_KEY, v); } catch {} }
+function forget() { try { localStorage.removeItem(ENTRY_KEY); sessionStorage.removeItem(ENTRY_KEY); } catch {} }
 const $ = (s, r = document) => r.querySelector(s);
 let activeAdapter = null;
 /** The signed-in live adapter, or null in the demo. Settings uses it to sign out. */
@@ -67,7 +72,7 @@ export async function gate() {
       if (/^#\/?$/.test(location.hash)) history.replaceState(null, '', location.pathname);   // empty hash -> app.js picks setup or overview
       resolve(r);
     };
-    const enterDemo = () => { try { sessionStorage.setItem(ENTRY_KEY, 'demo'); } catch {} finish({ mode: 'demo', liveAdapter: null }); };
+    const enterDemo = () => { remember('demo'); finish({ mode: 'demo', liveAdapter: null }); };
 
     function onHash() { paint(); }
     addEventListener('hashchange', onHash);
@@ -165,9 +170,9 @@ export async function gate() {
     addEventListener('online', () => { if (state.status === 'offline') { state.status = ''; paint(); } });
 
     (async () => {
-      let remembered = '';
-      try { remembered = sessionStorage.getItem(ENTRY_KEY) || ''; } catch {}
-      if (!cfg) { if (remembered === 'demo' && !/^#\/privacy/.test(location.hash)) return enterDemo(); paint(); return; }
+      const was = remembered();
+      // a remembered demo goes straight back in on any route, #/privacy included (the workspace has its own Privacy page)
+      if (!cfg) { if (was === 'demo') return enterDemo(); paint(); return; }
 
       const err = linkError();
       state.status = err || 'checking'; paint();
@@ -188,7 +193,7 @@ export async function gate() {
           const first = await adapter.load();             // check access now, so a refusal shows here and not as a blank page
           let used = false; const load = adapter.load;
           adapter.load = async () => { if (!used) { used = true; return first; } return load(); };
-          try { sessionStorage.removeItem(ENTRY_KEY); } catch {}
+          forget();
           supabase.auth.onAuthStateChange((ev) => { if (ev === 'SIGNED_OUT') { location.replace(location.pathname); } });
           activeAdapter = adapter;
           finish({ mode: 'live', liveAdapter: adapter });
@@ -201,7 +206,7 @@ export async function gate() {
           paint(); return;
         }
       }
-      if (remembered === 'demo' && !err && !/^#\/privacy/.test(location.hash)) return enterDemo();
+      if (was === 'demo' && !err) return enterDemo();
       if (state.status === 'checking') state.status = '';
       paint();
     })();
@@ -209,6 +214,6 @@ export async function gate() {
 }
 
 /** Leave the demo (or sign out) and show the entry screen again. Used by Settings. */
-export function leaveDemo() { try { sessionStorage.removeItem(ENTRY_KEY); } catch {} location.replace(location.pathname); }
+export function leaveDemo() { forget(); location.replace(location.pathname); }
 /** Live: sign out, then show the sign-in screen. */
-export async function signOut() { try { await activeAdapter?.signOut(); } finally { try { sessionStorage.removeItem(ENTRY_KEY); } catch {} location.replace(location.pathname); } }
+export async function signOut() { try { await activeAdapter?.signOut(); } finally { forget(); location.replace(location.pathname); } }

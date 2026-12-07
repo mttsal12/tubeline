@@ -3,20 +3,20 @@
  */
 import { html, raw, esc, dialog, $ } from '../ui.js';
 import { SETUP_FIELDS, MODE } from '../contracts.js';
-import { fieldValue, profileDetail } from '../richard.js';
-import { fieldInputs, wireField, readField, connectionBlock, wireConnections, USED_IN } from './setup.js';
+import { fieldValue, profileDetail, missingFields, whyFor } from '../richard.js';
+import { fieldInputs, wireField, readField, focusIn, connectionBlock, wireConnections, usedInHtml, hasRealDraft, liveDraft, putDraft, wireDraft, snapVals, restoreForm, isDraftWrite } from './setup.js';
 
 let editing = '';            // the field being edited inline, kept across store repaints
 
 function render(el, ctx) {
   const { store, params, toast, go } = ctx, d = store.get(), A = store.ACTIONS, p = d.profile, demo = d.mode === MODE.DEMO;
-  const missing = new Set(store.missingSetupFields(d).map(f => f.k));
+  const missing = new Set(missingFields(store, d).map(f => f.k));
   const rows = SETUP_FIELDS.map(f => {
     const val = fieldValue(p, f.k);
     if (editing === f.k) return `<li class="rs-sum-row rs-editing"><form class="rs-form rs-field" data-field="${f.k}" aria-label="Edit ${esc(f.label)}" novalidate>
-        <h3>${esc(f.label)}</h3><p class="rs-small">${esc(f.why)}</p>${fieldInputs(f.k, p)}
+        <h3>${esc(f.label)}</h3><p class="rs-small">${esc(whyFor(f.k))}</p><p class="rs-msg rs-draft" data-draft-note role="status" hidden></p>${fieldInputs(f.k, p)}
         <div class="rs-row"><button class="btn btn-primary rs-sm" type="submit" data-k="save">Save</button><button class="btn btn-ghost rs-sm" type="button" data-cancel data-k="cancel">Cancel</button></div></form></li>`;
-    return `<li class="rs-sum-row"><div><h3>${esc(f.label)}</h3><p class="rs-val">${missing.has(f.k) || !val ? '<em>Not answered</em>' : esc(val)}</p><p class="rs-used">Used in: ${USED_IN[f.k].map(esc).join(', ')}</p></div>
+    return `<li class="rs-sum-row"><div><h3>${esc(f.label)}</h3><p class="rs-val">${missing.has(f.k) || !val ? `<em>${d.setup.skipped.includes(f.k) ? 'Skipped' : 'Not answered'}</em>` : esc(val)}</p>${usedInHtml(f.k)}${hasRealDraft(d, f.k) ? '<p class="rs-small rs-draft-hint"><strong>Not saved yet:</strong> you started changing this answer. Press Edit to finish or discard it.</p>' : ''}</div>
       <button type="button" class="btn btn-ghost rs-sm" data-edit="${f.k}" data-k="edit-${f.k}" aria-label="Edit ${esc(f.label)}">Edit</button></li>`;
   }).join('');
 
@@ -48,15 +48,25 @@ function render(el, ctx) {
   const form = $('form[data-field]', sec);
   if (form) {
     wireField(form);
-    form.addEventListener('submit', (e) => { e.preventDefault(); const k = form.dataset.field, { patch } = readField(k, form); editing = ''; A.setProfile(patch, 'owner', profileDetail(patch, store.get().profile, 'Changed')); toast('Saved.', { kind: 'ok' }); requestAnimationFrame(() => $(`[data-k="edit-${k}"]`, el)?.focus()); });
+    /* Unsaved typing is kept as a draft (same store as setup), so a reload or a repaint never loses it. */
+    const k0 = form.dataset.field, base = snapVals(form), draft = liveDraft(store, k0, base);
+    if (draft) { restoreForm(form, { vals: draft.vals }); const n = $('[data-draft-note]', form); n.hidden = false;
+      n.innerHTML = '<span>This shows the change you started earlier. It is not saved as your answer until you press Save.</span> <button type="button" class="btn btn-ghost rs-sm" data-discard data-k="discard">Discard it</button>'; }
+    wireDraft(form, store, k0, base);
+    form.addEventListener('submit', (e) => { e.preventDefault(); const k = form.dataset.field, { patch, error, focus } = readField(k, form);
+      if (error) { toast(error, { kind: 'warn' }); focusIn(focus || form); return; }
+      editing = ''; form.dataset.done = '1'; putDraft(store, k, null); A.setProfile(patch, 'owner', profileDetail(patch, store.get().profile, 'Changed')); toast('Saved.', { kind: 'ok' });
+      const back = () => { const b = $(`[data-k="edit-${k}"]`, el); if (b && document.activeElement !== b) b.focus(); };
+      back(); requestAnimationFrame(back); });
   }
   wireConnections(sec, { store, toast });
   if (!demo) import('../auth.js').then(m => m.getAdapter()?.email()).then(e => { const n = $('#rs-acct', sec); if (e && n) n.textContent = 'Signed in as ' + e + '.'; }).catch(() => {});
 
   sec.addEventListener('click', async (e) => {
     const b = e.target.closest('button'); if (!b) return;
-    if (b.dataset.edit) { editing = b.dataset.edit; render(el, ctx); $('form[data-field] input, form[data-field] select, form[data-field] textarea', el)?.focus(); return; }
-    if (b.matches('[data-cancel]')) { const k = editing; editing = ''; render(el, ctx); $(`[data-k="edit-${k}"]`, el)?.focus(); return; }
+    if (b.dataset.edit) { editing = b.dataset.edit; render(el, ctx); ($('form[data-field] input:checked', el) || $('form[data-field] input', el))?.focus(); return; }
+    if (b.matches('[data-discard]')) { const k = editing; if (form) form.dataset.done = '1'; putDraft(store, k, null); render(el, ctx); ($('form[data-field] input:checked', el) || $('form[data-field] input', el))?.focus(); toast('Discarded. The saved answer is back.'); return; }
+    if (b.matches('[data-cancel]')) { const k = editing; editing = ''; if (form) form.dataset.done = '1'; putDraft(store, k, null); render(el, ctx); $(`[data-k="edit-${k}"]`, el)?.focus(); return; }
     if (b.matches('[data-reset]')) {
       dialog({ title: 'Reset the demo data?', body: '<p>This replaces everything in the demo workspace in this browser with fresh made-up data. Your setup answers here are cleared too. It cannot be undone.</p>',
         actions: [{ label: 'Keep my demo' }, { label: 'Reset demo data', primary: true, run: () => { A.resetDemo(); toast('Demo data reset.', { kind: 'ok' }); go('#/setup'); } }] });
@@ -80,9 +90,11 @@ export default {
   title: 'Settings',
   render(el, ctx) { editing = ''; render(el, ctx); },
   update(el, ctx, why) {
-    if (why === 'audit') return;
+    if (why === 'audit' || (why === 'ui' && isDraftWrite())) return;
+    const a = document.activeElement, inForm = a && a.closest?.('form[data-field]') && a.tagName === 'INPUT' ? [a.dataset.other != null ? '[data-other="' + a.dataset.other + '"]' : a.name ? `[name="${a.name}"]` : '', a.value] : null;
     const k = el.contains(document.activeElement) ? document.activeElement.dataset?.k || (document.activeElement.dataset?.conn ? 'conn:' + document.activeElement.dataset.conn + ':' + document.activeElement.dataset.p : '') : '';
     const y = scrollY; render(el, { ...ctx, _painted: true }); scrollTo(0, y);
+    if (inForm && inForm[0]) { const t = el.querySelector('form[data-field] ' + inForm[0]); if (t) { t.focus({ preventScroll: true }); return; } }
     if (!k) return;
     if (k.startsWith('conn:')) { const [, c, p] = k.split(':'); (el.querySelector(`[data-conn="${c}"][data-p="${p}"]`) || el.querySelector(`[data-provider="${p}"] button`))?.focus(); }
     else el.querySelector(`[data-k="${k}"]`)?.focus();
