@@ -92,8 +92,8 @@ export async function gate() {
       return html`<div class="rs-gate">
         ${raw(brand())}
         <div class="rs-gate-card">
-          <h1>Your private YouTube production workspace</h1>
-          <p class="rs-lede">RICHARD helps you set up your channel, find ideas, make three takes of a video and take the one you approve to YouTube.</p>
+          <h1>Your private workspace for YouTube Shorts and TikTok</h1>
+          <p class="rs-lede">RICHARD helps you set up your channel, find ideas for short vertical videos, make three takes of each and get the one you approve ready for YouTube Shorts and TikTok.</p>
           <button class="btn btn-primary rs-big" id="rs-demo" type="button">Enter the demo workspace</button>
           <p class="rs-small">Demo: a made-up channel, "Pocket Physics (demo)". Nothing leaves this browser.</p>
           <div class="rs-aside" role="note">
@@ -120,7 +120,7 @@ export async function gate() {
         ${raw(brand())}
         <div class="rs-gate-card">
           <h1>Sign in to your Tubeline workspace</h1>
-          <p class="rs-lede">Your private place to plan, produce and publish YouTube videos with RICHARD. Private beta: invited emails only.</p>
+          <p class="rs-lede">Your private place to plan and make short vertical videos for YouTube Shorts and TikTok with RICHARD. Private beta: invited emails only.</p>
           <div aria-live="polite">${raw(msg)}</div>
           <form id="rs-signin" class="rs-form" novalidate>
             <label for="rs-email">Your email</label>

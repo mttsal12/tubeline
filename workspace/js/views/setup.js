@@ -1,12 +1,15 @@
 /* RICHARD's guided setup (#/setup, #/setup/<field>). Builder B.
- * One question at a time. Steps: 0 welcome, 1..10 SETUP_FIELDS, 11 YouTube, 12 ElevenLabs, 13 summary.
+ * One question at a time. Steps: 0 welcome, 1..10 SETUP_FIELDS, 11 YouTube and TikTok (where you post), 12 ElevenLabs, 13 summary.
  * Progress is saved after every step (ACTIONS.setupAdvance), so a reload resumes where it stopped.
  * Also exports the field inputs and the demo connection simulator that Settings reuses.
  */
 import { html, raw, esc, rel, $, $$ } from '../ui.js';
 import { SETUP_FIELDS, CONN, MODE } from '../contracts.js';
-import { DEMO_CHANNEL } from '../fixtures.js';
-import { fieldValue, whyFor, missingFields, connWords, profileDetail, BUDGET_VIDEO, BUDGET_MONTH, LENGTHS, SHORT_LENGTHS, LONG_MIN, ZONE_NAMES } from '../richard.js';
+import { DEMO_CHANNEL, DEMO_TIKTOK } from '../fixtures.js';
+import { fieldValue, answerHtml, whyFor, missingFields, connWords, profileDetail, BUDGET_VIDEO, BUDGET_MONTH, CADENCE, finishedBefore, SHORT_SECS, SHORT_MIN_SEC, SHORT_MAX_SEC, isOfferedLength, secondsLabel, targetParts, notUsedWords, PLATFORM_WORDS, ZONE_NAMES } from '../richard.js';
+/* Studio's own length rule (production-demo.js lengthRange), for the figures under the length question (R30) */
+import { lengthRange } from '../production-demo.js';
+const PRODUCTION_RULE = { lengthRange };
 
 const N = SETUP_FIELDS.length, YT = N + 1, EL = N + 2, SUM = N + 3, TOTAL = SUM + 1;
 const FIELD = Object.fromEntries(SETUP_FIELDS.map((f, i) => [f.k, { ...f, i }]));
@@ -32,10 +35,13 @@ const SUBS = {
 const SUBS_ANY = ['How things work', 'History', 'Science', 'Stories', 'Explainers', 'Top lists', 'Myths busted', 'Beginner guides'];
 const LANGS = ['English', 'Spanish', 'Portuguese', 'French', 'German', 'Italian', 'Hindi', 'Arabic', 'Japanese', 'Korean', 'Indonesian', 'Turkish'];
 const AUDIENCES = ['Teens (13–17)', 'Students', 'Young adults (18–24)', 'Adults (25–44)', 'Adults (45+)', 'Curious adults', 'Parents', 'Beginners', 'Hobbyists', 'Professionals', 'Everyone'];
-const FORMATS = [['long', 'Long videos'], ['short', 'Shorts'], ['both', 'Both']];
+const PLATFORM_OPTS = [['youtube', PLATFORM_WORDS.youtube], ['tiktok', PLATFORM_WORDS.tiktok]];
+/** Connections in setup: YouTube and TikTok share one step (where you post), ElevenLabs has its own. */
+const PROVIDER_NAME = { youtube: 'YouTube', tiktok: 'TikTok', elevenlabs: 'ElevenLabs' };
+const STEP_PROVIDERS = (step) => step === YT ? ['youtube', 'tiktok'] : step === EL ? ['elevenlabs'] : [];
 const TONES = ['Calm and clear', 'Friendly and upbeat', 'Dramatic storyteller', 'Witty', 'Serious documentary', 'Fast and punchy', 'Warm and personal', 'Curious explorer', 'Teacher-like', 'Mysterious'];
 const GOALS = ['First profitable month', 'Publish my first 10 videos', 'Reach 1,000 subscribers', 'Get paid by YouTube (monetised)', 'Earn $500 a month', 'Build a brand people know', 'Learn the craft', 'Post every week without fail'];
-const CADENCE = [[1, '1 a week'], [2, '2 a week'], [3, '3 a week'], [4, '4–5 a week'], [7, 'Every day']];
+/* the uploads-a-week options (CADENCE) live in richard.js, beside the words every screen shows for the answer */
 const ZONES = ['America/New_York', 'America/Chicago', 'America/Denver', 'America/Los_Angeles', 'America/Sao_Paulo', 'Europe/London', 'Europe/Paris', 'Europe/Berlin',
   'Africa/Lagos', 'Asia/Dubai', 'Asia/Kolkata', 'Asia/Singapore', 'Asia/Tokyo', 'Australia/Sydney', 'UTC'];
 const BOUNDARIES = ['No politics', 'No medical advice', 'No financial advice', 'No real people’s faces', 'No violence or gore', 'No swearing', 'No content aimed at kids', 'No clickbait', 'No AI-generated people', 'No copyrighted music'];
@@ -46,21 +52,38 @@ export function usedInHtml(k) {
   const w = whyFor(k);
   return w ? `<p class="rs-used">${esc(w)}</p>` : '';
 }
-const STEP_NAMES = ['Welcome', ...SETUP_FIELDS.map(f => f.label), 'Connect YouTube', 'Connect ElevenLabs', 'Check and finish'];
-/** Where the owner is, counted the way the welcome describes it: 10 questions, then 2 connections, then one check. */
+/* R25: the connection step is named as its page title says it, "Connect where you post": "Connect YouTube and TikTok" read as if
+ * both were needed when the owner's answer is one of them (the step itself then says the other is not needed). */
+const STEP_NAMES = ['Welcome', ...SETUP_FIELDS.map(f => f.label), 'Connect where you post', 'Connect ElevenLabs', 'Check and finish'];
+/** The welcome's line about the connection step, from the answer to "Where you post and how long" (R25: it always said "(YouTube
+ *  and TikTok)", even after the owner had answered "YouTube Shorts" only). Before the owner has been through setup the answer is
+ *  the made-up channel's, so the line says what the question will ask instead of quoting it. */
+function whereWords(d) {
+  const p = d.profile, on = ['youtube', 'tiktok'].filter(k => (p.platforms || []).includes(k));
+  const known = (d.setup.startedAt && !d.setup.done) || finishedBefore(d) || on.length === 1;
+  if (!known || !on.length) return `where you post (YouTube, TikTok or both, as you answer in question ${FIELD.format.i + 1})`;
+  const ans = `your answer to “${FIELD.format.label}” is “${fieldValue(p, 'format')}”`;
+  if (on.length === 2) return `where you post (YouTube and TikTok: ${ans})`;
+  const other = on[0] === 'youtube' ? 'tiktok' : 'youtube';
+  return `where you post (${PROVIDER_NAME[on[0]]}: ${ans}, so you can skip ${PROVIDER_NAME[other]})`;
+}
+/** Where the owner is, counted the way the welcome describes it: 10 questions, then 2 connection steps, then one check. */
 function stepWords(step) {
-  if (step === 0) return `Welcome · ${N} questions, then 2 connections, then a quick check`;
+  if (step === 0) return `Welcome · ${N} questions, then 2 connection steps, then a quick check`;
   if (step <= N) return `Question ${step} of ${N} · ${STEP_NAMES[step]}`;
-  if (step === YT || step === EL) return `Connection ${step - N} of 2 · ${STEP_NAMES[step]}`;
+  if (step === YT || step === EL) return `Connection step ${step - N} of 2 · ${STEP_NAMES[step]}`;
   return 'Last step · Check and finish';
 }
 
-/* ---------- choice groups: native radios/checkboxes in a fieldset (arrow keys, labels and states come free) ---------- */
+/* ---------- choice groups: native radios/checkboxes in a fieldset (arrow keys, labels and states come free) ----------
+ * R24: each box also carries its words as aria-label. Some tools name a box by its value, so the Other box read "__other"
+ * and the length boxes read "15" instead of "15 seconds"; the name is now always the words on screen. */
 const OTHER = '__other';
 const eq = (a, b) => String(a).trim().toLowerCase() === String(b).trim().toLowerCase();
 const toNum = (s) => { const t = String(s).replace(/[^\d.]/g, ''); const n = Number(t); return /\d/.test(t) && Number.isFinite(n) ? n : NaN; };
 let idn = 0;
-/** o = { g, legend, multi, opts: [value | [value, label]], value, noOther, otherPrompt, placeholder, numeric, list, wide } */
+/** o = { g, legend, hint, multi, opts: [value | [value, label]], value, noOther, otherPrompt, placeholder, numeric, list, wide,
+ *  describedBy (the id of a help line under the group) } */
 function choiceGroup(o) {
   const id = 'rs-c-' + o.g + '-' + (++idn), type = o.multi ? 'checkbox' : 'radio';
   const opts = o.opts.map(x => Array.isArray(x) ? x : [x, x]);
@@ -74,11 +97,11 @@ function choiceGroup(o) {
     if (m) sel.add(String(m[0])); else other = String(o.value);
   }
   const otherOn = !!other && !o.noOther;
-  return `<fieldset class="rs-choice" data-g="${esc(o.g)}" data-multi="${o.multi ? 1 : 0}"${o.numeric ? ' data-numeric="1"' : ''}${o.list ? ` data-zone="1"` : ''}>
-    <legend><span class="rs-legend">${esc(o.legend)}</span><span class="rs-hint">${o.multi ? 'Pick any' : 'Pick one'}</span></legend>
+  return `<fieldset class="rs-choice" data-g="${esc(o.g)}" data-multi="${o.multi ? 1 : 0}"${o.numeric ? ' data-numeric="1"' : ''}${o.list ? ` data-zone="1"` : ''}${o.describedBy ? ` aria-describedby="${esc(o.describedBy)}"` : ''}>
+    <legend><span class="rs-legend">${esc(o.legend)}</span><span class="rs-hint">${esc(o.hint || (o.multi ? 'Pick any' : 'Pick one'))}</span></legend>
     <div class="rs-opts${o.wide ? ' rs-opts-wide' : ''}">
-      ${opts.map(([v, l]) => `<label class="rs-opt"><input type="${type}" name="${id}" value="${esc(v)}"${sel.has(String(v)) ? ' checked' : ''}><span>${esc(l)}</span></label>`).join('')}
-      ${o.noOther ? '' : `<label class="rs-opt rs-opt-other"><input type="${type}" name="${id}" value="${OTHER}"${otherOn ? ' checked' : ''}><span>Other</span></label>`}
+      ${opts.map(([v, l]) => `<label class="rs-opt"><input type="${type}" name="${id}" value="${esc(v)}" aria-label="${esc(l)}"${sel.has(String(v)) ? ' checked' : ''}><span>${esc(l)}</span></label>`).join('')}
+      ${o.noOther ? '' : `<label class="rs-opt rs-opt-other"><input type="${type}" name="${id}" value="${OTHER}" aria-label="Other"${otherOn ? ' checked' : ''}><span>Other</span></label>`}
     </div>
     ${o.noOther ? '' : `<div class="rs-other"${otherOn ? '' : ' hidden'}><label for="${id}-o">${esc(o.otherPrompt || 'Type your answer')}</label>
       <input id="${id}-o" data-other="${esc(o.g)}" autocomplete="off" maxlength="${o.max || 80}" value="${esc(other)}" placeholder="${esc(o.placeholder || '')}"${o.numeric ? ' inputmode="decimal"' : ''}${o.list ? ` list="${o.list}"` : ''}></div>`}
@@ -121,8 +144,11 @@ export function focusIn(root) {
   t?.focus(); try { if (t?.dataset.other != null) t.select(); } catch {}
 }
 
-/* ---------- field inputs (shared with Settings) ---------- */
-export function fieldInputs(k, p) {
+/* ---------- field inputs (shared with Settings) ----------
+ * inSetup: the setup question, where Continue needs at least one tick (Skip leaves it for later), so a tick-box question says
+ * "Pick one or more". In Settings an answer can be cleared, so the same boxes say "Pick any". */
+export function fieldInputs(k, p, { inSetup = false } = {}) {
+  const atLeastOne = inSetup ? 'Pick one or more' : '';
   switch (k) {
     /* autocomplete off: the browser's saved-names list would swallow the first Enter press. */
     case 'name': { const id = 'rs-f-name-' + (++idn); return `<label for="${id}">What should RICHARD call you?</label><input id="${id}" name="name" autocomplete="off" enterkeyhint="next" spellcheck="false" maxlength="40" value="${esc(p.name)}" placeholder="First name or nickname">`; }
@@ -130,16 +156,22 @@ export function fieldInputs(k, p) {
       + `<div data-subs>${subtopicGroup(p.niche, p.subtopics)}</div><p class="rs-msg rs-warn rs-subs-note" data-subs-note role="status" hidden></p>`;
     case 'audience': return choiceGroup({ g: 'language', legend: 'Which language?', opts: LANGS, value: p.language, otherPrompt: 'Your language', placeholder: 'For example: Dutch' })
       + choiceGroup({ g: 'audience', legend: 'Who is it mainly for?', opts: AUDIENCES, value: stripLang(p.audience, p.language), otherPrompt: 'Describe your audience', placeholder: 'For example: nurses on night shifts', max: 120 });
-    case 'format': {   // the length options follow the format: Shorts get Shorts lengths, long videos (and Both) get long ranges
-      const short = p.format === 'short', longLen = !short && p.lengthMin >= LONG_MIN ? p.lengthMin : '', shortLen = short ? (p.lengthMin <= 1 ? 1 : 3) : '';
-      return choiceGroup({ g: 'format', legend: 'What do you make?', opts: FORMATS, value: p.format, noOther: true })
-        + `<div data-len-long${short ? ' hidden' : ''}>${choiceGroup({ g: 'lengthMin', legend: 'How long are your long videos, usually?', opts: LENGTHS, value: longLen, numeric: true, otherPrompt: `Length in minutes (${LONG_MIN} to 60)`, placeholder: 'For example: 30' })}</div>`
-        + `<p class="rs-small" data-both-note${p.format === 'both' ? '' : ' hidden'}>With Both, this length is for your long videos. Shorts stay within YouTube's limit of 3 minutes.</p>`
-        + `<div data-len-short${short ? '' : ' hidden'}>${choiceGroup({ g: 'shortLen', legend: 'How long are your Shorts?', opts: SHORT_LENGTHS, value: shortLen, numeric: true, noOther: true })}</div>`
-        + '<p class="rs-small">Tubeline makes long videos, Shorts, or both, so the format question has no Other.</p>';
+    case 'format': {   // short vertical videos only (owner, 2026-12-07): where they go, and one length answer of 15 to 90 seconds
+      const offered = isOfferedLength(p.lengthSec);
+      /* a length saved before round 16 ("Up to 3 minutes") is no longer offered: say so, and pick nothing, so it is chosen again */
+      const old = !offered && Number(p.lengthSec) ? `<p class="rs-msg rs-warn">Your saved answer is “${esc(secondsLabel(p.lengthSec))}”. The lengths to pick from now run from ${SHORT_MIN_SEC} to ${SHORT_MAX_SEC} seconds, so pick one of these.</p>` : '';
+      /* R29: 15 to 90 seconds are the answers offered, not a ceiling on a take: Studio's final checks call a take within 10% of a
+       * 90-second answer fine (81 to 99 seconds), so this line no longer says Tubeline makes only videos of 15 to 90 seconds.
+       * R30: the figures are for the length picked (30 seconds: 27 to 33 seconds, within 10%, as Research says), and follow the
+       * pick before it is saved (lengthNote); with nothing picked the line gives the rule without figures. */
+      const tp = targetParts(offered ? Number(p.lengthSec) : 0, PRODUCTION_RULE), lid = 'rs-len-note-' + (++idn);
+      return choiceGroup({ g: 'platforms', legend: 'Where do you post?', multi: true, hint: 'Pick one or both', opts: PLATFORM_OPTS, value: p.platforms || [], noOther: true })
+        + `<div data-plat-note id="rs-plat-note-${++idn}" role="status"></div>`
+        + old + choiceGroup({ g: 'lengthSec', legend: 'How long are your videos, usually?', opts: SHORT_SECS, value: offered ? Number(p.lengthSec) : '', numeric: true, noOther: true, describedBy: lid })
+        + `<p class="rs-small" id="${lid}" data-len-note>Tubeline makes short vertical videos (9:16) for YouTube Shorts and TikTok, so there is no long-video option and no Other. ${esc(tp.rule)} <span data-len-figures aria-live="polite">${esc(tp.figures)}</span></p>`;
     }
     case 'voice': return choiceGroup({ g: 'tone', legend: 'How should your videos sound?', opts: TONES, value: p.tone, otherPrompt: 'Describe the tone', placeholder: 'For example: cosy and slow', max: 60 })
-      + '<p class="rs-small">The actual voice is picked once ElevenLabs is connected.</p>';
+      + '<p class="rs-small">Real narration would use an ElevenLabs voice you pick, once ElevenLabs is connected and you approve a paid test.</p>';
     case 'goals': return choiceGroup({ g: 'goal', legend: 'Your main goal for the next 10 weeks', opts: GOALS, value: p.goal, otherPrompt: 'Your goal', placeholder: 'For example: first $100 from affiliate links', max: 160, wide: true })
       + choiceGroup({ g: 'cadencePerWeek', legend: 'How many uploads a week?', opts: CADENCE, value: p.cadencePerWeek, numeric: true, otherPrompt: 'Uploads per week', placeholder: 'For example: 6' });
     case 'budget': return '<p class="rs-small">Amounts are in US dollars. The demo makes no paid calls, so these limits are only saved for now.</p>'
@@ -150,21 +182,52 @@ export function fieldInputs(k, p) {
       return choiceGroup({ g: 'timezone', legend: 'Your time zone', opts: zoneOpts(), value: p.timezone, otherPrompt: 'Start typing a city, for example Europe/Madrid', placeholder: 'Region/City', list: listId, wide: true })
         + `<datalist id="${listId}">${allZones().map(z => `<option value="${esc(z)}">`).join('')}</datalist>`;
     }
-    case 'boundaries': return choiceGroup({ g: 'boundaries', legend: 'What must RICHARD never do?', multi: true, opts: BOUNDARIES, value: p.boundaries, otherPrompt: 'Your own rules, separated by commas', placeholder: 'For example: no horror, no product reviews', max: 400, wide: true });
-    case 'availability': return choiceGroup({ g: 'availability', legend: 'When are you free to review?', multi: true, opts: AVAIL, value: p.availability ? p.availability.split(/\s*,\s*/) : [], otherPrompt: 'Other times, separated by commas', placeholder: 'For example: Sunday nights', max: 120 });
+    case 'boundaries': return choiceGroup({ g: 'boundaries', legend: 'What must RICHARD never do?', multi: true, hint: atLeastOne, opts: BOUNDARIES, value: p.boundaries, otherPrompt: 'Your own rules, separated by commas', placeholder: 'For example: no horror, no product reviews', max: 400, wide: true });
+    case 'availability': return choiceGroup({ g: 'availability', legend: 'When are you free to review?', multi: true, hint: atLeastOne, opts: AVAIL, value: p.availability ? p.availability.split(/\s*,\s*/) : [], otherPrompt: 'Other times, separated by commas', placeholder: 'For example: Sunday nights', max: 120 });
   }
   return '';
+}
+/* "Where do you post?" needs at least one place. R20: unticking the last one said nothing until Continue or Save; now the
+ * same sentence those give appears under the boxes at once (setup and Settings share this form), and goes when one is ticked. */
+export const PLATFORM_NEEDED = 'Pick where you post: YouTube Shorts, TikTok, or both. At least one is needed.';
+function platformNote(form, { again = false } = {}) {
+  const fs = form.querySelector('fieldset[data-g="platforms"]'), slot = form.querySelector('[data-plat-note]'); if (!fs || !slot) return false;
+  const none = !fs.querySelector('input:checked');
+  /* Settings' own message after a refused Save says the same sentence: while it is up it is the one message; once a place is
+   * ticked again it is no longer true, so it goes too */
+  const saved = [...form.querySelectorAll('[data-field-err]')].find(m => !m.hidden && m.textContent.trim() === PLATFORM_NEEDED);
+  if (saved && !none) { saved.hidden = true; saved.textContent = ''; }
+  const said = none && saved ? saved : slot;
+  if (none) fs.setAttribute('aria-invalid', 'true'); else fs.removeAttribute('aria-invalid');
+  if (none) fs.setAttribute('aria-describedby', said.id); else if ([slot.id, saved?.id].includes(fs.getAttribute('aria-describedby'))) fs.removeAttribute('aria-describedby');
+  const shown = !!slot.firstChild;
+  if (none && !saved && (!shown || again)) { slot.textContent = ''; setTimeout(() => { if (!fs.querySelector('input:checked')) slot.innerHTML = `<p class="rs-msg rs-warn">${esc(PLATFORM_NEEDED)}</p>`; }, again ? 60 : 0); }
+  else if ((!none || saved) && shown) slot.textContent = '';
+  return none;
+}
+/* R30: the figures under the length question follow the length picked, before it is saved (setup and Settings share this
+ * form). They change only when the pick does, so a screen reader hears the new window once, not the whole line again. */
+function lengthNote(form) {
+  const slot = form.querySelector('[data-len-figures]'); if (!slot) return;
+  const fs = form.querySelector('fieldset[data-g="lengthSec"]'), v = Number(fs?.querySelector('input:checked')?.value) || 0;
+  const words = targetParts(v, PRODUCTION_RULE).figures;
+  if (slot.textContent !== words) slot.textContent = words;
 }
 /** Wire Other boxes, adaptive subtopics and select-on-focus inside a field form. */
 export function wireField(form) {
   selectOnFocus(form);
+  if (form.querySelector('[data-len-note]')) queueMicrotask(() => lengthNote(form));   // after a kept draft has put the pick back
+  if (form.querySelector('[data-plat-note]')) {
+    queueMicrotask(() => platformNote(form));   // after a kept draft or a repaint has put the ticks back
+    /* Settings' Save shows the same sentence as its own error message: one message, not two */
+    form.addEventListener('submit', () => { const slot = form.querySelector('[data-plat-note]'); if (slot) slot.textContent = ''; });
+  }
   let arrow = false;
   form.addEventListener('keydown', (e) => { arrow = e.key.startsWith('Arrow'); }, true);
   form.addEventListener('pointerdown', () => { arrow = false; }, true);
   form.addEventListener('change', (e) => {
     const t = e.target, fs = t.closest('fieldset.rs-choice'); if (!fs || t.dataset.other != null) return;
     const box = fs.querySelector('.rs-other'), on = !!fs.querySelector(`input[value="${OTHER}"]:checked`);
-    if (fs.dataset.g === 'format') showLengths(form);
     if (box) { box.hidden = !on; if (on && t.value === OTHER && t.checked && !arrow) { const i = box.querySelector('input'); i.focus(); try { i.select(); } catch {} } }
     if (fs.dataset.g === 'niche') {               // subtopics follow the niche; ticked ones that still fit are kept, the rest are named with Undo
       const slot = form.querySelector('[data-subs]'), n = single(form, 'niche').value || '';
@@ -183,6 +246,8 @@ export function wireField(form) {
         } else { note.hidden = true; note.textContent = ''; undo = null; }
       }
     } else if (fs.dataset.g === 'subtopics') last = snapNiche(form);
+    else if (fs.dataset.g === 'platforms') platformNote(form);
+    else if (fs.dataset.g === 'lengthSec') lengthNote(form);
   });
   /* Undo puts back the earlier niche and every subtopic that was ticked before the change. */
   let last = snapNiche(form), undo = null;
@@ -205,40 +270,51 @@ function snapNiche(form) {
   const r = readChoice(form, 'subtopics');
   return { niche: nfs.querySelector('input[type=radio]:checked')?.value || '', nicheOther: nfs.querySelector('[data-other]')?.value || '', subs: [...r.values, ...(r.other ? [r.other] : [])] };
 }
-/** Shorts show the Shorts lengths; long videos and Both show the long ranges. */
-function showLengths(form) {
-  const f = single(form, 'format').value;
-  form.querySelector('[data-len-long]')?.toggleAttribute('hidden', f === 'short');
-  form.querySelector('[data-len-short]')?.toggleAttribute('hidden', f !== 'short');
-  form.querySelector('[data-both-note]')?.toggleAttribute('hidden', f !== 'both');
-}
-/** Read a field form into a profile patch. Returns { patch, empty, error?, focus? }. */
+/** Read a field form into a profile patch. Returns { patch, empty, error?, focus?, need? }.
+ *  error: the answer cannot be saved as typed (Settings and setup both stop on it).
+ *  empty: nothing is picked at all. need: {msg, focus} when a question of two parts has a part left unpicked; setup's
+ *  Continue stops on empty and on need alike, with the same "or press Skip" prompt, so no question lets an answer through
+ *  that the summary then shows as "not picked yet" or "Not answered" (R19: the main goal could be left out silently). */
 export function readField(k, form) {
   const text = (n) => form.querySelector(`[name="${n}"]`)?.value?.trim() ?? '';
-  const parts = {}; let error = '', focus = null;
+  const parts = {}; let error = '', focus = null, need = null;
   const one = (g) => { const r = single(form, g); if (r.error && !error) { error = r.error; focus = r.fs; } return r.value ?? ''; };
   const all = (g) => { const r = many(form, g); if (r.error && !error) { error = r.error; focus = r.fs; } return r.value ?? []; };
+  const fsOf = (g) => form.querySelector(`fieldset[data-g="${g}"]`);
+  /* a typed number outside what the workspace can keep would be saved as a different number without a word: say so instead */
+  const inRange = (n, lo, hi, g, msg) => { if (!error && n !== '' && !(n >= lo && n <= hi)) { error = msg; focus = fsOf(g); } };
   let patch = {}, empty = false;
   switch (k) {
     case 'name': patch = { name: text('name') }; empty = !patch.name; break;
     case 'niche': patch = { niche: one('niche'), subtopics: all('subtopics') }; empty = !patch.niche; break;
-    case 'audience': patch = { language: one('language'), audience: one('audience') }; empty = !patch.audience && !patch.language; if (!patch.language) delete patch.language; break;
-    case 'format': {
-      const f = one('format');
-      if (!f) { empty = true; break; }
-      if (f === 'short') {
-        const l = one('shortLen');
-        if (!error && l === '') { error = 'Pick how long your Shorts are.'; focus = form.querySelector('fieldset[data-g="shortLen"]'); }
-        patch = { format: 'short', lengthMin: l === '' ? 1 : l }; break;
-      }
-      const l = one('lengthMin'), fs = form.querySelector('fieldset[data-g="lengthMin"]');
-      if (!error && l === '') { error = 'Pick how long your long videos usually are.'; focus = fs; }
-      else if (!error && (l < LONG_MIN || l > 60)) { error = `Under Other, type a length from ${LONG_MIN} to 60 minutes. Anything shorter is a Short.`; focus = fs; }
-      patch = { format: f, lengthMin: l }; break;
+    case 'audience': patch = { language: one('language'), audience: one('audience') }; empty = !patch.audience && !patch.language; if (!patch.language) delete patch.language;
+      /* the language is always filled in (English unless changed), so without this a missing audience went through unnoticed */
+      if (!empty && !patch.audience) need = { msg: 'Pick who your videos are mainly for, or press Skip to come back to it later.', focus: fsOf('audience') };
+      break;
+    case 'format': {   // at least one place to post, and one length; both are needed, so neither can be left empty
+      const where = all('platforms').filter(x => PLATFORM_OPTS.some(([v]) => v === x)), secs = one('lengthSec');
+      if (!error && !where.length) { error = PLATFORM_NEEDED; focus = form.querySelector('fieldset[data-g="platforms"]'); }
+      else if (!error && secs === '') { error = 'Pick how long your videos usually are.'; focus = form.querySelector('fieldset[data-g="lengthSec"]'); }
+      patch = { platforms: where, lengthSec: secs === '' ? 45 : secs }; break;
     }
     case 'voice': patch = { tone: one('tone') }; empty = !patch.tone; break;
-    case 'goals': { const g = one('goal'), c = one('cadencePerWeek'); patch = { goal: g }; if (c !== '') patch.cadencePerWeek = c; empty = !g && c === ''; break; }
-    case 'budget': { const v = one('budgetPerVideo'), m = one('budgetPerMonth'); if (v !== '') patch.budgetPerVideo = v; if (m !== '') patch.budgetPerMonth = m; empty = v === '' && m === ''; break; }
+    case 'goals': {
+      const g = one('goal'), c = one('cadencePerWeek');
+      inRange(c, 1, 14, 'cadencePerWeek', c !== '' && c < 1 ? 'Under Other, type 1 or more uploads a week, or pick one of the options.' : 'Under Other, type 14 uploads a week or fewer (two a day), or pick one of the options.');
+      patch = { goal: g }; if (c !== '') patch.cadencePerWeek = c; empty = !g && c === '';
+      /* both parts are needed to continue: the uploads a week come filled in, so the main goal was the part left out unnoticed */
+      if (!empty && !g) need = { msg: 'Pick your main goal, or press Skip to come back to it later.', focus: fsOf('goal') };
+      else if (!empty && c === '') need = { msg: 'Pick how many uploads a week, or press Skip to come back to it later.', focus: fsOf('cadencePerWeek') };
+      break;
+    }
+    case 'budget': {
+      const v = one('budgetPerVideo'), m = one('budgetPerMonth');
+      inRange(v, 0, 500, 'budgetPerVideo', 'Under Other, type an amount from $0 to $500 for one video, or pick one of the options.');
+      inRange(m, 0, 5000, 'budgetPerMonth', 'Under Other, type an amount from $0 to $5,000 for a month, or pick one of the options.');
+      if (v !== '') patch.budgetPerVideo = v; if (m !== '') patch.budgetPerMonth = m; empty = v === '' && m === '';
+      if (!empty && (v === '' || m === '')) need = { msg: `Pick the most to spend ${v === '' ? 'on one video' : 'in a month'}, or press Skip to come back to it later.`, focus: fsOf(v === '' ? 'budgetPerVideo' : 'budgetPerMonth') };
+      break;
+    }
     case 'timezone': {
       patch = { timezone: one('timezone') }; empty = !patch.timezone;
       const zones = allZones(); if (!error && patch.timezone && zones.length && !zones.includes(patch.timezone) && patch.timezone !== 'UTC') { error = 'Pick a time zone from the list that appears as you type, for example Europe/Madrid.'; focus = form.querySelector('fieldset[data-g="timezone"]'); }
@@ -247,35 +323,72 @@ export function readField(k, form) {
     case 'boundaries': patch = { boundaries: all('boundaries') }; empty = !patch.boundaries.length; break;
     case 'availability': patch = { availability: all('availability').join(', ').slice(0, 120) }; empty = !patch.availability; break;
   }
-  return { patch, empty, error, focus };
+  return { patch, empty, error, focus, need };
+}
+
+/** The part of a patch that really changes the saved answer, or null when nothing does. Picked items compare without letter
+ *  case or order (the demo's saved "physics" and the option "Physics" are the same pick); typed words compare exactly, so
+ *  fixing the case of a name is a change. When the answer reads exactly the same as before (Settings shows the same words),
+ *  nothing changed for the owner either: "Curious adults, English" and "Curious adults" with English are one answer. */
+const sameValue = (a, b) => {
+  const n = (v) => Array.isArray(v) ? v.map(x => String(x).trim().toLowerCase()).sort().join('\u0001') : String(v ?? '').trim();
+  return n(a) === n(b);
+};
+export function changedPart(patch, profile = {}, k = '') {
+  const out = Object.fromEntries(Object.entries(patch || {}).filter(([key, v]) => !sameValue(v, profile[key])));
+  if (!Object.keys(out).length) return null;
+  if (k && FIELD[k] && fieldValue(profile, k) === fieldValue({ ...profile, ...out }, k)) return null;
+  return out;
 }
 
 /* ---------- demo connection simulator (shared with Settings). Live mode never calls these. ---------- */
 const timers = {};
+/* R24: what is running on each connection ('connect', 'reconnect' or 'test'), so its busy button says that ("Testing…"),
+ * not "Connecting…" after Test connection was pressed. Only this page's memory: a reload shows the plain "Connecting…". */
+const busyVerb = {};
 export function simulateConnect(store, provider, { verb = 'connect' } = {}) {
   const A = store.ACTIONS, d = store.get(); if (d.mode !== MODE.DEMO) return;
   clearTimeout(timers[provider]);
+  busyVerb[provider] = verb;
   A.setConnection(provider, { status: CONN.TESTING, error: '' });
   timers[provider] = setTimeout(() => {
+    delete busyVerb[provider];
     const t = new Date().toISOString();
     const base = provider === 'youtube'
-      ? { account: DEMO_CHANNEL.title, channelId: DEMO_CHANNEL.id, scopes: ['Read channel numbers (demo)', 'Upload approved videos (demo)'] }
+      ? { account: DEMO_CHANNEL.title, channelId: DEMO_CHANNEL.id, scopes: ['Read channel numbers (demo)', 'Upload approved Shorts (demo)'] }
+      : provider === 'tiktok'
+      ? { account: DEMO_TIKTOK.account, channelId: DEMO_TIKTOK.openId, scopes: ['Read public numbers (demo)', 'Post approved videos (demo)'] }
       : { account: 'Demo voice account', channelId: '', scopes: ['Narrate scripts (demo)'] };
     A.setConnection(provider, { ...base, status: CONN.OK, lastOkAt: t, lastTestAt: t, demo: true, error: '' });
-    if (verb === 'connect' && provider === 'youtube' && store.get().connections.youtube.verifiedChannelId) A.verifyChannel(false);   // a new connection must be checked again
+    if (verb !== 'test' && provider === 'youtube' && store.get().connections.youtube.verifiedChannelId) A.verifyChannel(false);   // a new connection (or a reconnect) must be checked again
   }, 1100);
 }
 export function simulateTest(store, provider) { simulateConnect(store, provider, { verb: 'test' }); }
 export function disconnect(store, provider) {
-  clearTimeout(timers[provider]);
+  clearTimeout(timers[provider]); delete busyVerb[provider];
   store.ACTIONS.setConnection(provider, { status: CONN.NONE, account: '', channelId: '', scopes: [], error: '' });
 }
 export const ytVerified = (d) => d.connections.youtube.status === CONN.OK && !!d.connections.youtube.channelId && d.connections.youtube.verifiedChannelId === d.connections.youtube.channelId;
 
+/** While a connection is busy: [words on the button, its name for a screen reader, the line under the card's title]. */
+const BUSY = {
+  connect: ['Connecting…', (n) => `Connecting to ${n}…`, 'Connecting…'],
+  reconnect: ['Reconnecting…', (n) => `Reconnecting ${n}…`, 'Reconnecting…'],
+  test: ['Testing…', (n) => `Testing the connection to ${n}…`, 'Testing the connection…']
+};
+/* R30: a place the owner connected but did not pick in question 4 says so beside its status, "Connected (not used: you chose
+ * YouTube Shorts only)": Settings > Connections showed TikTok as plainly "Connected" with the answer "YouTube Shorts". Only for a
+ * working connection: one that is not connected already says it is not needed (the step's own line, Settings' card text).
+ * Plain text after the chips, not inside one: a chip never wraps, and this must fit a phone (in a narrow card it takes a line
+ * of its own under the chips). */
+function unusedHtml(d, provider, c) {
+  const w = c?.status === CONN.OK ? notUsedWords(d.profile, provider) : '';
+  return w ? `<span class="small muted rs-conn-unused">(${esc(w)})</span>` : '';
+}
 /** Connection block used in setup and in Settings > Connections. */
 export function connectionBlock(d, provider, { inSetup = false } = {}) {
-  const c = d.connections[provider], [w, kind] = connWords(c.status), live = d.mode === MODE.LIVE;
-  const name = provider === 'youtube' ? 'YouTube' : 'ElevenLabs';
+  const c = d.connections[provider] || { status: CONN.NONE }, [w, kind] = connWords(c.status), live = d.mode === MODE.LIVE;
+  const name = PROVIDER_NAME[provider] || provider;
   const testing = c.status === CONN.TESTING, ok = c.status === CONN.OK;
   let body = '';
   if (live) {
@@ -285,15 +398,23 @@ export function connectionBlock(d, provider, { inSetup = false } = {}) {
     body = `<div class="rs-account"><span class="rs-ch" aria-hidden="true">P</span><div><strong>${esc(c.account)}</strong><br><span class="rs-small">${esc(DEMO_CHANNEL.handle)} · ${esc(c.channelId)}</span></div></div>
       ${verified ? '<p class="rs-msg rs-ok"><strong>Checked:</strong> this is the channel Tubeline will upload to. Every upload checks it again.</p>'
         : `<div class="rs-msg rs-warn" role="group" aria-label="Check the channel"><p><strong>Is this the right channel?</strong> Tubeline will only ever upload here.</p><div class="rs-row"><button type="button" class="btn btn-primary rs-sm" data-verify="yes">Yes, this is my channel</button><button type="button" class="btn btn-ghost rs-sm" data-verify="no">No, use another</button></div></div>`}`;
+  } else if (ok && provider === 'tiktok') {
+    body = `<div class="rs-account"><span class="rs-ch" aria-hidden="true">P</span><div><strong>${esc(c.account)}</strong><br><span class="rs-small">Demo connection: no TikTok account is touched.</span></div></div>`;
   } else if (ok) {
-    body = `<div class="rs-account"><span class="rs-ch" aria-hidden="true">E</span><div><strong>${esc(c.account)}</strong><br><span class="rs-small">The key is kept on the server (pretend, in the demo).</span></div></div>`;
+    body = `<div class="rs-account"><span class="rs-ch" aria-hidden="true">E</span><div><strong>${esc(c.account)}</strong><br><span class="rs-small">Demo connection: there is no key. A real key would be kept on your own computer (or Tubeline's private server), never in this page.</span></div></div>`;
   }
+  /* R24: every button names its service ("Test connection to YouTube", "Reconnect TikTok"), so the YouTube and TikTok cards,
+   * side by side with the same buttons, never give a screen reader three bare "Test connection" buttons. The names start with
+   * the words on the button. While something runs, the busy button says what (connecting, reconnecting or testing) and where. */
+  const busy = BUSY[testing ? busyVerb[provider] || 'connect' : ''];
+  const btn = (act, words, label, primary = false) => `<button type="button" class="btn ${primary ? 'btn-primary' : 'btn-ghost'} rs-sm" data-conn="${act}" data-p="${provider}"${label ? ` aria-label="${esc(label)}"` : ''}>${words}</button>`;
   const btns = live ? '' : ok
-    ? `<button type="button" class="btn btn-ghost rs-sm" data-conn="test" data-p="${provider}">Test connection</button><button type="button" class="btn btn-ghost rs-sm" data-conn="reconnect" data-p="${provider}">Reconnect</button>${inSetup ? '' : `<button type="button" class="btn btn-ghost rs-sm" data-conn="disconnect" data-p="${provider}">Disconnect</button>`}`
-    : `<button type="button" class="btn ${inSetup ? 'btn-primary' : 'btn-ghost'} rs-sm" data-conn="connect" data-p="${provider}" ${testing ? 'disabled aria-busy="true"' : ''}>${testing ? 'Connecting…' : (c.status === CONN.EXPIRED || c.status === CONN.ERROR ? 'Reconnect ' : 'Connect ') + name + (d.mode === MODE.DEMO ? ' (demo)' : '')}</button>`;
+    ? btn('test', 'Test connection', `Test connection to ${name}`) + btn('reconnect', 'Reconnect', `Reconnect ${name}`) + (inSetup ? '' : btn('disconnect', 'Disconnect', `Disconnect ${name}`))
+    : busy ? `<button type="button" class="btn ${inSetup ? 'btn-primary' : 'btn-ghost'} rs-sm" data-conn="connect" data-p="${provider}" aria-disabled="true" aria-busy="true" aria-label="${esc(busy[1](name))}">${busy[0]}</button>`
+    : btn('connect', (c.status === CONN.EXPIRED || c.status === CONN.ERROR ? 'Reconnect ' : 'Connect ') + name + (d.mode === MODE.DEMO ? ' (demo)' : ''), '', inSetup);   // its words already name the service
   return `<div class="rs-conn" data-provider="${provider}">
-    <div class="rs-conn-head"><h3>${name}</h3><span class="chip chip-${kind}"><i aria-hidden="true"></i>${esc(w)}</span>${c.demo || d.mode === MODE.DEMO ? '<span class="chip chip-demo"><i aria-hidden="true"></i>Demo</span>' : ''}</div>
-    <p class="rs-small" aria-live="polite">${testing ? 'Checking the connection…' : ok ? 'Last working ' + esc(rel(c.lastOkAt)) + (c.lastTestAt ? ' · last tested ' + esc(rel(c.lastTestAt)) : '') : c.error ? esc(c.error) : ''}</p>
+    <div class="rs-conn-head"><h3>${name}</h3><span class="chip chip-${kind}"><i aria-hidden="true"></i>${esc(w)}</span>${c.demo || d.mode === MODE.DEMO ? '<span class="chip chip-demo"><i aria-hidden="true"></i>Demo</span>' : ''}${unusedHtml(d, provider, c)}</div>
+    <p class="rs-small" aria-live="polite">${busy ? busy[2] : ok ? 'Last working ' + esc(rel(c.lastOkAt)) + (c.lastTestAt ? ' · last tested ' + esc(rel(c.lastTestAt)) : '') : c.error ? esc(c.error) : ''}</p>
     ${body}
     <div class="rs-row">${btns}</div>
   </div>`;
@@ -301,23 +422,37 @@ export function connectionBlock(d, provider, { inSetup = false } = {}) {
 /** Wire the buttons from connectionBlock. */
 export function wireConnections(root, { store, toast }) {
   root.addEventListener('click', (e) => {
-    const b = e.target.closest('[data-conn], [data-verify]'); if (!b) return;
+    const b = e.target.closest('[data-conn], [data-verify]'); if (!b || b.getAttribute('aria-disabled') === 'true') return;   // still connecting: focus stays on the button
     const d = store.get();
     if (b.dataset.verify === 'yes') { store.ACTIONS.verifyChannel(true); toast('Channel confirmed.', { kind: 'ok' }); return; }
-    if (b.dataset.verify === 'no') { disconnect(store, 'youtube'); toast('Disconnected. Connect again and pick the right channel on Google\'s screen.'); return; }
-    const p = b.dataset.p, act = b.dataset.conn;
-    if (act === 'connect' || act === 'reconnect') { simulateConnect(store, p); toast(act === 'connect' ? 'Connecting (demo: nothing leaves this browser)…' : 'Reconnecting (demo)…'); }
-    if (act === 'test') { simulateTest(store, p); toast('Testing the connection (demo)…'); }
-    if (act === 'disconnect') disconnect(store, p);
+    if (b.dataset.verify === 'no') { disconnect(store, 'youtube'); toast('Disconnected YouTube. Connect again and pick the right channel on Google\'s screen.'); return; }
+    const p = b.dataset.p, act = b.dataset.conn, name = PROVIDER_NAME[p] || p;
+    /* the toasts name the service too: with two cards on one step, "Testing the connection" alone did not say which */
+    if (act === 'connect') { simulateConnect(store, p); toast(`Connecting to ${name} (demo: nothing leaves this browser)…`); }
+    if (act === 'reconnect') { simulateConnect(store, p, { verb: 'reconnect' }); toast(`Reconnecting ${name} (demo)…`); }
+    if (act === 'test') { simulateTest(store, p); toast(`Testing the ${name} connection (demo)…`); }
+    if (act === 'disconnect') { disconnect(store, p); toast(`Disconnected ${name} (demo).`); }
   });
 }
 
-/** One plain line for the activity list when setup finishes. */
+/** One plain line for the activity list when setup finishes ("finished again" after a restart). */
 function finishSummary(store) {
   const d = store.get(), missing = new Set(missingFields(store, d).map(f => f.k));
   const answered = SETUP_FIELDS.filter(f => !missing.has(f.k) && fieldValue(d.profile, f.k)).length;   // a skipped question is not an answer
-  const c = (k, n) => n + ' ' + connWords(d.connections[k].status)[0].toLowerCase();
-  return `Setup finished: ${answered} of ${SETUP_FIELDS.length} answers, ${c('youtube', 'YouTube')}, ${c('elevenlabs', 'ElevenLabs')}`;
+  const c = (k) => PROVIDER_NAME[k] + ' ' + connWords(d.connections[k]?.status)[0].toLowerCase();
+  return `Setup finished${finishedBefore(d) ? ' again' : ''}: ${answered} of ${SETUP_FIELDS.length} answers, ${c('youtube')}, ${c('tiktok')}, ${c('elevenlabs')}`;
+}
+/* R22: a restarted setup is not the first one. After Restart setup the welcome said the answers were "filled in for the made-up
+ * channel" (they are the owner's own by then) and Finish said "Welcome to your workspace" as if for the first time
+ * (finishedBefore, richard.js, tells the two apart). */
+/* the owner's own changes to the answers: the answers RICHARD changed for them count too, as each was confirmed */
+const ownChanges = (d) => d.audit.some(e => e.action === 'profile.update' && e.actor !== 'system');
+/** The demo line on the welcome, after its Demo chip (so it no longer reads "Demo Demo workspace"), true for where this workspace is: the made-up channel's answers as they came, some of them
+ *  changed by the owner, or (setup finished before) the owner's own answers. */
+function demoAnswersWords(d) {
+  if (finishedBefore(d)) return 'Your answers from when you finished setup before are kept, in this browser only. Nothing leaves it.';
+  if (ownChanges(d)) return 'Some answers came filled in for the made-up channel; the ones you changed are yours. Nothing leaves this browser.';
+  return 'Some answers are filled in for the made-up channel. Nothing leaves this browser.';
 }
 
 /* ---------- select-on-focus: a prefilled answer is replaced by typing, not appended to ---------- */
@@ -333,11 +468,26 @@ export function selectOnFocus(root) {
   root.addEventListener('mouseup', (e) => { if (selectNext && e.target.matches?.('input, textarea')) { e.preventDefault(); } selectNext = false; });
 }
 
+/** What each connection is for, under it in the setup summary. Plain and true for the demo. */
+const CONN_USE = {
+  youtube: 'Overview and Publishing show which channel your Shorts go to. In the demo, connecting only pretends.',
+  tiktok: 'Tubeline would post only the videos you approve to TikTok, and read your public numbers. TikTok keeps posts made by apps it has not reviewed private, visible only to you. In the demo, connecting only pretends.',
+  elevenlabs: 'Real narration would use it. In the demo, Studio reads takes aloud with this browser\'s own voice (Settings, Voice), so nothing waits on it. Connecting here only pretends.'
+};
+/** The connections on a connect step: {all, pending}. pending = not working yet; blocked = YouTube connected but its channel not confirmed (demo). */
+function connState(d, step) {
+  const all = STEP_PROVIDERS(step).map(k => {
+    const c = d.connections[k] || { status: CONN.NONE }, ok = c.status === CONN.OK;
+    return { k, ok, blocked: k === 'youtube' && ok && !ytVerified(d) && d.mode === MODE.DEMO };
+  });
+  return { all, pending: all.filter(x => !x.ok || x.blocked) };
+}
+
 /* ---------- the view ---------- */
 function stepFromRoute(d, params) {
   const k = params[0];
   if (FIELD[k]) return { step: FIELD[k].i + 1, editing: true };
-  if (k === 'youtube') return { step: YT, editing: true };
+  if (k === 'youtube' || k === 'tiktok') return { step: YT, editing: true };
   if (k === 'elevenlabs') return { step: EL, editing: true };
   return { step: d.setup.done ? SUM : d.setup.step, editing: false };
 }
@@ -347,65 +497,94 @@ function render(el, ctx, fresh = true) {
   const { step, editing } = stepFromRoute(d, params);
   const p = d.profile, f = step >= 1 && step <= N ? SETUP_FIELDS[step - 1] : null;
   let body = '', actions = '';
-  const progress = html`<div class="rs-progress">
+  /* The step counter and bar are for going through setup. Once it is finished, or while one answer is being changed (from the
+   * summary, Settings or RICHARD), there is no "Question 6 of 10" or "Last step" to be at: the header says what is happening. */
+  const progress = d.setup.done && !editing
+    ? html`<div class="rs-progress"><p class="rs-step" id="rs-step"><span class="chip chip-ok"><i aria-hidden="true"></i>Setup finished</span> <span>Change any answer here or in Settings.</span></p></div>`
+    : editing
+    ? html`<div class="rs-progress"><p class="rs-step" id="rs-step">${f ? 'Changing one answer' : 'Changing a connection'} <span>· ${d.setup.done ? 'setup is finished' : 'then back where you were'}</span></p></div>`
+    : html`<div class="rs-progress">
       <p class="rs-step" id="rs-step">${stepWords(step)}</p>
       <div class="rs-bar" role="progressbar" aria-labelledby="rs-step" aria-valuemin="1" aria-valuemax="${TOTAL}" aria-valuenow="${step + 1}" aria-valuetext="${stepWords(step)}"><i style="width:${Math.round((step + 1) / TOTAL * 100)}%"></i></div>
     </div>`;
 
   if (step === 0) {
+    /* Back at the welcome after setup started (Restart setup, or Back from question 1): the answers are kept, so offer both
+     * ways the words promise: go through every question again, or go straight to the check of all answers. */
     const resumeAt = d.setup.startedAt && !d.setup.done;
+    const gaps = resumeAt ? new Set(missingFields(store, d).map(m => m.k)) : new Set(), firstGap = SETUP_FIELDS.findIndex(x => gaps.has(x.k));
     body = html`<h1 tabindex="-1">${resumeAt ? `Welcome back${p.name ? ', ' + p.name : ''}` : 'Hi, I am RICHARD'}</h1>
-      <p class="rs-lede">${resumeAt ? 'Your answers are saved. We can pick up where you stopped, or go through them again.' : 'I will set up your workspace with you: one question at a time, about five minutes. You can skip anything and change every answer later.'}</p>
-      <ul class="rs-facts"><li>First, ${N} short questions about your channel</li><li>Then connect YouTube and ElevenLabs, or skip either one for now</li><li>Then a quick check of your answers and what each one does, and you are done</li></ul>
-      ${raw(d.mode === MODE.DEMO ? '<p class="rs-small"><span class="chip chip-demo"><i aria-hidden="true"></i>Demo</span> Demo workspace: some answers are filled in for the made-up channel. Nothing leaves this browser.</p>' : '')}`;
-    actions = `<button type="button" class="btn btn-primary" data-next>Start</button>`;
+      <p class="rs-lede">${resumeAt ? `Your answers are saved. Go through the questions again one at a time, or go straight to the check of all your answers and change only what you want.${firstGap >= 0 ? ` The first question without an answer is “${SETUP_FIELDS[firstGap].label}”.` : ''}` : 'I will set up your workspace with you: one question at a time, about five minutes. You can skip anything and change every answer later.'}</p>
+      <ul class="rs-facts"><li>First, ${N} short questions about your channel</li><li>Then connect ${whereWords(d)} and ElevenLabs for narration, or skip any of them for now</li><li>Then a quick check of your answers and what each one does, and you are done</li></ul>
+      ${raw(firstGap > 0 ? `<p><button type="button" class="btn btn-ghost rs-sm" data-jump="${firstGap + 1}">Go to “${esc(SETUP_FIELDS[firstGap].label)}”</button></p>` : '')}
+      ${raw(d.mode === MODE.DEMO ? `<p class="rs-small"><span class="chip chip-demo"><i aria-hidden="true"></i>Demo</span> ${demoAnswersWords(d)}</p>` : '')}`;
+    /* two buttons, short enough to share one row in the phone's sticky bar */
+    actions = resumeAt
+      ? `<button type="button" class="btn btn-ghost" data-jump="${SUM}">Check all answers</button><button type="button" class="btn btn-primary" data-next>Go through again</button>`
+      : `<button type="button" class="btn btn-primary" data-next>Start</button>`;
   } else if (f) {
     body = html`<h1 tabindex="-1">${f.label}</h1>
-      <p class="rs-why"><span class="rs-av rs-av-sm" aria-hidden="true">R</span><span><strong>Why I ask:</strong> ${esc(whyFor(f.k))}</span></p>
+      <p class="rs-why"><span class="rs-av rs-av-sm" aria-hidden="true">R</span><span><strong>Why I ask:</strong> ${whyFor(f.k)}</span></p>
       <p class="rs-msg rs-draft" data-draft-note role="status" hidden></p>
-      <form class="rs-form rs-field" id="rs-field" novalidate>${raw(fieldInputs(f.k, p))}<p class="rs-err" id="rs-err" role="alert"></p></form>`;
+      <form class="rs-form rs-field" id="rs-field" novalidate>${raw(fieldInputs(f.k, p, { inSetup: !editing }))}<p class="rs-err" id="rs-err" role="alert"></p></form>`;
     actions = `<button type="button" class="btn btn-ghost" data-back>${editing ? 'Cancel' : 'Back'}</button>
       ${editing ? '' : '<button type="button" class="btn btn-ghost" data-skip>Skip</button>'}
       <button type="button" class="btn btn-primary" data-next>${editing ? 'Save' : 'Continue'}</button>`;
   } else if (step === YT || step === EL) {
-    const prov = step === YT ? 'youtube' : 'elevenlabs', c = d.connections[prov], ok = c.status === CONN.OK;
-    const blocked = prov === 'youtube' && ok && !ytVerified(d) && d.mode === MODE.DEMO, ready = ok && !blocked;
-    body = prov === 'youtube' ? html`<h1 tabindex="-1">Connect your YouTube channel</h1>
-      <p class="rs-lede">Once this is switched on, Tubeline needs two permissions, and Google shows them on its own screen before you agree:</p>
-      <ul class="rs-facts"><li><strong>See your channel's numbers</strong>: views, watch time and uploads, so Live can show how your videos do.</li>
-      <li><strong>Upload videos</strong>: only videos you approve, private unless you choose otherwise.</li></ul>
+    const st = connState(d, step), names = (list) => list.map(x => x.blocked ? 'confirming YouTube' : PROVIDER_NAME[x.k]).join(' and ');
+    /* a place the owner did not pick in question 4 can be skipped: say so, quoting the answer as Settings shows it */
+    const notPicked = (k) => d.profile.platforms.includes(k) ? '' : `<p class="rs-msg">Your answer to “${esc(FIELD.format.label)}” is “${esc(fieldValue(p, 'format'))}”, so ${PROVIDER_NAME[k]} is not needed${d.connections[k]?.status === CONN.OK ? ': you can leave it as it is' : ' and you can skip it'}.</p>`;
+    body = step === YT ? html`<h1 tabindex="-1">Connect where you post</h1>
+      <p class="rs-lede">One connection for each place your videos go. Connect either one, both, or skip for now.</p>
+      <section class="rs-connsec" aria-labelledby="rs-yt-h"><h2 id="rs-yt-h">YouTube</h2>
+      <p>Once this is switched on, Tubeline needs two permissions, and Google shows them on its own screen before you agree:</p>
+      <ul class="rs-facts"><li><strong>See your channel's numbers</strong>: views, watch time and uploads, so Live can show how your Shorts do.</li>
+      <li><strong>Upload videos</strong>: only Shorts you approve, private unless you choose otherwise.</li></ul>
       <p class="rs-small">Your Google password never reaches Tubeline. You can remove access any time in Settings or in your Google account.</p>
-      ${raw(connectionBlock(d, 'youtube', { inSetup: true }))}`
+      ${raw(notPicked('youtube'))}${raw(connectionBlock(d, 'youtube', { inSetup: true }))}</section>
+      <section class="rs-connsec" aria-labelledby="rs-tt-h"><h2 id="rs-tt-h" tabindex="-1">TikTok</h2>
+      <p>Once this is switched on, Tubeline would post the videos you approve and read your public numbers.</p>
+      <ul class="rs-facts"><li><strong>Post</strong>: only videos you approve. TikTok keeps posts made by apps it has not reviewed private, visible only to you.</li>
+      <li><strong>Read your public numbers</strong>, so Live can show how your videos do on TikTok.</li></ul>
+      <p class="rs-small">In the demo this is a demo connection: no TikTok account is touched. What TikTok allows for your account, such as the longest video, is read from TikTok once it is really connected; the demo does not check it.</p>
+      ${raw(notPicked('tiktok'))}${raw(connectionBlock(d, 'tiktok', { inSetup: true }))}</section>`
       : html`<h1 tabindex="-1">Connect ElevenLabs for narration</h1>
-      <p class="rs-lede">ElevenLabs reads your scripts aloud in the voice you pick.</p>
-      <ul class="rs-facts"><li><strong>Your key is kept only on Tubeline's server</strong>, never in this browser and never shown again after you add it.</li>
-      <li>Once switched on, only the script of a video you send to narration goes to ElevenLabs, and spending will stay inside your budget. In the demo nothing is sent.</li></ul>
+      <p class="rs-lede">Once switched on, ElevenLabs would read your scripts aloud in a voice you pick.</p>
+      <ul class="rs-facts"><li><strong>Your key is kept on your own computer (or Tubeline's private server), never in this page</strong>, and never shown again after you add it.</li>
+      <li>Only the script of a video you send to narration would go to ElevenLabs, and the cost is compared with your budget answers first. In the demo nothing is sent.</li>
+      <li>In the demo, takes are read aloud by this browser's own voice, chosen in Settings, Voice. It is free, stays on this device and is not ElevenLabs, so nothing waits on this connection.</li></ul>
       ${raw(connectionBlock(d, 'elevenlabs', { inSetup: true }))}`;
-    /* Skip is always there: confirming the channel is only needed once the owner has connected one. Continue appears only when it works. */
+    /* Skip is always there until everything on the step works: it marks what is not connected as skipped.
+     * Confirming the channel is only needed once the owner has connected one. Continue appears only when everything works. */
+    const skipLabel = !st.pending.length ? '' : st.pending.length === st.all.length ? (st.all.length > 1 ? 'Skip both for now' : 'Skip for now') : 'Continue without ' + names(st.pending);
     actions = `<button type="button" class="btn btn-ghost" data-back>${editing ? 'Done' : 'Back'}</button>
-      ${editing || ready ? '' : '<button type="button" class="btn btn-ghost" data-skip>Skip for now</button>'}
-      ${editing || !ready ? '' : '<button type="button" class="btn btn-primary" data-next>Continue</button>'}`;
-    if (!editing && blocked) actions += '<p class="rs-small rs-full">Confirm the channel above to continue, or skip for now. Nothing uploads until it is confirmed.</p>';
-    else if (!editing && !ok) actions += `<p class="rs-small rs-full">Skip keeps going: drafts still work, and anything that needs ${prov === 'youtube' ? 'YouTube' : 'ElevenLabs'} will tell you.</p>`;
+      ${editing || !skipLabel ? '' : `<button type="button" class="btn btn-ghost" data-skip>${esc(skipLabel)}</button>`}
+      ${editing || skipLabel ? '' : '<button type="button" class="btn btn-primary" data-next>Continue</button>'}`;
+    const off = st.pending.filter(x => !x.blocked);
+    if (!editing && st.pending.some(x => x.blocked)) actions += '<p class="rs-small rs-full">Confirm the YouTube channel above, or carry on without it for now. Nothing uploads until it is confirmed.</p>';
+    if (!editing && off.length) actions += `<p class="rs-small rs-full">Skipping keeps going: drafts still work, and anything that needs ${names(off)} will tell you.</p>`;
   } else {
-    const missing = new Set(missingFields(store, d).map(x => x.k)), skipped = new Set(d.setup.skipped);
-    const rows = SETUP_FIELDS.map(x => {
-      const val = fieldValue(p, x.k);
-      const shown = missing.has(x.k) || !val ? `<em>${skipped.has(x.k) ? 'Skipped' : 'Not answered'}</em>` : esc(val);
-      return `<li class="rs-sum-row"><div><h3>${esc(x.label)}</h3><p class="rs-val">${shown}</p>${usedInHtml(x.k)}</div><a class="btn btn-ghost rs-sm" href="#/setup/${x.k}?from=%23%2Fsetup" aria-label="Edit ${esc(x.label)}">Edit</a></li>`;
-    }).join('');
-    const conn = ['youtube', 'elevenlabs'].map(k => { const c = d.connections[k], [w, kind] = connWords(c.status); return `<li class="rs-sum-row"><div><h3>${k === 'youtube' ? 'YouTube' : 'ElevenLabs'}</h3><p class="rs-val"><span class="chip chip-${kind}"><i aria-hidden="true"></i>${esc(w)}</span> ${esc(c.account)}${k === 'youtube' && c.status === CONN.OK && !ytVerified(d) ? ' · <strong>channel not confirmed yet</strong>: nothing uploads until you confirm it' : ''}</p><p class="rs-used">${k === 'youtube' ? 'Overview and Publishing show which channel is connected. In the demo, connecting only pretends.' : 'Studio\'s narration step needs it. In the demo, connecting only pretends.'}</p></div><a class="btn btn-ghost rs-sm" href="#/setup/${k}?from=%23%2Fsetup" aria-label="Change the ${k === 'youtube' ? 'YouTube' : 'ElevenLabs'} connection">Change</a></li>`; }).join('');
+    const missing = new Set(missingFields(store, d).map(x => x.k));
+    /* R27: a question of two parts with one part saved shows that part ("Main goal skipped · 2 a week"): "Skipped" alone hid
+     * the uploads a week that the editor has picked and Overview uses. answerHtml (richard.js) is the rule for Settings too. */
+    const rows = SETUP_FIELDS.map(x => `<li class="rs-sum-row"><div><h3>${esc(x.label)}</h3><p class="rs-val">${answerHtml(d, x.k, missing)}</p>${usedInHtml(x.k)}</div><a class="btn btn-ghost rs-sm" href="#/setup/${x.k}?from=%23%2Fsetup" aria-label="Edit ${esc(x.label)}">Edit</a></li>`).join('');
+    const conn = ['youtube', 'tiktok', 'elevenlabs'].map(k => { const c = d.connections[k] || { status: CONN.NONE, account: '' }, [w, kind] = connWords(c.status); return `<li class="rs-sum-row"><div><h3>${PROVIDER_NAME[k]}</h3><p class="rs-val"><span class="chip chip-${kind}"><i aria-hidden="true"></i>${esc(w)}</span> ${esc(c.account)}${c.status === CONN.OK && notUsedWords(p, k) ? ' · ' + esc(notUsedWords(p, k)) : ''}${k === 'youtube' && c.status === CONN.OK && !ytVerified(d) ? ' · <strong>channel not confirmed yet</strong>: nothing uploads until you confirm it' : ''}</p><p class="rs-used">${esc(CONN_USE[k])}</p></div><a class="btn btn-ghost rs-sm" href="#/setup/${k}?from=%23%2Fsetup" aria-label="Change the ${PROVIDER_NAME[k]} connection">Change</a></li>`; }).join('');
     body = html`<h1 tabindex="-1">${d.setup.done ? 'Your setup' : 'Check your answers'}</h1>
-      <p class="rs-lede">Under each answer: what it does in the workspace today, or that it is only saved for later. Edit anything now, or later in Settings.</p>
+      <p class="rs-lede">${d.setup.done ? 'Under each answer: what it does in the workspace today, or that it is only saved for later. Edit changes one answer and brings you back here; Settings has the same answers.'
+        : 'Under each answer: what it does in the workspace today, or that it is only saved for later. Edit anything now, or later in Settings.'}</p>
       <ul class="rs-sum">${raw(rows)}</ul><h2 class="rs-sub">Connections</h2><ul class="rs-sum">${raw(conn)}</ul>`;
     actions = d.setup.done ? `<a class="btn btn-primary" href="#/overview">Go to Overview</a>`
       : `<button type="button" class="btn btn-ghost" data-back>Back</button><button type="button" class="btn btn-primary" data-finish>Finish setup</button>`;
   }
 
-  /* First screen after a reload or sign-in: say where we picked up. */
+  /* First screen after a reload or sign-in: say where we picked up. Only there: once the owner moves to another step (or
+   * edits one answer), the marker is cleared, so a later visit to that question (a restart, Back) never says "welcome back". */
   if (resumedAt === null) resumedAt = !editing && !d.setup.done && step > 0 ? step : -1;
-  const welcomeBack = resumedAt === step ? `<p class="rs-msg rs-resume" role="status"><span class="rs-av rs-av-sm" aria-hidden="true">R</span><span>Welcome back${p.name ? ', ' + esc(p.name) : ''}, picking up at <strong>${esc(STEP_NAMES[step])}</strong>. Your earlier answers are saved.</span></p>` : '';
-  el.innerHTML = html`<section class="page rs-page rs-setup" aria-labelledby="rs-h">
+  else if (resumedAt !== -1 && (resumedAt !== step || editing || d.setup.done)) resumedAt = -1;
+  const welcomeBack = resumedAt === step && !editing ? `<p class="rs-msg rs-resume" role="status"><span class="rs-av rs-av-sm" aria-hidden="true">R</span><span>Welcome back${p.name ? ', ' + esc(p.name) : ''}, picking up at <strong>${esc(STEP_NAMES[step])}</strong>. Your earlier answers are saved.</span></p>` : '';
+  /* Setup hides the phone tab bar (app.css .shell.is-setup), so the space kept for it is zero here: the sticky Back / Skip /
+   * Continue bar sits at the bottom edge (above the home indicator) instead of floating a tab bar's height above it. */
+  el.innerHTML = html`<section class="page rs-page rs-setup" aria-labelledby="rs-h" style="--tab-h:env(safe-area-inset-bottom, 0px)">
     <div class="rs-setup-top">${raw(progress)}<button type="button" class="btn btn-ghost rs-sm rs-ask" data-ask>Ask RICHARD</button></div>
     ${raw(welcomeBack)}
     <div class="rs-q" id="rs-h">${raw(body)}</div>
@@ -413,6 +592,15 @@ function render(el, ctx, fresh = true) {
   </section>`;
 
   const sec = el.firstElementChild;                      // listeners live on the section, so re-renders never stack them
+  /* R24: on phones the Back / Skip / Continue bar floats over the bottom of the page, and on the connection steps it is taller
+   * than the space the page keeps clear for it. An option, answer box or Edit button that gets keyboard focus behind the bar
+   * is moved up clear of it, whatever the bar's height, so nothing can be reached only by scrolling past it. */
+  sec.addEventListener('focusin', (e) => {
+    const bar = sec.querySelector('.rs-actions'), t = e.target;
+    if (!bar || bar.contains(t) || getComputedStyle(bar).position !== 'sticky') return;
+    const b = bar.getBoundingClientRect(), r = (t.closest('.rs-opt') || t).getBoundingClientRect();   // an option's whole box, not its small tick
+    if (r.height && r.bottom > b.top - 8 && r.top < b.bottom) scrollBy(0, r.bottom - b.top + 16);
+  });
   const form = $('#rs-field', sec); if (form) { wireField(form);
     /* Unsaved typing comes back after a reload or a trip to another step, and is kept as the owner types. */
     const base = snapVals(form), draft = liveDraft(store, f.k, base), note = $('[data-draft-note]', sec);
@@ -431,33 +619,53 @@ function render(el, ctx, fresh = true) {
   const from = /^#\/[\w/?=&%.-]*$/.test(query.from || '') ? query.from : '';
   const dest = () => from || '#/setup';
   function next() {
+    let changed = null;
     if (f) {
-      const { patch, empty, error, focus } = readField(f.k, form);
+      const { patch, empty, error, focus, need } = readField(f.k, form);
       const say = (msg, where) => { $('#rs-err', sec).textContent = msg; focusIn(where || form); };
+      /* no place to post ticked: the sentence is already under the boxes, so it is said again there instead of twice */
+      if (error === PLATFORM_NEEDED && platformNote(form, { again: true })) { focusIn(focus || form); return; }
       if (error) return say(error, focus);
-      if (empty && !editing) return say(f.k === 'name' ? 'Type a name, or press Skip to come back to it later.' : 'Pick an answer, or press Skip to come back to it later.');
+      /* Continue needs a whole answer on every question (Skip leaves it for later); Save, when changing one answer, keeps
+       * whatever is picked, as Settings does */
+      if (empty && !editing) return say(f.k === 'name' ? 'Type a name, or press Skip to come back to it later.'
+        : f.k === 'boundaries' || f.k === 'availability' ? 'Tick at least one, or press Skip to come back to it later.' : 'Pick an answer, or press Skip to come back to it later.');
+      if (need && !editing) return say(need.msg, need.focus);
       form.dataset.done = '1'; putDraft(store, f.k, null);
-      A.setProfile(patch, 'owner', profileDetail(patch, d.profile, 'Set'));
+      /* only what really changed is saved and logged: pressing Continue on an answer as it was records nothing */
+      changed = changedPart(patch, d.profile, f.k);
+      if (changed) A.setProfile(changed, 'owner', profileDetail(changed, d.profile, 'Set'));
     }
-    if (editing) { toast(from ? 'Saved. Back where you were.' : 'Saved.', { kind: 'ok' }); return go(dest()); }
+    if (editing) { toast(!f || changed ? (from ? 'Saved. Back where you were.' : 'Saved.') : (from ? 'No change to save. Back where you were.' : 'No change to save.'), { kind: changed ? 'ok' : undefined }); return go(dest()); }
     A.setupAdvance(Math.min(SUM, step + 1));
   }
   sec.addEventListener('click', (e) => {
     const b = e.target.closest('button'); if (!b) return;
     if (b.matches('[data-ask]')) { document.dispatchEvent(new CustomEvent('richard:open', { detail: f ? f.k : step === YT || step === EL ? 'connections' : undefined })); return; }
     if (b.matches('[data-next]')) return next();
+    if (b.matches('[data-jump]')) { const to = Number(b.dataset.jump); if (to >= 1 && to <= SUM) A.setupAdvance(to); return; }
     if (b.matches('[data-discard]')) { form.dataset.done = '1'; putDraft(store, f.k, null); draftShownFor = ''; render(el, ctx, false); focusIn($('#rs-field', el)); toast('Discarded. The saved answer is back.'); return; }
     if (b.matches('[data-back]')) { if (editing) { if (f) { form.dataset.done = '1'; putDraft(store, f.k, null); } return go(dest()); } return A.setupAdvance(Math.max(0, step - 1)); }
     if (b.matches('[data-skip]')) {
-      const key = f ? f.k : step === YT ? 'youtube' : 'elevenlabs';
-      if (f) { form.dataset.done = '1'; putDraft(store, f.k, null); }
-      const unconfirmed = !f && d.connections[key].status === CONN.OK;   // connected YouTube, channel not confirmed: the connection stays, uploads wait
-      if (!f && !unconfirmed) { clearTimeout(timers[key]); A.setConnection(key, { status: CONN.SKIPPED }); }
-      A.setupAdvance(Math.min(SUM, step + 1), { skipped: key });
-      toast(unconfirmed ? 'Skipped confirming the channel. Nothing uploads until you confirm it in Settings.' : `Skipped ${f ? f.label.toLowerCase() : key === 'youtube' ? 'YouTube' : 'ElevenLabs'}. You can come back to it any time.`);
+      if (f) {
+        form.dataset.done = '1'; putDraft(store, f.k, null);
+        A.setupAdvance(Math.min(SUM, step + 1), { skipped: f.k });
+        toast(`Skipped “${f.label}”. You can come back to it any time.`); return;
+      }
+      /* a connected YouTube channel that is not confirmed yet stays connected (uploads wait); anything not connected is marked skipped */
+      const pend = connState(store.get(), step).pending, off = pend.filter(x => !x.blocked), unconfirmed = pend.some(x => x.blocked);
+      for (const x of off) { clearTimeout(timers[x.k]); A.setConnection(x.k, { status: CONN.SKIPPED }); }
+      pend.forEach((x, i) => A.setupAdvance(i === pend.length - 1 ? Math.min(SUM, step + 1) : step, { skipped: x.k }));
+      if (!pend.length) A.setupAdvance(Math.min(SUM, step + 1));
+      const said = off.length ? `Skipped ${off.map(x => PROVIDER_NAME[x.k]).join(' and ')}. You can come back to ${off.length > 1 ? 'them' : 'it'} any time.` : '';
+      toast([unconfirmed ? 'Skipped confirming the YouTube channel. Nothing uploads until you confirm it in Settings.' : '', said].filter(Boolean).join(' '));
       return;
     }
-    if (b.matches('[data-finish]')) { A.setupFinish(finishSummary(store)); toast('Setup finished. Welcome to your workspace.', { kind: 'ok' }); go('#/overview'); }
+    if (b.matches('[data-finish]')) {
+      const again = finishedBefore(store.get());   // read before this finish is recorded
+      A.setupFinish(finishSummary(store)); A.setUi({ setupFinishedAt: new Date().toISOString() });
+      toast(again ? 'Setup finished again. Your answers are saved, and Settings has them too.' : 'Setup finished. Welcome to your workspace.', { kind: 'ok' }); go('#/overview');
+    }
   });
 }
 
@@ -476,21 +684,30 @@ function wireEnter() {
   });
 }
 
-let lastStepKey = '', resumedAt = null;
+let lastStepKey = '', resumedAt = null, cameFrom = '';
 export default {
   title: 'Setup',
   /* A full render (route change, or the router running twice on first load) builds a new page, so focus is always placed again. */
   render(el, ctx) { wireEnter(); lastStepKey = ''; render(el, ctx); focusQ(el, ctx); },
+  /* R24: the setup address being left, when the next page is setup too. Back on the summary after Save, Cancel or Done on
+   * one answer (or the browser's Back), focus and scroll go to that answer's card, not to the top of a long summary. */
+  destroy() { cameFrom = /^#\/setup/.test(location.hash) ? lastStepKey.slice(0, lastStepKey.lastIndexOf(':')) : ''; },
   update(el, ctx, why) {
     if (why === 'ui' && draftWrite) return;              // the owner's own typing being kept as a draft: nothing to repaint
     if (why === 'ui' || why === 'audit' || why === 'connection' || why === 'setup' || why === 'profile' || why === 'load') {
       const active = document.activeElement, key = active?.dataset?.conn || active?.dataset?.verify ? (active.dataset.conn || 'verify') : '';
+      const prov = active?.dataset?.p || active?.closest?.('.rs-conn')?.dataset.provider || '';
       const hadFocus = el.contains(active);
+      /* a link on the page (a summary card's Edit, or Go to Overview) keeps focus through a repaint, so a save elsewhere or the
+       * saved-status light does not throw the owner back to the heading at the top */
+      const link = hadFocus && active.matches?.('a[href]') ? active.getAttribute('href') : '';
       const before = location.hash + ':' + ctx.store.get().setup.step === lastStepKey ? snapForm(el) : null;
       render(el, ctx, !before); focusQ(el, ctx);
       if (before && location.hash + ':' + ctx.store.get().setup.step === lastStepKey) restoreForm(el.querySelector('#rs-field'), before);
-      if (hadFocus && !key && (document.activeElement === document.body || !el.contains(document.activeElement))) (el.querySelector('.rs-field input:checked, .rs-field input') || el.querySelector('.rs-q h1'))?.focus({ preventScroll: true });
-      if (key) ((key === 'verify' && el.querySelector('[data-next]:not([disabled])')) || el.querySelector(`[data-conn="${key}"]`) || el.querySelector('[data-conn], [data-verify], [data-next]:not([disabled])'))?.focus();
+      if (hadFocus && !key && (document.activeElement === document.body || !el.contains(document.activeElement))) ((link && [...el.querySelectorAll('a[href]')].find(a => a.getAttribute('href') === link)) || el.querySelector('.rs-field input:checked, .rs-field input') || el.querySelector('.rs-q h1'))?.focus({ preventScroll: true });
+      /* keep focus in the same connection: with YouTube and TikTok on one step, the first button on the page may be the other one */
+      const box = prov && el.querySelector(`.rs-conn[data-provider="${prov}"]`);
+      if (key) ((key === 'verify' && el.querySelector('[data-next]:not([disabled])')) || box?.querySelector(`[data-conn="${key}"]`) || box?.querySelector('[data-conn], [data-verify]') || el.querySelector(`[data-conn="${key}"]`) || el.querySelector('[data-conn], [data-verify], [data-next]:not([disabled]), [data-skip]'))?.focus();
     }
   }
 };
@@ -508,10 +725,11 @@ function restoreForm(f, s) {
   const map = new Map(s.vals);
   const put = () => f.querySelectorAll('input').forEach(i => { const k = inKey(i); if (!map.has(k)) return; const v = map.get(k); if (typeof v === 'boolean') i.checked = v; else i.value = v; });
   put();
-  /* let the field wiring follow the restored picks (subtopics follow the niche, the length hides for Shorts), then put the ticks back */
-  f.querySelectorAll('fieldset[data-g="niche"] input:checked, fieldset[data-g="format"] input:checked').forEach(i => { const ev = new Event('change', { bubbles: true }); ev.tlQuiet = true; i.dispatchEvent(ev); });
+  /* let the field wiring follow the restored picks (subtopics follow the niche), then put the ticks back */
+  f.querySelectorAll('fieldset[data-g="niche"] input:checked').forEach(i => { const ev = new Event('change', { bubbles: true }); ev.tlQuiet = true; i.dispatchEvent(ev); });
   put();
   f.querySelectorAll('fieldset.rs-choice').forEach(fs => { const box = fs.querySelector('.rs-other'); if (box) box.hidden = !fs.querySelector(`input[value="${OTHER}"]:checked`); });
+  lengthNote(f);   // the length figures follow the restored pick
   if (!s.active) return;
   const t = [...f.querySelectorAll('input')].find(i => inKey(i) === s.active); if (!t) return;
   t.focus({ preventScroll: true }); if (s.sel) try { t.setSelectionRange(s.sel[0], s.sel[1]); } catch {}
@@ -521,7 +739,18 @@ function focusQ(el, ctx) {
   if (k === lastStepKey) return; lastStepKey = k;
   /* A new step opens at its top with the question heading focused (screen readers read it; Enter on it continues).
    * Two frames: the router restores its own scroll position after the first one. */
-  const go = () => { if (location.hash + ':' + ctx.store.get().setup.step !== k) return; const h = el.querySelector('.rs-q h1'); scrollTo(0, 0); h?.focus({ preventScroll: true }); };
+  /* Back on the summary from changing one answer: that answer's card instead, its Edit (or Change) focused, in the middle of
+   * the screen, clear of the phone's floating button bar. */
+  const m = /^#\/setup\/(\w+)/.exec(cameFrom); cameFrom = '';
+  const card = () => m && el.querySelector('.rs-sum') ? [...el.querySelectorAll('.rs-sum a[href]')].find(a => a.getAttribute('href').startsWith(`#/setup/${m[1]}?`)) : null;
+  const go = () => {
+    if (location.hash + ':' + ctx.store.get().setup.step !== k) return;
+    const a = card(); if (a) { a.focus({ preventScroll: true }); a.closest('li')?.scrollIntoView({ block: 'center' }); return; }
+    /* "Change the TikTok connection" opens the step both places share: it starts at TikTok's part, not at YouTube's */
+    const tt = /^#\/setup\/tiktok\b/.test(location.hash) && el.querySelector('#rs-tt-h');
+    if (tt) { tt.focus({ preventScroll: true }); tt.scrollIntoView({ block: 'start' }); return; }
+    const h = el.querySelector('.rs-q h1'); scrollTo(0, 0); h?.focus({ preventScroll: true });
+  };
   requestAnimationFrame(() => { go(); requestAnimationFrame(go); });
 }
 
@@ -541,12 +770,15 @@ export function putDraft(store, k, vals) {
 export function hasRealDraft(d, k) {
   const x = getDraft(d, k); if (!x) return false;
   const tmp = document.createElement('form'); tmp.innerHTML = fieldInputs(k, d.profile);
-  return JSON.stringify(snapVals(tmp)) !== JSON.stringify(x.vals);
+  const base = snapVals(tmp);
+  return !oldShape(x.vals, base) && JSON.stringify(base) !== JSON.stringify(x.vals);
 }
+/* a draft kept from an older version of the question (for example the long-video format question) shares no input with it: not a draft */
+const oldShape = (vals, base) => { const keys = new Set(base.map(([key]) => key)); return !vals.some(([key]) => keys.has(key)); };
 /** The draft for k, or null; a draft that already matches the saved answer is dropped. */
 export function liveDraft(store, k, base) {
   const x = getDraft(store.get(), k); if (!x) return null;
-  if (JSON.stringify(x.vals) === JSON.stringify(base)) { putDraft(store, k, null); return null; }
+  if (JSON.stringify(x.vals) === JSON.stringify(base) || oldShape(x.vals, base)) { putDraft(store, k, null); return null; }
   return x;
 }
 export function wireDraft(form, store, k, base) {

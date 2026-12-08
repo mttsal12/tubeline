@@ -11,11 +11,24 @@
  */
 import { html, raw, esc, rel } from './ui.js';
 import { SETUP_FIELDS, CONN, MODE } from './contracts.js';
+/* The production engine's estimate, loaded on the side: setup, Settings and this panel must keep working even if that module
+ * fails to load, so budgetFit falls back to the same rule written out below until it is there. */
+let PRODUCTION = null;
+import('./production-demo.js').then(m => { PRODUCTION = m; }).catch(() => {});
 
-const PROVIDER = { youtube: 'YouTube', elevenlabs: 'ElevenLabs' };
+const PROVIDER = { youtube: 'YouTube', tiktok: 'TikTok', elevenlabs: 'ElevenLabs' };
+const STEP_WORDS = { script: 'the script', facts: 'the fact check', storyboard: 'the storyboard', visuals: 'the pictures', narration: 'narration', captions: 'captions', assembly: 'putting the cut together', metadata: 'the title and description', preflight: 'the final checks' };
 /* Why each question is asked: ONE source of truth, contracts.js SETUP_FIELDS[].why (lead-owned). Setup, the setup
  * summary, Settings and this panel all show that exact sentence, so no screen claims a use the demo does not have. */
-export const whyFor = (k) => (SETUP_FIELDS.find(f => f.k === k) || {}).why || '';
+/* Wave 3 made some of those sentences out of date (Studio now makes demo takes with the browser voice and compares
+ * the estimate with the budget answers). Until the lead updates contracts.js, these say what is true today. */
+const WHY_NOW = {
+  format: 'Picks YouTube Shorts, TikTok or both, and how many seconds your videos run. Research uses it to count each channel\'s niche fit, ideas show it, and Studio\'s final checks compare each take\'s length with it. RICHARD will write scripts to this length once its AI is switched on.',
+  audience: 'Shown on your ideas so you can judge them for your viewers. The example scripts in the demo are written in English; RICHARD will write in your language once its AI is switched on.',
+  voice: 'Describes how scripts should sound, for when RICHARD writes them. The example scripts in the demo were written by hand, so your tone is not used yet. The voice that reads demo takes aloud is chosen in Settings, Voice.',
+  budget: 'The estimate shown before making takes is compared with these answers. Once real production is switched on they will cap spending per video and per month. Nothing is spent in the demo.'
+};
+export const whyFor = (k) => WHY_NOW[k] || (SETUP_FIELDS.find(f => f.k === k) || {}).why || '';
 /** "$0 a video and $0 a month" is a real answer (free tools only). The defaults are $5 and $40, so 0 and 0 can only
  *  come from the owner. store.missingSetupFields counts it as missing; this corrects that one case. */
 export const budgetIsZero = (p) => Number(p.budgetPerVideo) === 0 && Number(p.budgetPerMonth) === 0;
@@ -34,23 +47,278 @@ const FIELD = Object.fromEntries(SETUP_FIELDS.map((f, i) => [f.k, { ...f, i }]))
 /** Budget answers: the number stored in the profile, and the label shown for it. */
 export const BUDGET_VIDEO = [[0, FREE_ONLY], [2, 'Under $2'], [5, '$2–5'], [10, '$5–10'], [25, '$10–25'], [50, '$25+']];
 export const BUDGET_MONTH = [[0, FREE_ONLY], [20, '$20'], [40, '$40'], [75, '$75'], [150, '$150'], [300, '$300+']];
+/** Uploads a week: the number stored in profile.cadencePerWeek, and the label shown for it. R22: every option is ONE number,
+ *  so the answer reads the same everywhere it is shown. "4–5 a week" was stored as 4, and the check page, Settings and
+ *  Overview then said "4 a week", "Your target: 4 uploads a week" and "1 of 4". Every day is 7, and its label says so, as
+ *  Overview does ("uploads every day", "7 a week"). A number typed under Other reads "6 a week". */
+export const CADENCE = [[1, '1 a week'], [2, '2 a week'], [3, '3 a week'], [4, '4 a week'], [5, '5 a week'], [7, 'Every day (7 a week)']];
+export const cadenceLabel = (n) => (CADENCE.find(([v]) => v === Number(n)) || [n, Number(n) + ' a week'])[1];
+/** True when setup has been finished before (R22): a restarted setup is a second run, not the first. From the activity list,
+ *  or, should that line have scrolled out of its last 500, from the note setup leaves at a finish (ui.setupFinishedAt). */
+export function finishedBefore(d) {
+  return !!d?.setup?.done || !!d?.ui?.setupFinishedAt || (d?.audit || []).some(e => e.action === 'setup.finish');
+}
 
-/** Length answers for long videos: the number stored in profile.lengthMin, and the one label used everywhere for it. */
-export const LENGTHS = [[4, '3–5 min'], [8, '6–8 min'], [10, '8–12 min'], [15, '12–20 min'], [25, '20+ min']];
-export const LONG_MIN = 3;   // a long video is at least this many minutes; anything shorter is a Short
-/** Length answers for Shorts (format 'short'): stored in profile.lengthMin as 1 (under 60 s) or 3 (up to 3 min, YouTube's limit). */
-export const SHORT_LENGTHS = [[1, 'Under 60 seconds'], [3, 'Up to 3 minutes']];
-export const SHORT_LENGTH = 1, SHORT_WORDS = 'under 60 seconds';
-export const lengthLabel = (n) => (LENGTHS.find(([v]) => v === Number(n)) || [n, Number(n) + ' min'])[1];
-const shortLabel = (n) => Number(n) <= 1 ? 'under 60 seconds' : 'up to 3 minutes';
-/** The format answer in words, read correctly for every combination:
- *  'Shorts, under 60 seconds' | 'Shorts, up to 3 minutes' | 'Long videos, 6–8 min' | 'Long videos (6–8 min) and Shorts'.
- *  A long length below LONG_MIN (left over from a Shorts answer) is shown as not picked, never as a long length. */
-export function formatLabel(p) {
-  if (p.format === 'short') return 'Shorts, ' + shortLabel(p.lengthMin);
-  const len = Number(p.lengthMin) >= LONG_MIN ? lengthLabel(p.lengthMin) : 'length not picked yet';
-  if (p.format === 'both') return 'Long videos (' + len + ') and Shorts';
-  return 'Long videos, ' + len;
+/* ElevenLabs list prices as written in docs/PROVIDERS.md (noted 6 Dec 2026, not checked live), the same ones the estimate
+ * before making takes uses (production-demo.js): Starter $6 a month for 75,000 characters; $0.08 per 1,000 beyond it. */
+const STARTER_PRICE = 6, STARTER_CHARS = 75000, PER_1K = 0.08;
+const money = (n) => '$' + (Math.round(n * 100) / 100).toFixed(2);
+const int = (n) => Math.round(n).toLocaleString('en-US');
+/**
+ * Does the budget fit the upload goal? A Tubeline estimate on the same basis as the estimate before making takes: three takes
+ * of each video narrated by ElevenLabs, a month of uploads at the owner's weekly count, inside the Starter plan's characters
+ * or paying for the rest. (The old rule multiplied the per-video LIMIT by the uploads, which is a ceiling, not a cost, and
+ * asked for amounts like $44 that are not a setup option.) Returns null when there is nothing to compare.
+ * {perVideoChars, videosAMonth, chars, extraChars, monthNeed, monthFits, videoCost, videoFits}
+ */
+export function budgetFit(p = {}) {
+  const perWeek = Number(p.cadencePerWeek) || 0, secs = Number(p.lengthSec) || 45;
+  if (!perWeek) return null;
+  let perVideoChars = 0;
+  try { perVideoChars = Number(PRODUCTION?.estimate?.({ lengthSec: secs, platforms: p.platforms }, { profile: p })?.chars) || 0; } catch {}
+  if (!perVideoChars) perVideoChars = Math.round(secs * 2.5 * 6) * 3;    // the estimate's own rule: about 2.5 words a second, 6 characters a word, three takes
+  const videosAMonth = perWeek * 52 / 12, chars = Math.round(perVideoChars * videosAMonth), extraChars = Math.max(0, chars - STARTER_CHARS);
+  const monthNeed = Math.ceil((STARTER_PRICE + extraChars * PER_1K / 1000) * 100) / 100;
+  const videoCost = Math.round(perVideoChars * PER_1K / 1000 * 100) / 100;
+  return { perVideoChars, videosAMonth, chars, extraChars, monthNeed, monthFits: Number(p.budgetPerMonth) >= monthNeed,
+    videoCost, videoFits: Number(p.budgetPerVideo) >= videoCost };
+}
+/**
+ * The estimate before making takes in four short facts, for the TOP of that dialog (R20: on a phone the time, the total and the
+ * budget check were a scroll away while "Make three takes" was already pinned in reach). Worked out from the same estimate and
+ * summary as the full lines under it (production-demo.js estimate and estimateSummary), so the two never disagree.
+ * est = estimate(video, doc), sum = estimateSummary(est, doc); seed = the example project (its takes are really made now).
+ * Returns [{label, value, note?}]: demo time, what real takes of this video would cost (note: its three takes, on top of the
+ * plan's monthly price, and what the total leaves out), the per-video budget answer, and what is charged now.
+ */
+export function estimateGlance(est, sum, doc, { seed = true } = {}) {
+  const p = doc?.profile || {}, total = Number(sum?.total) || 0, vb = Number(p.budgetPerVideo) || 0, mins = Number(est?.minutesDemo) || 0;
+  const lab = (BUDGET_VIDEO.find(([v]) => v === vb) || [vb, '$' + vb])[1];
+  /* lines with no price yet are left out of the total, as the full total says ("Not in this total: ...") */
+  const unpriced = (est?.lines || []).filter(l => l.estimate && String(l.basis || '').startsWith('Not priced yet')).map(l => l.provider);
+  /* R21: the total is for THIS video (its three takes) and comes on top of the ElevenLabs plan's monthly price, which the full
+   * lines and the budget sentence mention further down; the headline says both, so "Up to $0.17" never reads as all it costs.
+   * The plan's character allowance is not given a size here, as in the estimate itself (production-demo.js ALLOWANCE_WORDS). */
+  const plan = `Its three takes, on top of ElevenLabs' $${STARTER_PRICE}-a-month Starter plan.`;
+  return [
+    seed ? { label: 'Demo time, sped up', value: mins ? `About ${mins} minutes` : 'Not worked out' }
+      : { label: 'Made now', value: 'Nothing: it waits' },
+    { label: seed ? 'Real takes, estimated' : 'Once switched on, estimated', value: `Up to ${money(total)} for this video`,
+      note: plan + (unpriced.length ? ` Not counted: ${unpriced.join(', ')} (not priced yet).` : '') },
+    { label: 'Your budget a video', value: vb ? budgetVerdict(total, vb, lab) : `“${lab}”: real narration waits for your OK`,
+      note: vb ? `Your answer: “${lab}” a video` : '' },
+    { label: 'Charged now', value: '$0.00' }
+  ];
+}
+/* The per-video total against the budget answer, in words that are true for the number (R21: "Within “$2–5”" was shown for
+ * $0.17, which is below that range). A range answer ("$2–5") is a limit of its top figure, as the full budget sentence says
+ * ("no more than $5, the top of your answer"); an open answer ("$25+") has no top, so a total under its stored figure fits it. */
+function budgetVerdict(total, vb, lab) {
+  if (/\+$/.test(lab)) return total <= vb ? `Fits your “${lab}” answer` : `More than $${vb}`;
+  return total < vb ? `Under your $${vb} limit` : total === vb ? `At your $${vb} limit` : `Over your $${vb} limit`;
+}
+/** The smallest setup option that covers an amount ($0 "free tools only" never counts), or null when none does. */
+const optionFor = (list, need) => list.find(([v]) => v > 0 && v >= need) || null;
+
+/* Tubeline makes short vertical videos (9:16) for YouTube Shorts and TikTok only (owner, 2026-12-07). */
+/** Length answers: the number of seconds stored in profile.lengthSec, and the one label used everywhere for it.
+ *  Short videos run 15 to 90 seconds (round 16: "Up to 3 minutes" was outside that range, so setup and Settings no longer
+ *  offer it). A 180 saved earlier still reads as "Up to 3 minutes" (LEGACY_SECS) until the owner picks a length again. */
+export const SHORT_SECS = [[15, '15 seconds'], [30, '30 seconds'], [45, '45 seconds'], [60, '60 seconds'], [90, '90 seconds']];
+export const SHORT_MIN_SEC = 15, SHORT_MAX_SEC = 90;
+const LEGACY_SECS = [[180, 'Up to 3 minutes']];
+/** R29: the length answer is a target, not a limit, in the words setup, Settings and Research share. Studio's final checks
+ *  (production-demo.js lengthRange) call a take fine within a window around the answer, and for the longest answer that window
+ *  runs past it (90 seconds: 81 to 99), so no screen may call 90 seconds Tubeline's ceiling.
+ *  R30: the figures are for the length the owner has picked (sec), the same window Research shows ("27 to 33 seconds (within
+ *  10%)" for 30 seconds); it always gave the 90-second example, even with 30 or 45 seconds picked. Nothing picked yet (or Studio's
+ *  rule not loaded): the rule without figures. P: the production module or {lengthRange} (setup.js passes its own import, so
+ *  the figures do not wait for this module's side load). Returns {rule, figures}: rule the sentence that never changes,
+ *  figures the one about the picked length ('' when there is none), so a form can swap only that part as the pick changes. */
+export function targetParts(sec = 0, P = PRODUCTION) {
+  const n = Number(sec) || 0, rule = 'The length you pick is a target, not a limit: Studio\'s final checks call a take fine when it runs close to it.';
+  let r = null; if (isOfferedLength(n)) { try { r = P?.lengthRange?.({ lengthSec: n }) || null; } catch { r = null; } }
+  if (!r || r.upTo) return { rule, figures: '' };
+  /* at 15 seconds the window cannot go lower (r.floored): its own words say so ("up to 3 seconds over, and never under 15") */
+  const past = r.hi > SHORT_MAX_SEC ? ` So a take can run a little past ${SHORT_MAX_SEC} seconds, the longest length setup offers.` : '';
+  return { rule, figures: `With ${secondsLabel(n)}, that is ${r.fineWords.replace(/^from /, '')} (${r.withinWords}).${past}` };
+}
+/** targetParts as one sentence or two. */
+export function targetWords(sec = 0, P = PRODUCTION) {
+  const { rule, figures } = targetParts(sec, P);
+  return figures ? `${rule} ${figures}` : rule;
+}
+/** True when a saved length is one the length question offers today. */
+export const isOfferedLength = (n) => SHORT_SECS.some(([v]) => v === Number(n));
+/** Where the owner posts, in words (profile.platforms holds the keys). */
+export const PLATFORM_WORDS = { youtube: 'YouTube Shorts', tiktok: 'TikTok' };
+const PLATFORM_ORDER = ['youtube', 'tiktok'];
+/** 'YouTube Shorts and TikTok' | 'YouTube Shorts' | 'TikTok'. Takes a profile (or video) with .platforms, or the list itself.
+ *  An empty or missing list reads as both, the same default contracts.js stores. */
+export function platformsLabel(p) {
+  const list = Array.isArray(p) ? p : (p && p.platforms) || [];
+  const on = PLATFORM_ORDER.filter(k => list.includes(k));
+  return (on.length ? on : PLATFORM_ORDER).map(k => PLATFORM_WORDS[k]).join(' and ');
+}
+/** R30: a place the owner can connect but did not pick in "Where you post and how long", in words for beside its status:
+ *  "not used: you chose YouTube Shorts only". '' when it is used (or is not a place to post, such as ElevenLabs). Settings >
+ *  Connections showed TikTok as plainly "Connected" when the answer was YouTube Shorts only. */
+export function notUsedWords(p, provider) {
+  const list = Array.isArray(p) ? p : (p && p.platforms) || [];
+  const on = PLATFORM_ORDER.filter(k => list.includes(k));
+  if (!PLATFORM_ORDER.includes(provider) || !on.length || on.includes(provider)) return '';
+  return `not used: you chose ${platformsLabel(on)} only`;
+}
+/** A length in seconds as the setup answer words: '45 seconds', 'Up to 3 minutes'; a length not on the list: '50 seconds'. */
+export const secondsLabel = (n) => ([...SHORT_SECS, ...LEGACY_SECS].find(([v]) => v === Number(n)) || [n, Number(n) + ' seconds'])[1];
+/** The format answer in words: 'YouTube Shorts and TikTok, 45 seconds' | 'TikTok, up to 3 minutes'. */
+export function formatLabel(p = {}) {
+  const len = secondsLabel(Number(p.lengthSec) || 45);
+  return platformsLabel(p) + ', ' + len[0].toLowerCase() + len.slice(1);
+}
+
+/* ---------- one length story (R18): Research's idea panel, the Proceed dialog and this panel all say it this way ----------
+ * Too long or too short is judged ONLY by Studio's own rule (production-demo.js lengthRange and lengthCheck): fine within 10%
+ * of the answer (at least 3 seconds); further out is "Look at this", which does not stop approval; more than a third longer
+ * or shorter than the answer, or under 15 seconds, is "Needs you", which DOES stop approval (store.approveTake refuses a take
+ * with an open "Needs you" finding) until the owner marks it fine with a reason or changes the answer, or, for a take that
+ * runs LONG, shortens it. R29: the advice follows the direction of the gap, as Studio's own check does ("Shorten some scenes"
+ * only when the take is over): shortening a take that is already too short makes it worse. A take that is already approved
+ * stays approved when its check needs him later: the words then say so ("keep the approval only if it still fits"), as Studio
+ * and Overview do, never "cannot be approved". The words come from the real numbers, never from a rounder rule of thumb. */
+const SEV_WORDS = { block: 'Needs you', warn: 'Look at this', info: 'Note' };
+const andJoin = (xs) => xs.length < 2 ? xs.join('') : xs.slice(0, -1).join(', ') + ' and ' + xs[xs.length - 1];
+const takesWord = (labels) => labels.length === 1 ? `Take ${labels[0]}` : `Takes ${andJoin(labels)}`;
+/** The length finding Studio has for a take's current version, or null (the final checks have not run on it yet). */
+export function lengthFindingOf(t) {
+  return (t?.findings || []).find(f => f.check === 'length' && f.version === t.version) || null;
+}
+/**
+ * How takes' real lengths compare with the owner's length answer, in words. items: [{label, secs, sev?, resolved?, reason?,
+ * approved?}]; sev is the severity Studio's final checks gave the take ('block'|'warn'|'info'); when missing it is worked out
+ * with Studio's own lengthCheck; approved: the take is the video's approved take (R29).
+ * P = the production module (or {lengthRange, lengthCheck}); this panel loads it on the side.
+ * Returns null when there is nothing to compare, else
+ * {span: "48 to 49 s", gap: "11 to 12 s (about 18 to 20%) under your 60 s answer", rule: "fine from 54 to 66 seconds (within 10%)",
+ *  level: 'fine'|'look'|'block', blockLabels, lookLabels, markedLabels, why (the "Needs you" reason), gate (what that means for
+ *  approval, one or two sentences), short (the gate in a few words), marked (R28: "You marked the length of Take C as fine, so
+ *  it no longer stops approval." or ''; gate already ends with it, and any shorter line that quotes the gap must add it too),
+ *  approvedBlockLabels (R29: the approved take whose length check needs him again; it stays approved)}.
+ */
+export function lengthVerdict(items, doc, video = null, P = PRODUCTION, { ahead = false } = {}) {
+  if (!P || typeof P.lengthRange !== 'function' || !doc) return null;
+  const r = P.lengthRange(doc.profile || {}, video); if (!r) return null;
+  const list = (items || []).map(x => ({ ...x, secs: Math.round(Number(x.secs) || 0) })).filter(x => x.secs > 0); if (!list.length) return null;
+  for (const x of list) if (!x.sev) x.pending = true;
+  for (const x of list) if (!x.sev) { try { x.sev = P.lengthCheck?.({ scenes: [{ dur: x.secs }] }, doc)?.severity || ''; } catch { x.sev = ''; } }
+  for (const x of list) if (!x.sev) x.sev = x.secs >= r.lo && x.secs <= r.hi ? 'info' : 'warn';
+  const secs = list.map(x => x.secs), lo = Math.min(...secs), hi = Math.max(...secs);
+  const span = lo === hi ? `${lo} s` : `${lo} to ${hi} s`, t = r.target;
+  const pct = (d) => Math.round(Math.abs(d) / t * 100), range = (a, b, unit = '') => a === b ? `${a}${unit}` : `${a} to ${b}${unit}`;
+  let gap;
+  if (r.upTo) gap = hi <= r.hi && lo >= r.lo ? `inside your answer “${secondsLabel(t)}”` : `outside your answer “${secondsLabel(t)}”`;
+  else {
+    const ds = secs.map(s => s - t), over = ds.filter(d => d > 0), under = ds.filter(d => d < 0);
+    if (!over.length && !under.length) gap = `exactly your ${t} s answer`;
+    else if (over.length && under.length) gap = `from ${Math.max(...under.map(Math.abs))} s under to ${Math.max(...over)} s over your ${t} s answer`;
+    else {
+      const side = over.length ? 'over' : 'under', ab = (over.length ? over : under).map(Math.abs), some = ab.length < ds.length;
+      const a = Math.min(...ab), b = Math.max(...ab), pa = pct(a), pb = pct(b);
+      gap = `${some ? 'up to ' + b : range(a, b)} s (about ${some ? pb : range(pa, pb)}%) ${side} your ${t} s answer`;
+    }
+  }
+  /* R30: in Studio's own words (lengthCheck: "Fine from 15 to 18 seconds (up to 3 seconds over, and never under 15 seconds, ...)");
+   * "within 3 seconds" took in 12 to 14 seconds for a 15-second answer, which Studio calls under the shortest length */
+  const rule = r.upTo ? `fine ${r.fineWords}` : `fine ${r.fineWords} (${r.withinWords})`;
+  const open = list.filter(x => x.sev === 'block' && !x.resolved), looks = list.filter(x => x.sev === 'warn' && !x.resolved), marked = list.filter(x => x.resolved && x.sev !== 'info');
+  const labels = (xs) => xs.map(x => x.label).filter(Boolean), all = (xs) => xs.length === list.length;
+  /* "each take" before the takes are made (ahead) or when it is all of them; otherwise the takes by name */
+  const name = (xs) => (ahead || labels(xs).length !== xs.length) && all(xs) ? (xs.length > 1 ? 'each take' : 'the take') : labels(xs).length === xs.length ? takesWord(labels(xs)) : xs.length > 1 ? 'some takes' : 'one take';
+  const mark = ahead || list.every(x => x.pending) ? 'will mark' : 'mark';   // before the final checks have run on these takes
+  /* the "Needs you" reason in Studio's own words: past half or one and a half times the answer the stronger words are true;
+   * R29: between those and Studio's "a third" line, the reason Studio's check gives (it was left out, so a 49 s take against a
+   * 90 s answer read "Needs you" with no reason) */
+  const reasonOf = (x) => x.secs < 15 ? 'under 15 seconds, the shortest length setup offers' : r.upTo ? 'over your length answer'
+    : x.secs > r.blockHi ? 'more than half as long again as your answer' : x.secs < r.blockLo ? 'less than half of your answer'
+    : x.secs > t ? r.needOverWords || '' : r.needUnderWords || '';
+  const whyOf = (xs) => [...new Set(xs.map(reasonOf).filter(Boolean))].join('; ');
+  const why = whyOf(open);
+  const level = open.length ? 'block' : looks.length ? 'look' : 'fine';
+  /* R29: which way the takes are off decides the advice, as in Studio's own check: only a take that runs long can be fixed by
+   * shortening it. 'long' | 'short' | 'mixed' (some of each) */
+  const longOf = (x) => r.upTo ? x.secs > r.hi : x.secs > t;
+  const sideOf = (xs) => xs.every(longOf) ? 'long' : xs.some(longOf) ? 'mixed' : 'short';
+  const alsoShorten = ' (a take that runs long can also be shortened)';
+  const waitFix = (xs) => { const k = sideOf(xs);
+    if (xs.length > 1) return k === 'long' ? 'a take can be approved only after you mark its length check as fine with a reason or shorten it, or after you change your length answer'
+      : `a take can be approved only after you mark its length check as fine with a reason, or after you change your length answer${k === 'mixed' ? alsoShorten : ''}`;
+    return k === 'long' ? 'it cannot be approved until you mark its length check as fine with a reason, shorten it, or change your length answer'
+      : 'it cannot be approved until you mark its length check as fine with a reason or change your length answer'; };
+  const untilOf = (xs) => sideOf(xs) === 'long' ? 'until its length check is marked fine with a reason, the take is shortened, or your length answer changes'
+    : `until its length check is marked fine with a reason or your length answer changes${sideOf(xs) === 'mixed' ? alsoShorten : ''}`;
+  /* R29: the approved take whose length check needs him after approval (the answer changed) stays approved: never "cannot be
+   * approved" (Studio: "Approved, but … need you. Keep the approval only if the take still fits") */
+  const waitOpen = open.filter(x => !x.approved), apprOpen = open.filter(x => x.approved);
+  const waitLooks = looks.filter(x => !x.approved), apprLooks = looks.filter(x => x.approved);
+  const apprName = (xs) => labels(xs).length ? takesWord(labels(xs)) : 'the approved take';
+  /* one sentence: the rule, then what it means for these takes ("so they mark ... “Needs you”: ...") */
+  const clauses = [];
+  if (waitOpen.length) { const w = whyOf(waitOpen); clauses.push(`${mark} the length of ${name(waitOpen)} “${SEV_WORDS.block}”${w ? ` (${w})` : ''}: ${waitFix(waitOpen)}`); }
+  if (apprOpen.length) { const w = whyOf(apprOpen), same = waitOpen.length && w === whyOf(waitOpen);   // the same reason is not said twice
+    clauses.push(`${mark} the length of ${apprName(apprOpen)} “${SEV_WORDS.block}”${same ? ' too' : w ? ` (${w})` : ''}: it stays approved, but keep the approval only if the take still fits (mark its length check as fine with a reason, or take back the approval)`); }
+  if (waitLooks.length) clauses.push(`${mark} the length of ${name(waitLooks)} “${SEV_WORDS.warn}”, which does not stop you approving ${waitLooks.length > 1 ? 'them' : 'it'}`);
+  if (apprLooks.length) clauses.push(`${mark} the length of ${apprName(apprLooks)} “${SEV_WORDS.warn}”, which leaves it approved`);
+  /* R28: with the owner's own reason, word for word, when one take is marked (Studio and the approve dialog show it too) */
+  const why1 = marked.length === 1 && marked[0].reason ? ` (your reason: “${marked[0].reason}”)` : '';
+  /* "no longer stops approval" only when each one marked was a "Needs you" (a "Look at this" never stopped it) */
+  const freed = marked.length && marked.every(x => x.sev === 'block') ? `, so ${marked.length > 1 ? 'they no longer stop' : 'it no longer stops'} approval` : '';
+  const markedWords = marked.length ? ` You marked the length of ${name(marked)} as fine${why1}${freed}.` : '';
+  const gate = clauses.length ? `Studio's final checks call a take ${rule}, so they ${clauses.join('; and they ')}.${markedWords}`
+    : `Close enough for Studio's final checks, which call a take ${rule}.${markedWords}`;
+  /* R25: one take of several read "it can be approved until …", the opposite of what Studio does */
+  let short = '';
+  if (waitOpen.length) short = `Studio's final checks ${mark} ${all(waitOpen) ? 'this' : `the length of ${name(waitOpen)}`} “${SEV_WORDS.block}”: ${all(waitOpen) ? 'no take can' : waitOpen.length > 1 ? 'neither can' : 'it cannot'} be approved ${untilOf(waitOpen)}.`;
+  if (apprOpen.length) short += short ? ` ${apprName(apprOpen)} is approved, but its length check needs you too: keep the approval only if the take still fits.`
+    : `Studio's final checks ${mark} the length of ${apprName(apprOpen)} “${SEV_WORDS.block}”: it stays approved, but keep the approval only if the take still fits.`;
+  if (level === 'look') short = `Studio's final checks ${mark} this “${SEV_WORDS.warn}”: they call a take ${r.upTo ? `fine ${r.fineWords}` : `fine ${r.fineWords}, ${r.withinWords}`}. It does not stop approval.`;
+  return { span, gap, rule, level, why, gate, short, marked: markedWords.trim(), target: t, blockLabels: labels(open), lookLabels: labels(looks), markedLabels: labels(marked), approvedBlockLabels: labels(apprOpen) };
+}
+/** The takes of a video as lengthVerdict items: Studio's stored length finding for each take's current version, if any, and
+ *  whether the take is the approved one (R29). */
+export function takeItems(video, P = PRODUCTION) {
+  if (!video || !P || typeof P.takeSeconds !== 'function') return [];
+  return (video.variants || []).map(t => { const f = lengthFindingOf(t); return { label: t.label, secs: P.takeSeconds(t), sev: f?.severity || '', resolved: !!f?.resolved, reason: fineReason(f), approved: video.approvedVariantId === t.id }; });
+}
+/** The owner's own reason for marking a finding as fine, word for word ('' when there is none): Studio saves it as
+ *  "Marked as fine: <reason>", with " (kept from version 4 …)" added when it carried over to a new version. */
+export function fineReason(f) {
+  const m = f?.resolved && /^Marked as fine\s*:\s*([\s\S]*)$/i.exec(String(f.resolution || ''));
+  return m ? m[1].replace(/\s*\(kept[^()]*\)\s*$/i, '').trim() : '';
+}
+
+/** What the example project's takes really run against the length answer ('' when there is nothing to say), judged by Studio's
+ *  own rule and saying plainly whether it stops approval. The example scripts were written by hand and do not change with the
+ *  answer, so a short answer can leave them long. */
+function exampleLengthWords(doc) {
+  const P = PRODUCTION, ex = doc.videos.find(v => v.seed), seed = ex && P?.seedFor?.(ex); if (!seed || typeof P.takeSeconds !== 'function') return '';
+  const items = ex.variants.length ? takeItems(ex, P) : seed.takes.slice(0, 3).map((t, i) => ({ label: t.label || 'ABC'[i], secs: P.takeSeconds(t) }));
+  const v = lengthVerdict(items, doc, ex, P, { ahead: !ex.variants.length }); if (!v) return '';
+  return ` The example project's takes run ${v.span}: ${v.gap}. They were written by hand for the demo and do not change with your answer. ${v.gate}`;
+}
+
+/**
+ * R26: the ONE estimate dialog before production (views/research.js productionDialog), for every way in: Research's "Proceed to
+ * production" and Studio's "Make three takes". It shows the estimate at a glance, the takes, the length against the owner's
+ * answer (with the warning when the takes run outside Studio's "fine" window), the estimate line by line and what the demo
+ * charges, so the owner reads the same facts whichever page he starts from.
+ * productionDialog(ctx, { videoId } | { ideaId }, { leave?(href), started?(videoId, words) }) -> Promise<boolean>
+ * Loaded on demand, so this panel never depends on Research loading. Resolves false when the dialog could not be opened
+ * (no such idea or video, or Research failed to load); the caller then keeps its own way.
+ */
+export async function productionDialog(ctx, target, opts) {
+  let m = null;
+  try { m = await import('./views/research.js'); } catch (e) { console.warn('The estimate dialog could not be loaded', e); return false; }
+  return typeof m?.productionDialog === 'function' ? m.productionDialog(ctx, target, opts) : false;
 }
 
 /** Time zone option labels, as the setup question shows them. */
@@ -69,7 +337,13 @@ export function fieldValue(p, k) {
     }
     case 'format': return formatLabel(p);
     case 'voice': return p.tone;
-    case 'goals': return [p.goal, p.cadencePerWeek ? p.cadencePerWeek + ' a week' : ''].filter(Boolean).join(', ');
+    case 'goals': {   // two answers in one question: say plainly which part is not picked, instead of showing only the other
+      const g = String(p.goal || '').trim(), c = Number(p.cadencePerWeek) ? cadenceLabel(p.cadencePerWeek) : '';
+      if (g && c) return g + ', ' + c;
+      if (c) return 'Main goal not picked yet · ' + c;
+      if (g) return g + ' · uploads a week not picked yet';
+      return '';
+    }
     case 'budget': {
       if (budgetIsZero(p)) return FREE_ONLY;
       const lab = (list, n) => Number(n) === 0 ? '$0 (free tools only)' : (list.find(([v]) => v === n) || [n, '$' + n])[1];
@@ -82,21 +356,61 @@ export function fieldValue(p, k) {
   return '';
 }
 
+/** "Goals and upload cadence" with the uploads a week saved and no main goal: the part that is left, and the saved part in the
+ *  words every screen shows. The uploads a week come filled in (2), so skipping the question keeps "2 a week" saved: the editor
+ *  has it picked and Overview shows it as the weekly target. Null for every other question and for a whole answer.
+ *  (The language of "Language and target audience" is not counted: alone it is a default, never quoted as an answer.) */
+export function partAnswer(p, k) {
+  if (k === 'goals' && !String(p.goal || '').trim() && Number(p.cadencePerWeek)) return { left: 'Main goal', saved: cadenceLabel(p.cadencePerWeek) };
+  return null;
+}
+/** What a summary row shows for one setup answer, as escaped HTML: setup's "Check your answers" and Settings, Your answers.
+ *  R27: a question with one part saved showed only "Skipped" while that part was saved and in use; it now reads
+ *  "Main goal skipped · 2 a week" ("not picked yet" when the question was never skipped). missing: a Set of missingFields keys. */
+export function answerHtml(d, k, missing = new Set()) {
+  const p = d.profile, skipped = (d.setup?.skipped || []).includes(k), part = partAnswer(p, k);
+  if (part) return `<em>${esc(part.left)} ${skipped ? 'skipped' : 'not picked yet'}</em> · ${esc(part.saved)}`;
+  const val = fieldValue(p, k);
+  return missing.has(k) || !val ? `<em>${skipped ? 'Skipped' : 'Not answered'}</em>` : esc(val);
+}
+
 /** Plain-words activity line for a changed answer: 'Set your niche to "…"'. */
 export function profileDetail(patch, p, verb = 'Set') {
   const after = { ...p, ...patch };
   const keys = SETUP_FIELDS.filter(f => fieldValue(p, f.k) !== fieldValue(after, f.k) || f.k === keyFor(Object.keys(patch)[0])).map(f => f.k);
   const k = keys[0]; if (!k) return '';
   const v = fieldValue(after, k);
-  return `${verb} ${FIELD[k].label.toLowerCase()} to ${v ? '"' + v.slice(0, 200) + '"' : 'nothing'}`;
+  return `${verb} “${FIELD[k].label}” to ${v ? '“' + v.slice(0, 200) + '”' : 'nothing'}`;   // the question's name in quotes: "Set when you can review to" read oddly
 }
-function keyFor(prop) { return ({ name: 'name', niche: 'niche', subtopics: 'niche', language: 'audience', audience: 'audience', format: 'format', lengthMin: 'format', tone: 'voice', goal: 'goals', cadencePerWeek: 'goals', budgetPerVideo: 'budget', budgetPerMonth: 'budget', timezone: 'timezone', boundaries: 'boundaries', availability: 'availability' })[prop]; }
+function keyFor(prop) { return ({ name: 'name', niche: 'niche', subtopics: 'niche', language: 'audience', audience: 'audience', format: 'format', lengthMin: 'format', platforms: 'format', lengthSec: 'format', tone: 'voice', goal: 'goals', cadencePerWeek: 'goals', budgetPerVideo: 'budget', budgetPerMonth: 'budget', timezone: 'timezone', boundaries: 'boundaries', availability: 'availability' })[prop]; }
 
 function parseHash() {
   const [path, qs] = location.hash.replace(/^#\/?/, '').split('?');
   const [id, ...params] = (path || '').split('/').filter(Boolean);
   return { id: id || 'overview', params, query: Object.fromEntries(new URLSearchParams(qs || '')) };
 }
+
+/** Where a take's final checks stand for its current version, by the same rules as Studio and store.approveTake: ready = every
+ *  step done; ran = the final checks ran on this version; open = unresolved checks that stop approval ("Needs you");
+ *  looks = unresolved "Look at this" checks, which do not stop it. */
+function takeChecks(vr) {
+  const ready = Object.values(vr.stages || {}).every(st => st.status === 'done'), pf = vr.stages?.preflight;
+  const cur = (vr.findings || []).filter(f => !f.resolved && f.version === vr.version);
+  return { ready, ran: ready && !!pf && pf.version === vr.version, open: cur.filter(f => f.severity === 'block'), looks: cur.filter(f => f.severity === 'warn') };
+}
+/** The take Studio shows for video v: the one the address names (Studio keeps ?take= in step with the take switcher), else the
+ *  one its switcher marks as picked, else the take a check link points to, else the approved take, else Take A. */
+function selectedTakeOf(v, r) {
+  const has = (id) => !!id && v.variants.some(t => t.id === id);
+  if (has(r.query.take)) return r.query.take;
+  const shown = document.querySelector('.st-tabs .st-tab.sel[data-take]')?.dataset.take;
+  if (has(shown)) return shown;
+  const byFinding = r.query.finding && v.variants.find(t => (t.findings || []).some(f => f.id === r.query.finding));
+  if (byFinding) return byFinding.id;
+  return has(v.approvedVariantId) ? v.approvedVariantId : v.variants[0]?.id || '';
+}
+/** What decides "On this screen" in Studio beyond the store: the address and the take the switcher marks as picked. */
+const studioKey = () => location.hash + '|' + (document.querySelector('.st-tabs .st-tab.sel[data-take]')?.dataset.take || '');
 
 export function mountRichard(el, { store, go, toast }) {
   let isOpen = false, topic = null, pending = null, lastFocus = null, uid = 0;
@@ -108,7 +422,7 @@ export function mountRichard(el, { store, go, toast }) {
   /* Floating launcher, used only while the shell has no RICHARD button of its own ([data-richard]). */
   const launcher = document.createElement('button');
   launcher.type = 'button'; launcher.className = 'rs-launch'; launcher.setAttribute('aria-expanded', 'false'); launcher.setAttribute('aria-controls', el.id || 'richard');
-  launcher.innerHTML = '<span class="rs-av" aria-hidden="true">R</span><span>Ask RICHARD</span>';
+  launcher.innerHTML = '<span class="rs-av" aria-hidden="true">R</span>Ask RICHARD';   // the words straight in the button: its name
   launcher.addEventListener('click', () => api.toggle());
   document.body.append(launcher);
   const syncLauncher = () => {
@@ -118,7 +432,7 @@ export function mountRichard(el, { store, go, toast }) {
 
   /* ---------- rules: what RICHARD says on each screen ---------- */
   function contextCards(doc, r) {
-    const cards = [], missing = missingFields(store, doc), health = store.connectionHealth(doc);
+    const cards = [], general = [], missing = missingFields(store, doc), health = store.connectionHealth(doc);
     const yt = doc.connections.youtube, el11 = doc.connections.elevenlabs;
     const resume = () => {
       if (doc.setup.done) return null;
@@ -134,26 +448,94 @@ export function mountRichard(el, { store, go, toast }) {
 
     switch (r.id) {
       case 'setup': {
-        const k = r.params[0], step = FIELD[k] ? FIELD[k].i + 1 : doc.setup.step;
-        if (step >= 1 && step <= SETUP_FIELDS.length) { const f = SETUP_FIELDS[step - 1]; cards.push({ title: `This question: ${f.label}`, why: whyFor(f.k) + ' You can skip it and come back; it stays editable in Settings.' }); }
-        else if (step === SETUP_FIELDS.length + 1) cards.push({ title: 'Connecting YouTube', why: 'In the demo, connecting only pretends: no account is touched. Once switched on, Tubeline will read your channel\'s numbers and upload only videos you approve, and Google shows its own screen listing exactly that. You can skip and still work on drafts.' });
-        else if (step === SETUP_FIELDS.length + 2) cards.push({ title: 'Connecting ElevenLabs', why: 'In the demo, connecting only pretends. Once switched on, ElevenLabs will read your scripts aloud and your key will be kept only on Tubeline\'s server, never in this browser. Skip it and you can still work on drafts; narration waits until you connect.' });
+        /* the step the setup page shows (views/setup.js stepFromRoute): a question or connection named in the address, else the
+         * summary once setup is finished, else where setup stopped */
+        const k = r.params[0], N = SETUP_FIELDS.length, editing = !!FIELD[k] || ['youtube', 'tiktok', 'elevenlabs'].includes(k);
+        const step = FIELD[k] ? FIELD[k].i + 1 : k === 'youtube' || k === 'tiktok' ? N + 1 : k === 'elevenlabs' ? N + 2 : doc.setup.done ? N + 3 : doc.setup.step;
+        if (step >= 1 && step <= N) { const f = SETUP_FIELDS[step - 1]; cards.push({ title: `This question: ${f.label}`, why: whyFor(f.k) + (editing ? ' Save keeps your change and takes you back; Cancel leaves the answer as it was. It stays editable in Settings.' : ' You can skip it and come back; it stays editable in Settings.') }); }
+        else if (step > N + 2 && doc.setup.done) cards.push({ title: 'Your setup is finished', why: 'This summary shows each answer and what it does today, or that it is only saved for later. Edit changes one answer and brings you back here; Settings has the same answers. Restarting setup keeps your answers.' });
+        else if (step === SETUP_FIELDS.length + 1) {
+          /* R25: what the owner's answer to "Where you post and how long" means for this step, quoted as Settings shows it */
+          const on = ['youtube', 'tiktok'].filter(k => (doc.profile.platforms || []).includes(k)), PN = { youtube: 'YouTube', tiktok: 'TikTok' };
+          const needs = on.length === 1 ? ` Your answer to "${FIELD.format.label}" is "${fieldValue(doc.profile, 'format')}", so you post only to ${PN[on[0]]} and can skip ${PN[on[0] === 'youtube' ? 'tiktok' : 'youtube']}.` : '';
+          cards.push({ title: 'Connecting where you post', why: 'In the demo, connecting only pretends: no account is touched. Once switched on, Tubeline would read your YouTube channel\'s numbers and upload only Shorts you approve, and Google shows its own screen listing exactly that. For TikTok, Tubeline would post only the videos you approve and read your public numbers; TikTok keeps posts made by apps it has not reviewed private, visible only to you.' + needs + (editing ? ' Done takes you back.' : ' You can skip either one and still work on drafts.') });
+        }
+        else if (step === SETUP_FIELDS.length + 2) cards.push({ title: 'Connecting ElevenLabs', why: 'In the demo, connecting only pretends. Once switched on, ElevenLabs would read your scripts aloud, and your key would be kept on your own computer (or Tubeline\'s private server), never in this page. ' + (editing ? 'Nothing waits on it in the demo' : 'Skipping holds nothing up in the demo') + ': takes are read aloud with this browser\'s own voice, chosen in Settings, Voice.' });
         else if (step > SETUP_FIELDS.length + 2) cards.push({ title: 'Last step: check and finish', why: 'The summary shows what each answer does today, or that it is saved for later. Edit anything before you finish; you can also change it later in Settings.' });
+        else if (finishedBefore(doc)) cards.push({ title: 'Setup again', why: 'Your answers are kept. Go through the questions again one at a time, or go straight to the check of all your answers. Setup saves after every step, so you can stop and come back.' });
         else cards.push({ title: 'Welcome', why: 'Setup asks one question at a time. It saves after every step, so you can stop and come back.' });
         break;
       }
       case 'studio': {
-        const failed = [];
-        for (const v of doc.videos) for (const vr of v.variants) for (const [s, st] of Object.entries(vr.stages)) if (st.status === 'failed') failed.push({ v, vr, s, st });
+        const demo = doc.mode === MODE.DEMO, failed = [], blocks = [];
+        /* On a video's page, "On this screen" is about the take shown in the player first (R19: it spoke about Take A while
+         * Take B was on screen with five checks that need you), then the video's other takes. Takes of other videos are
+         * listed under "Elsewhere". On the Studio list every video is on screen. */
+        const here = r.params[0] ? doc.videos.find(v => v.id === r.params[0]) || null : null, selId = here ? selectedTakeOf(here, r) : '';
+        const rank = (x) => !here ? 0 : x.v !== here ? 2 : x.vr.id === selId ? 0 : 1, byRank = (a, b) => rank(a) - rank(b);
+        const put = (x, c) => (rank(x) < 2 ? cards : general).push(c);
+        for (const v of doc.videos) for (const vr of v.variants) {
+          for (const [s, st] of Object.entries(vr.stages)) if (st.status === 'failed') failed.push({ v, vr, s, st });
+          const c = takeChecks(vr);
+          if (c.ready && c.open.length) blocks.push({ v, vr, f: c.open[0], n: c.open.length });
+        }
+        failed.sort(byRank); blocks.sort(byRank);
+        const onScreen = (x) => here && x.vr.id === selId ? ' (on screen)' : '', inVideo = (x) => here === x.v ? '' : ` of "${x.v.title}"`;
         const narr = failed.find(x => x.s === 'narration');
-        if (narr && el11.status !== CONN.OK) cards.push({ title: `Take ${narr.vr.label} of "${narr.v.title}" is stuck at narration`, why: 'ElevenLabs is not connected, so there is no voice to read the script. Connect it, then retry just that step: the other steps are kept.', link: '#/settings/connections', linkLabel: 'Connect ElevenLabs', kind: 'warn', link2: '#/studio/' + narr.v.id, link2Label: 'Open the video' });
-        else if (failed.length) cards.push({ title: `${failed.length} step${failed.length > 1 ? 's' : ''} failed`, why: `First: take ${failed[0].vr.label} of "${failed[0].v.title}" at ${failed[0].s}. ${failed[0].st.error || ''}`, link: '#/studio/' + failed[0].v.id, linkLabel: 'Open the video', kind: 'warn' });
-        cards.push({ title: 'Studio and your setup', why: 'A new video takes its format from the idea it came from. The demo Studio does not read your tone, voice or budget answers yet.', link: '#/settings', linkLabel: 'See your answers' });
+        /* a stopped step: said first when it is the take on screen, else after the take on screen */
+        let stop = null;
+        if (narr && !demo && el11.status !== CONN.OK) stop = [narr, { title: here ? `Take ${narr.vr.label}${onScreen(narr)}${inVideo(narr)} is stuck at narration` : `“${narr.v.title}”: Take ${narr.vr.label} is stuck at narration`, why: 'ElevenLabs is not connected, so there is no voice to read the script. Connect it, then retry just that step: the other steps are kept.', link: '#/settings/connections', linkLabel: 'Connect ElevenLabs', kind: 'warn', link2: '#/studio/' + narr.v.id, link2Label: 'Open the video' }];
+        else if (failed.length) { const nf = failed.filter(x => (rank(x) < 2) === (rank(failed[0]) < 2)).length; stop = [failed[0], { title: `${nf} step${nf > 1 ? 's' : ''} stopped`, why: `Take ${failed[0].vr.label}${onScreen(failed[0])}${inVideo(failed[0])} stopped at ${STEP_WORDS[failed[0].s] || failed[0].s}. ${failed[0].st.error || ''}${/retry/i.test(failed[0].st.error || '') ? '' : ' Press Retry on that step in Studio: only that step runs again, and the rest of the take is kept.'}`, link: `#/studio/${failed[0].v.id}?take=${failed[0].vr.id}`, linkLabel: 'Open that take', kind: 'warn' }]; }
+        if (stop && rank(stop[0]) === 0) put(...stop);
+        /* the take on screen: its final checks, in Studio's own words ("needs you", "to look at") */
+        const sel = here && here.variants.find(t => t.id === selId), selChecks = sel && takeChecks(sel);
+        const needWords = (n) => n === 1 ? 'a final check needs you' : `${n} final checks need you`;
+        /* R29: the approved take stays approved when its checks need him later (the length answer changed after approving):
+         * Studio and Overview say "approved, but … need you" and "keep the approval only if the take still fits", so this panel
+         * never says it "can be approved" or that approving waits */
+        const isAppr = (x) => x.v.approvedVariantId === x.vr.id;
+        const keepWords = (x) => `Keep the approval only if the take still fits: mark ${x.n > 1 ? 'each check' : 'the check'} as fine with a reason, or take back the approval. Until you decide, it stays approved; nothing is uploaded or posted.`;
+        const blockCard = (x) => ({ title: isAppr(x) ? `Take ${x.vr.label}${onScreen(x)}${inVideo(x)} is approved, but ${needWords(x.n)}` : `Take ${x.vr.label}${onScreen(x)}${inVideo(x)}: ${needWords(x.n)} before it can be approved`,
+          why: `${isAppr(x) ? `Its final checks ran again after you approved it. ${x.n > 1 ? 'The first: ' : ''}` : x.n > 1 ? 'The first: ' : ''}${x.f.message} ${x.f.fix || ''} ${isAppr(x) ? keepWords(x) : `Approving waits until ${x.n > 1 ? 'each one is' : 'it is'} fixed, or marked as fine with a reason.`}`.replace(/\s+/g, ' ').trim(),
+          link: `#/studio/${x.v.id}?take=${x.vr.id}&finding=${x.f.id}`, linkLabel: x.n > 1 ? 'Go to the first check' : 'Go to that check', kind: 'warn' });
+        /* R24: on the Studio list no take is picked, so nothing there is "on screen" as a take: the card is about the video, whose
+         * row lists its takes ("Take A: ready, 2 checks need you"), and names the take after the video */
+        const listCard = (x) => ({ ...blockCard(x), title: isAppr(x) ? `“${x.v.title}”: Take ${x.vr.label} is approved, but ${needWords(x.n)}` : `“${x.v.title}”: ${needWords(x.n)} on Take ${x.vr.label} before it can be approved` });
+        if (!here) { if (stop && rank(stop[0]) !== 0) put(...stop); if (blocks.length) cards.push(listCard(blocks[0])); }
+        else {
+          const selBlock = blocks.find(x => x.v === here && x.vr.id === selId);
+          const same = blocks.filter(x => x.v === here && x.vr.id !== selId), elsewhere = blocks.filter(x => x.v !== here);
+          if (selBlock) cards.push(blockCard(selBlock));
+          else if (sel && here.approvedVariantId === sel.id) cards.push({ title: `Take ${sel.label} (on screen) is approved`, why: 'Approving did not publish anything. A change to this take takes the approval away.', kind: 'ok' });
+          else if (sel && selChecks.ran) cards.push({ title: `Take ${sel.label} (on screen): no final check needs you`, why: `Its final checks have run on version ${sel.version}, and none of them stops approval${selChecks.looks.length ? `; ${selChecks.looks.length} ${selChecks.looks.length === 1 ? 'is' : 'are'} marked “Look at this”, which does not stop it` : ''}. Approving does not publish anything.`, kind: 'ok' });
+          else if (sel && !selChecks.ready && !failed.some(x => x.vr === sel)) cards.push({ title: `Take ${sel.label} (on screen) is not finished yet`, why: 'Its final checks run after every other step is done. It can be approved only after that.' });
+          if (stop && rank(stop[0]) !== 0) put(...stop);
+          /* the video's other takes in one card, after the take on screen */
+          /* R29: the approved one of them (if any) is "approved, but", never "before it can be approved" */
+          const sameOne = (x) => isAppr(x) ? `Take ${x.vr.label} is approved, but ${needWords(x.n)}: keep the approval only if it still fits.` : `Take ${x.vr.label}: ${needWords(x.n)} before it can be approved.`;
+          if (same.length) cards.push({ title: same.length === 1 ? (isAppr(same[0]) ? `Also Take ${same[0].vr.label}: approved, but ${needWords(same[0].n)}` : `Also Take ${same[0].vr.label}: ${needWords(same[0].n)}`) : `Also Takes ${andJoin(same.map(x => x.vr.label))}: final checks need you`,
+            why: (same.length === 1 ? `${isAppr(same[0]) ? `It stays approved, but keep the approval only if it still fits: mark ${same[0].n === 1 ? 'that check' : 'each of them'} as fine with a reason, or take back the approval.` : `It can be approved only once ${same[0].n === 1 ? 'that check is' : 'each of them is'} fixed, or marked as fine with a reason.`} Pick Take ${same[0].vr.label} under “Three takes” to see ${same[0].n === 1 ? 'it' : 'them'}.`
+              : same.map(sameOne).join(' ') + ' Pick a take under “Three takes” to see its checks.'),
+            link: `#/studio/${here.id}?take=${same[0].vr.id}&finding=${same[0].f.id}`, linkLabel: `Go to Take ${same[0].vr.label}'s check`, kind: 'warn' });
+          if (elsewhere.length) general.push(blockCard(elsewhere[0]));
+        }
+        if (demo) {
+          const ex = doc.videos.find(v => v.seed);
+          cards.push({ title: 'How the demo makes takes', why: `Only the example project${ex ? ` "${ex.title}"` : ''} gets takes: example scripts written for the demo, checked against the sources listed. RICHARD's AI did not write them. The steps move while this page is open and stop while it is closed; a reload carries on where it was. Other ideas you send to production wait, queued, because writing their scripts needs RICHARD's AI, which is not switched on.`, ...(ex && !ex.variants.length ? { link: '#/research?tab=ideas&idea=' + encodeURIComponent(ex.ideaId || ''), linkLabel: 'Open the example draft' } : {}) });
+          cards.push({ title: 'Voice, pictures and costs in the demo', why: 'Narration is this browser\'s built-in voice, not ElevenLabs, and plays only on this device. Pictures are drawn by Tubeline; there is no music. Nothing is charged: every cost shown is a Tubeline estimate from list prices, and the actual charge is $0.00.', link: '#/settings/voice', linkLabel: 'Choose the demo voice' });
+        }
+        cards.push({ title: 'Feedback is not approval', why: 'Thumbs, tags and notes are your preferences: they steer which take Studio suggests you watch first. Approving a take is a separate button, and it does not publish anything (publishing is the next part being built).', link: '#/settings/learning', linkLabel: 'See what RICHARD learned' });
+        cards.push({ title: 'Studio and your setup', why: `Every take is a short vertical video (9:16) for ${platformsLabel(doc.profile)}, from your answer to "Where you post and how long" ("${formatLabel(doc.profile)}"). The final checks compare each take's length with that answer, quoted word for word.${exampleLengthWords(doc)} The estimate before making takes is compared with your budget answers. The demo does not use your tone answer yet: its example scripts were written by hand.`, link: '#/settings', linkLabel: 'See your answers' });
         break;
       }
       case 'research':
         if (!doc.profile.niche) cards.push({ title: 'Research needs your niche', why: 'Without a niche there is nothing to rank. Missing field: "Niche and subtopics".', link: '#/setup/niche', linkLabel: 'Add your niche', kind: 'warn' });
-        else { const p = doc.profile; cards.push({ title: 'What Research uses from your setup', why: `Niche "${p.niche}"${p.subtopics.length ? ' (' + p.subtopics.join(', ') + ')' : ''}: ${whyFor('niche')} Format: ${whyFor('format')} Boundaries: ${whyFor('boundaries')}`, link: '#/setup/niche', linkLabel: 'Change niche' }); }
+        else { const p = doc.profile; cards.push({ title: 'What Research uses from your setup', why: `Niche "${p.niche}"${p.subtopics.length ? ' (' + p.subtopics.join(', ') + ')' : ''}: ${whyFor('niche')} Where you post and how long ("${fieldValue(p, 'format')}"): ${whyFor('format')} Boundaries: ${whyFor('boundaries')}`, link: '#/setup/niche', linkLabel: 'Change niche' }); }
+        break;
+      case 'privacy':
+        cards.push({ title: 'This page: what Tubeline keeps, and where', why: doc.mode === MODE.DEMO
+          ? 'In the demo everything stays in this browser, and the channel, its TikTok account and their numbers are made up. Anything marked "when switched on" is not built or not turned on yet. To delete the demo data: Settings, Reset demo data.'
+          : 'Anything marked "when switched on" is not built or not turned on yet. The page is kept in step with what the workspace really does.', link: '#/settings', linkLabel: 'Open Settings' });
         break;
       case 'publishing':
         if (yt.status !== CONN.OK) cards.push({ title: 'YouTube is not connected', why: 'You can stage uploads, but nothing can go to YouTube until you connect and confirm the right channel.', link: '#/settings/connections', linkLabel: 'Connect YouTube', kind: 'warn' });
@@ -161,28 +543,43 @@ export function mountRichard(el, { store, go, toast }) {
         break;
       case 'settings':
         if (r.params[0] === 'connections' && topic !== 'connections') cards.push(...connCards(health));
+        if (r.params[0] === 'voice') cards.push({ title: 'The demo voice', why: 'The demo reads takes aloud with a voice built into this browser. It is free, stays on this device and is not ElevenLabs. Real narration uses ElevenLabs once you approve a paid test; nothing is sent there in the demo.' });
+        if (r.params[0] === 'learning') cards.push({ title: 'What I learn from', why: 'Only your thumbs, tags and notes on takes. I count them and match the styles you liked against new takes to suggest one to watch first. I never approve or change a take because of them.' });
         break;
     }
 
-    const res = resume(); if (res && r.id !== 'setup') cards.push({ ...res, kind: 'info' });
+    /* Cards about the rest of the workspace (unfinished setup, a missing answer, a connection that needs you) are listed under
+     * "Elsewhere in your workspace", never under "On this screen", unless the screen itself shows them: Overview lists unfinished
+     * setup, and its connection items once setup is finished; Settings lists every answer. */
+    const ownSetup = r.id === 'overview' || r.id === 'settings';
+    const res = resume(); if (res && r.id !== 'setup') (ownSetup ? cards : general).push({ ...res, kind: 'info' });
     if (missing.length && r.id !== 'setup') {
-      const f = missing[0];
-      cards.push({ title: `Missing: ${f.label}`, why: whyFor(f.k) + (missing.length > 1 ? ` (${missing.length - 1} more after this.)` : ''), link: '#/setup/' + f.k, linkLabel: `Fill in ${f.label.toLowerCase()}` });
+      const f = missing[0], part = partAnswer(doc.profile, f.k);   // R27: one part saved ("2 a week"): name the part that is left
+      (ownSetup ? cards : general).push({ title: `Missing: ${part ? part.left : f.label}`, why: (part ? `Your answer to "${f.label}" has "${part.saved}" saved; the ${part.left.toLowerCase()} is not picked yet. ` : '') + whyFor(f.k) + (missing.length > 1 ? ` (${missing.length - 1} more after this.)` : ''), link: '#/setup/' + f.k, linkLabel: part ? `Pick your ${part.left.toLowerCase()}` : `Fill in ${f.label.toLowerCase()}` });
     }
-    if (!cards.length || (r.id === 'overview' && !topic)) {
-      const bad = health.filter(h => !h.ok);
-      if (bad.length && !cards.some(c => /connect/i.test(c.title))) cards.push(...connCards(bad));
-      if (!cards.length) cards.push({ title: 'All set', why: 'Setup is complete and your connections are working. Ask again on any screen for what matters there.' });
+    if (r.id !== 'setup' && (!cards.length || (r.id === 'overview' && !topic))) {
+      /* only connections that really need you, by the same rule as the top bar and Overview (shell.js connNeedsYou): a place you
+       * do not post to, or ElevenLabs in the demo (takes use this browser's own voice), is not listed */
+      const bad = health.filter(h => !h.ok && connMatters(doc, h));
+      if (bad.length && ![...cards, ...general].some(c => /connect/i.test(c.title))) (r.id === 'overview' && doc.setup.done ? cards : general).push(...connCards(bad));
     }
-    return cards;
+    if (!cards.length && !general.length) cards.push({ title: 'All set', why: 'Setup is complete and none of your connections needs you. Ask again on any screen for what matters there.' });
+    return { cards, general };
+  }
+  function connMatters(doc, h) {
+    if (h.status === CONN.EXPIRED || h.status === CONN.ERROR) return true;
+    if (h.status === CONN.TESTING) return false;
+    if (h.provider === 'youtube' || h.provider === 'tiktok') return (doc.profile.platforms?.length ? doc.profile.platforms : ['youtube', 'tiktok']).includes(h.provider);
+    return doc.mode !== MODE.DEMO;
   }
 
   function connCards(list) {
     return list.map(h => {
       const [w, kind] = connWords(h.status), name = PROVIDER[h.provider];
       const why = h.ok ? `Connected${h.account ? ' to ' + h.account : ''}. Last working ${rel(h.lastOkAt)}.`
-        : h.provider === 'youtube' ? 'Without it Tubeline cannot read your numbers or upload. Drafts still work.'
-        : 'Without it narration cannot run. Scripts and drafts still work.';
+        : h.provider === 'youtube' ? 'Without it Tubeline cannot read your YouTube numbers or upload Shorts. Drafts still work.'
+        : h.provider === 'tiktok' ? 'Without it Tubeline cannot post to TikTok or read your TikTok numbers. Drafts still work.'
+        : store.get()?.mode === MODE.DEMO ? 'Real narration needs it. The demo reads takes with this browser\'s own voice instead, so nothing waits on it.' : 'Without it narration cannot run. Scripts and drafts still work.';
       return { title: `${name}: ${w}`, why, link: '#/settings/connections', linkLabel: h.ok ? 'Test or manage' : 'Connect ' + name, kind: h.ok ? 'ok' : kind };
     });
   }
@@ -190,9 +587,21 @@ export function mountRichard(el, { store, go, toast }) {
   /* Proposals RICHARD can offer on its own (rules). Each one is only a suggestion until Confirm. */
   function offers(doc) {
     const p = doc.profile, out = [];
-    const monthNeed = Math.round(p.budgetPerVideo * p.cadencePerWeek * 4.35);
-    if (p.budgetPerVideo && p.cadencePerWeek && monthNeed > p.budgetPerMonth)
-      out.push({ label: `Raise the monthly limit to $${monthNeed} to fit ${p.cadencePerWeek} videos a week`, change: { kind: 'profile', title: 'Make the monthly budget fit your upload goal', why: `${p.cadencePerWeek} a week at up to $${p.budgetPerVideo} each needs about $${monthNeed} a month. Your monthly limit is now $${p.budgetPerMonth}. The demo makes no paid calls, so this only changes your saved answer.`, patch: { budgetPerMonth: monthNeed } } });
+    /* Budget: only when the estimate itself says an answer is too small, and only ever to one of the setup options.
+     * A $0 answer means free tools only: that is the owner's choice, so RICHARD never offers to raise it. */
+    const fit = budgetFit(p), basis = 'List prices as noted 6 Dec 2026, not checked live. The demo makes no paid calls, so this only changes your saved answer.';
+    if (fit && Number(p.budgetPerMonth) > 0 && !fit.monthFits) {
+      const [to, lab] = optionFor(BUDGET_MONTH, fit.monthNeed) || [Math.ceil(fit.monthNeed), '$' + Math.ceil(fit.monthNeed)];
+      out.push({ label: `Raise the monthly limit to ${lab} to fit ${p.cadencePerWeek} uploads a week`, change: { kind: 'profile', title: 'Make the monthly budget fit your upload goal',
+        why: `Tubeline estimate: ${p.cadencePerWeek} a week is about ${int(fit.videosAMonth)} videos a month. Narrating three takes of a ${p.lengthSec || 45}-second video is about ${int(fit.perVideoChars)} characters, so about ${int(fit.chars)} a month. ElevenLabs' Starter plan is $${STARTER_PRICE} a month for ${int(STARTER_CHARS)} characters${fit.extraChars ? `; the ${int(fit.extraChars)} beyond it cost about ${money(fit.extraChars * PER_1K / 1000)} at $${PER_1K.toFixed(2)} per 1,000` : ''}. That is about ${money(fit.monthNeed)} a month, more than your limit of $${p.budgetPerMonth} a month. ${basis}`,
+        patch: { budgetPerMonth: to } } });
+    }
+    if (fit && Number(p.budgetPerVideo) > 0 && !fit.videoFits) {
+      const [to, lab] = optionFor(BUDGET_VIDEO, fit.videoCost) || [Math.ceil(fit.videoCost), '$' + Math.ceil(fit.videoCost)];
+      out.push({ label: `Raise the limit per video to ${lab}`, change: { kind: 'profile', title: 'Make the budget per video fit one video',
+        why: `Tubeline estimate: narrating three takes of a ${p.lengthSec || 45}-second video is about ${int(fit.perVideoChars)} characters, up to ${money(fit.videoCost)} if every character is billed beyond a plan's allowance at $${PER_1K.toFixed(2)} per 1,000. Your limit per video is $${p.budgetPerVideo}. ${basis}`,
+        patch: { budgetPerVideo: to } } });
+    }
     let browserTz = ''; try { browserTz = Intl.DateTimeFormat().resolvedOptions().timeZone; } catch {}
     if (browserTz && p.timezone && browserTz !== p.timezone)
       out.push({ label: `Use this device's time zone (${browserTz})`, change: { kind: 'profile', title: 'Switch your time zone', why: whyFor('timezone'), patch: { timezone: browserTz } } });
@@ -200,6 +609,8 @@ export function mountRichard(el, { store, go, toast }) {
       out.push({ label: 'Mark ElevenLabs as skipped for now', change: { kind: 'connection', provider: 'elevenlabs', patch: { status: CONN.SKIPPED } } });
     if (doc.connections.youtube.status === CONN.NONE)
       out.push({ label: 'Mark YouTube as skipped for now', change: { kind: 'connection', provider: 'youtube', patch: { status: CONN.SKIPPED } } });
+    if (doc.connections.tiktok && doc.connections.tiktok.status === CONN.NONE)
+      out.push({ label: 'Mark TikTok as skipped for now', change: { kind: 'connection', provider: 'tiktok', patch: { status: CONN.SKIPPED } } });
     if (doc.setup.step > 0 || doc.setup.done)
       out.push({ label: 'Restart setup from the first question', change: { kind: 'setupRestart' } });
     return out;
@@ -225,7 +636,7 @@ export function mountRichard(el, { store, go, toast }) {
     if (c.kind === 'setupRestart') {
       return { title: 'Restart setup', why: 'Your answers are kept; setup just starts again from the first question so you can review each one.',
         rows: [{ label: 'Setup', before: doc.setup.done ? 'Finished' : `At "${stepName(doc.setup.step)}"`, after: 'At the welcome step' }],
-        run: () => { store.ACTIONS.setupRestart('richard'); go('#/setup'); } };
+        run: () => { store.ACTIONS.setupRestart('richard'); if (innerWidth < 760) api.close(); go('#/setup'); } };   // on a phone the panel covers the page: close it, as its links do
     }
     return { ...c, run: () => { c.run?.(); if (c.audit) store.ACTIONS.logAudit('richard', c.audit.action || 'richard.change', c.audit.target || '', c.audit.detail || c.title || '', c.audit.link || ''); } };
   }
@@ -236,7 +647,7 @@ export function mountRichard(el, { store, go, toast }) {
     return html`<li class="rs-card rs-k-${kind}">
       <h3>${c.title}</h3>
       ${raw(c.why ? `<p>${esc(c.why)}</p>` : '')}
-      ${raw(c.link || c.link2 ? `<p class="rs-links">${c.link ? `<a class="btn btn-ghost rs-sm" href="${esc(c.link)}" data-go>${esc(c.linkLabel || 'Open')}</a>` : ''}${c.link2 ? `<a class="rs-textlink" href="${esc(c.link2)}" data-go>${esc(c.link2Label || 'Open')}</a>` : ''}</p>` : '')}
+      ${raw(c.link || c.link2 ? `<p class="rs-links">${c.link ? `<a class="btn btn-ghost rs-sm" href="${esc(c.link)}" data-go data-k="l:${esc(c.link)}">${esc(c.linkLabel || 'Open')}</a>` : ''}${c.link2 ? `<a class="rs-textlink" href="${esc(c.link2)}" data-go data-k="l2:${esc(c.link2)}">${esc(c.link2Label || 'Open')}</a>` : ''}</p>` : '')}
     </li>`;
   }
   function proposalHtml(p) {
@@ -250,25 +661,29 @@ export function mountRichard(el, { store, go, toast }) {
     </section>`;
   }
 
+  let paintedKey = '';
   function paint() {
     if (!isOpen) return;
     const doc = store.get(); if (!doc) return;
-    const r = parseHash(), cards = contextCards(doc, r), offer = pending ? [] : offers(doc);
+    paintedKey = studioKey();
+    const r = parseHash(), { cards, general } = contextCards(doc, r), offer = pending ? [] : offers(doc);
     const keep = el.contains(document.activeElement) ? document.activeElement.dataset.k : null;
-    el.innerHTML = html`<div class="rs-head">
+    const m = html`<div class="rs-head">
         <span class="rs-av" aria-hidden="true">R</span>
         <div><h2 id="rs-title" tabindex="-1">RICHARD</h2><p class="rs-mode">${doc.mode === MODE.DEMO ? 'Demo workspace' : 'Your workspace'}</p></div>
         <button type="button" class="rs-x" data-close data-k="close" aria-label="Close RICHARD (Escape)">×</button>
       </div>
-      <p class="rs-setupmode" role="note">RICHARD is in setup mode: it follows set rules, it does not use AI yet.</p>
+      <p class="rs-setupmode" role="note">RICHARD follows set rules: it does not use AI yet.</p>
       <div class="rs-body">
         ${raw(pending ? proposalHtml(pending) : '')}
-        <h3 class="rs-sub">On this screen</h3>
-        <ul class="rs-cards">${raw(cards.map(card).join(''))}</ul>
+        ${raw(cards.length ? `<h3 class="rs-sub">On this screen</h3><ul class="rs-cards">${cards.map(card).join('')}</ul>` : '')}
+        ${raw(general.length ? `<h3 class="rs-sub">Elsewhere in your workspace</h3><ul class="rs-cards">${general.map(card).join('')}</ul>` : '')}
         ${raw(offer.length ? `<h3 class="rs-sub">I can do this for you</h3><ul class="rs-offers">${offer.map((o, i) => `<li><button type="button" class="rs-offer" data-offer="${i}" data-k="offer${i}">${esc(o.label)}<span aria-hidden="true">›</span></button></li>`).join('')}</ul>` : '')}
       </div>`;
-    el.setAttribute('aria-labelledby', 'rs-title');
     el._offers = offer;
+    if (el._html === m) return;   // the production engine saves often: do not rebuild (and lose focus) when nothing changed
+    el._html = m; el.innerHTML = m;
+    el.setAttribute('aria-labelledby', 'rs-title');
     if (keep) el.querySelector(`[data-k="${keep}"]`)?.focus();
   }
 
@@ -297,6 +712,8 @@ export function mountRichard(el, { store, go, toast }) {
   document.addEventListener('richard:open', (e) => api.open(e.detail));
   addEventListener('hashchange', () => { topic = null; paint(); setTimeout(syncLauncher, 60); });
   addEventListener('resize', syncLauncher);
+  /* Restart setup keeps a question skipped on purpose (still unanswered) and a connection still not made as skipped: since R20
+   * store.setupRestart does that itself, so this panel no longer puts them back afterwards. */
   store.subscribe((d, why) => { if (why !== 'status') paint(); setTimeout(syncLauncher, 60); });
 
   const api = {
@@ -325,13 +742,17 @@ export function mountRichard(el, { store, go, toast }) {
   requestAnimationFrame(() => requestAnimationFrame(syncLauncher));
   addEventListener('hashchange', () => requestAnimationFrame(syncLauncher));
   let mo = 0; const shellEl = document.getElementById('shell');
-  if (shellEl) new MutationObserver(() => { clearTimeout(mo); mo = setTimeout(syncLauncher, 50); }).observe(shellEl, { childList: true, subtree: true });
+  /* Studio keeps the picked take out of the store (and changes the address without a hashchange), so while the panel is open
+   * it looks again when the take switcher changes: "On this screen" always speaks about the take in the player. */
+  const repaintIfMoved = () => { if (isOpen && studioKey() !== paintedKey) paint(); };
+  if (shellEl) new MutationObserver(() => { clearTimeout(mo); mo = setTimeout(() => { syncLauncher(); repaintIfMoved(); }, 50); }).observe(shellEl, { childList: true, subtree: true });
+  document.addEventListener('click', (e) => { if (isOpen && e.target.closest?.('[data-take]')) setTimeout(repaintIfMoved, 0); });
   return api;
 }
 
 function stepName(step) {
   if (step <= 0) return 'Welcome';
   if (step <= SETUP_FIELDS.length) return SETUP_FIELDS[step - 1].label;
-  return ['Connect YouTube', 'Connect ElevenLabs', 'Summary'][step - SETUP_FIELDS.length - 1] || 'Summary';
+  return ['Connect where you post', 'Connect ElevenLabs', 'Summary'][step - SETUP_FIELDS.length - 1] || 'Summary';
 }
 export { stepName };

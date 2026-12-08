@@ -20,7 +20,9 @@ export const ROUTES = {
   studio:     { label: 'Studio',     nav: true },
   publishing: { label: 'Publishing', nav: true },
   live:       { label: 'Live',       nav: true },
-  plan:       { label: 'Channel plan' },
+  /* R17: no 'plan' route. The Channel plan was the free public guide's 10 weeks for LONG videos (end screens, thumbnails,
+   * "cut Shorts from this week's videos"); Tubeline makes only short vertical videos (owner, 2026-12-07). #/plan now opens
+   * Overview like any unknown address. Saved plan ticks stay in the workspace; nothing is deleted. */
   setup:      { label: 'Setup' },
   settings:   { label: 'Settings' },
   privacy:    { label: 'Privacy' }
@@ -53,13 +55,43 @@ async function route() {
   if (current && currentId) { sessionStorage.setItem('scroll:' + currentId, String(scrollY)); current.destroy?.(); }
   let mod;
   try { mod = (await import('./views/' + r.id + '.js')).default; }
-  catch (e) { console.error(e); main.innerHTML = '<section class="page"><h1>Not built yet</h1><p class="muted">This part of the workspace arrives in a later wave.</p></section>'; return; }
+  catch (e) { console.error(e); main.innerHTML = '<section class="page"><h1>This page did not load</h1><p class="muted">Reload the page to try again. Your work is saved in this browser.</p></section>'; return; }
   current = mod; currentId = location.hash;
   document.title = (mod.title || ROUTES[r.id].label) + ' · Tubeline Workspace';
   mod.render(freshView(), ctxFor(r));
   shell?.paintShell(store.get(), r);
-  const y = Number(sessionStorage.getItem(scrollKey) || 0); requestAnimationFrame(() => scrollTo(0, y));
+  /* R29: shell.js already put the page at y in this same task. In a tab that is not being drawn this frame comes much later, so
+   * it skips when the page was scrolled since (an Edit opened, a deep link shown): only a restore the page could not reach yet
+   * (it was still shorter than y) is done again here. */
+  const y = Number(sessionStorage.getItem(scrollKey) || 0), y0 = scrollY; requestAnimationFrame(() => { if (Math.abs(scrollY - y0) <= 1) scrollTo(0, y); });
   if (document.activeElement === document.body || !document.activeElement) main.focus({ preventScroll: true });
+  watchFocus();
+}
+
+/* R17: after a page opens (a reload included), keyboard focus must be where the owner can see it. The router puts the page
+ * back at its remembered scroll position, and a view may then focus something of its own without scrolling (Studio focuses
+ * the selected take's tab). When that element is out of view, the next Tab would land out of view too: focus moves to the
+ * first control in view instead (or the page itself), and the scroll position stays. Watched for a moment after each route. */
+let stopWatch = null;
+function keepFocusInView() {
+  const main = $('#main'), a = document.activeElement;
+  if (!main || !a || a === main || !main.contains(a)) return;
+  const tb = $('#tabbar'), top = $('#topbar')?.getBoundingClientRect().bottom || 0;
+  const bottom = innerHeight - (tb && getComputedStyle(tb).display !== 'none' ? tb.getBoundingClientRect().height : 0);
+  const r = a.getBoundingClientRect(); if (!r.width && !r.height) return;
+  if (r.bottom > top + 4 && r.top < bottom - 4) return;
+  const pick = [...main.querySelectorAll('a[href], button:not([disabled]), input:not([disabled]):not([type=hidden]), select:not([disabled]), textarea:not([disabled]), summary, [tabindex="0"]')]
+    .find(n => { const b = n.getBoundingClientRect(); return b.width > 0 && b.height > 0 && b.top >= top && b.bottom <= bottom && getComputedStyle(n).visibility !== 'hidden'; });
+  (pick || main).focus({ preventScroll: true });
+}
+function watchFocus() {
+  stopWatch?.();
+  /* timers, not animation frames: checked just after the router's scroll restore and the view's own focus */
+  const until = Date.now() + 1500, later = () => setTimeout(keepFocusInView, 80);
+  const on = () => { if (Date.now() > until) stop(); else later(); };
+  const t1 = setTimeout(later, 400), t2 = setTimeout(() => stop(), 1600);
+  function stop() { document.removeEventListener('focusin', on); clearTimeout(t1); clearTimeout(t2); stopWatch = null; }
+  document.addEventListener('focusin', on); stopWatch = stop;
 }
 
 store.subscribe((doc, why) => {
@@ -77,6 +109,8 @@ async function boot() {
   try { shell = await import('./shell.js'); } catch { shell = null; }
   $('#gate').innerHTML = ''; $('#shell').hidden = false;
   try { const rm = await import('./richard.js'); richard = rm.mountRichard($('#richard'), { store, go, toast }); } catch { richard = null; }
+  /* Wave 3: the production engine moves takes on while this page is open (demo: the seed project). Nothing runs while it is closed. */
+  try { const pe = await import('./production-demo.js'); pe.startEngine?.(store); } catch (e) { console.warn('production engine not loaded', e); }
   addEventListener('hashchange', route);
   if (!location.hash) { location.replace(store.get().setup.done ? '#/overview' : '#/setup'); return; }  // the hashchange routes it, once
   route();

@@ -93,12 +93,18 @@
 .rs-actions{display:flex;flex-wrap:wrap;gap:var(--sp-2);justify-content:flex-end;align-items:center;margin-top:var(--sp-5)}
 .rs-actions [data-back]{margin-right:auto}
 .rs-full{flex-basis:100%;text-align:right;margin:0}
+.rs-connsec{margin-top:var(--sp-6)}
+.rs-connsec+.rs-connsec{padding-top:var(--sp-6);border-top:1px solid var(--line)}
+.rs-connsec>h2{font:700 var(--fs-xl)/1.2 var(--display);margin:0 0 var(--sp-2)}
+.rs-connsec>p{color:var(--ink-2);line-height:1.5;margin:0 0 var(--sp-2);max-width:62ch}
+.rs-connsec .rs-facts{margin:var(--sp-3) 0}
 .rs-conn{border:1px solid var(--line-2);border-radius:var(--r-lg);padding:var(--sp-4);background:var(--s2);margin:var(--sp-4) 0}
 .rs-conn h3{margin:0;font:700 var(--fs-lg)/1.2 var(--display)}
 .rs-conn-head{display:flex;flex-wrap:wrap;gap:var(--sp-2);align-items:center}
 .rs-conn-head h3{margin-right:var(--sp-2)}
 .rs-conns{display:grid;gap:0 var(--sp-4);grid-template-columns:repeat(auto-fit,minmax(280px,1fr))}
 .rs-account{display:flex;gap:var(--sp-3);align-items:center;margin:var(--sp-3) 0;line-height:1.4}
+.rs-account>div{min-width:0;overflow-wrap:anywhere}
 .rs-ch{display:grid;place-items:center;width:40px;height:40px;border-radius:50%;background:hsl(262 60% 40%);color:#fff;font:800 18px/1 var(--display)}
 .rs-sum{list-style:none;margin:0;padding:0;display:grid;gap:var(--sp-2)}
 .rs-sum-row{display:flex;gap:var(--sp-4);justify-content:space-between;align-items:flex-start;padding:var(--sp-3) var(--sp-4);border:1px solid var(--line);border-radius:var(--r-md);background:var(--s1)}
@@ -126,7 +132,7 @@
   border:1px solid var(--line-2);border-radius:var(--r-xl);box-shadow:var(--shadow-2);color:var(--ink);font-family:var(--body);
   animation:rs-in var(--t-med) var(--ease)}
 .rs-panel[hidden]{display:none}
-@keyframes rs-in{from{opacity:0;transform:translateX(12px)}to{opacity:1;transform:none}}
+@keyframes rs-in{from{transform:translateX(12px)}to{transform:none}}   /* R24: slides, never fades (a fade left it see-through in a tab not being drawn) */
 .rs-head{display:flex;gap:var(--sp-3);align-items:center;padding:var(--sp-4) var(--sp-4) var(--sp-3);border-bottom:1px solid var(--line)}
 .rs-head h2{margin:0;font:800 var(--fs-lg)/1 var(--display);letter-spacing:.02em}
 .rs-mode{margin:2px 0 0;font-size:var(--fs-xs);color:var(--ink-3)}
@@ -170,7 +176,7 @@
   .rs-panel{top:auto;left:0;right:0;bottom:0;width:100%;max-height:82vh;max-height:82dvh;border-radius:var(--r-xl) var(--r-xl) 0 0;padding-bottom:env(safe-area-inset-bottom);animation-name:rs-up}
   .rs-launch{bottom:calc(var(--tab-h) + var(--sp-3) + env(safe-area-inset-bottom))}
 }
-@keyframes rs-up{from{opacity:0;transform:translateY(16px)}to{opacity:1;transform:none}}
+@keyframes rs-up{from{transform:translateY(16px)}to{transform:none}}
 @media (prefers-reduced-motion:reduce){.rs-panel{animation:none}.rs-bar i,.rs-chip,.rs-form input{transition:none}}
 @media (prefers-reduced-transparency:reduce),(prefers-contrast:more){.rs-panel,.rs-gate-card,.rs-launch,.rs-actions{backdrop-filter:none;-webkit-backdrop-filter:none;background:var(--solid-1)}}
 /* Wide screens: RICHARD docks beside the page instead of covering its buttons. */
@@ -204,3 +210,33 @@
 @media (prefers-reduced-motion:reduce){.rs-opt{transition:none}}
 .rs-field [data-len][hidden],.rs-field [data-short-note][hidden]{display:none}
 .rs-q h1:focus-visible{box-shadow:none}
+
+/* ---------- Settings: Voice and What RICHARD learned (Wave 3) ---------- */
+.rs-conns-1{grid-template-columns:1fr}
+.rs-voice .rs-form{margin:var(--sp-3) 0 0;gap:var(--sp-1)}
+.rs-voice select{max-width:100%}
+.rs-takevoices,.rs-learn-ex{margin:var(--sp-2) 0;padding-left:1.2em;display:grid;gap:var(--sp-1);font-size:var(--fs-sm);color:var(--ink-2);line-height:1.5}
+.rs-takevoices a,.rs-learn-ex a{color:var(--red);text-underline-offset:3px}
+.rs-h4{margin:var(--sp-4) 0 var(--sp-1);font:600 var(--fs-sm)/1.3 var(--body);color:var(--ink)}
+.rs-learn-list{list-style:none;margin:var(--sp-1) 0;padding:0;display:grid;gap:var(--sp-1)}
+.rs-learn-list li{display:flex;flex-wrap:wrap;gap:var(--sp-2);align-items:center;padding:var(--sp-2) var(--sp-3);border:1px solid var(--line);border-radius:var(--r-md);background:var(--s1)}
+.rs-learn-k{font-weight:600;color:var(--ink);min-width:12ch}
+.rs-eleven .rs-facts{margin:var(--sp-3) 0;font-size:var(--fs-sm)}
+.rs-conns-1>.rs-conn:first-child,.rs-learned{margin-top:var(--sp-2)}
+/* Settings > Connections (R15): what each connection is for, inside its card above the buttons */
+.rs-conn .rs-conn-use{margin:var(--sp-3) 0 0;line-height:1.5}
+.rs-conn .rs-conn-use strong{color:var(--ink)}
+
+/* ---------- R17: Settings and Privacy use the workspace's page frame and header ---------- */
+/* Inside the workspace they start where Research, Studio, Publishing and Live start (same left edge, same top, grey eyebrow),
+ * so moving between pages never jumps. They flow as plain blocks: `.page` is a grid with a 32px gap meant for page sections,
+ * which put a large empty gap between every heading here and its first line ("What RICHARD learned"). Before sign-in
+ * (#gate) Privacy keeps its own centred reading column. */
+.main .rs-settings,.main .rs-privacy{display:block;max-width:var(--content-max);margin:0 auto;padding:0}
+.main .rs-settings>.page-head,.main .rs-privacy>.page-head{margin-bottom:var(--sp-8)}
+.rs-page .page-head h1{margin:0;line-height:1.15;letter-spacing:-.02em}
+.rs-page .page-head .muted a{color:var(--red);text-underline-offset:3px}
+.main .rs-settings>.rs-toc+h2,.main .rs-privacy>.page-head+h2,.main .rs-privacy>.rs-note+h2{margin-top:var(--sp-6)}
+/* reading width for the lists and prose; the connection cards may use the full width (three side by side) */
+.main .rs-settings .rs-sum,.main .rs-settings>p,.main .rs-settings .rs-conns-1,.main .rs-settings .rs-learned{max-width:880px}
+.main .rs-privacy>p,.main .rs-privacy>h2{max-width:880px}

@@ -1,0 +1,466 @@
+/* Studio (Wave 3, builder D3; short vertical videos since round 15): list rows, the take switcher and side-by-side view, the
+ * vertical player beside the review panel, live steps, title/description/cover, final checks and inspectors.
+ * Tokens only (css/tokens.css). Status colours always come with words. Motion: opacity/transform only, off under reduced motion. */
+.st-root{min-width:0}
+/* R27: small grey words on the glass cards (12px): a step lighter than --ink-3, which measured about 4.4:1 on a translucent card,
+ * just under 4.5:1. Half way to --ink-2 keeps them quieter than the main words in both themes. */
+:root{--st-soft:color-mix(in srgb,var(--ink-2) 50%,var(--ink-3))}
+.st-page{gap:var(--sp-6)}
+.st-gd{font-weight:400;margin-left:auto}
+.st-dlg-h{font-size:var(--fs-md)}
+.st-costs,.st-lines{list-style:none;margin:0;padding:0;display:grid;gap:var(--sp-3)}
+.st-costs li,.st-lines li{display:grid;gap:2px}
+.st-cost-top,.st-line-top{display:flex;justify-content:space-between;align-items:baseline;gap:var(--sp-2);flex-wrap:wrap}
+.st-lines li{padding-top:var(--sp-3);border-top:1px solid var(--line)}
+.st-lines li:first-child{padding-top:0;border-top:0}
+
+/* list rows: a small vertical cover (or the placeholder) beside the title */
+.st-row{grid-template-columns:54px minmax(0,1fr) auto}
+.st-row .thumb.st-rowthumb,.st-rowcover{width:54px;aspect-ratio:9/16;border-radius:var(--r-sm)}
+.st-row div.thumb.st-rowthumb{padding:0}
+.st-row div.thumb.st-rowthumb span{display:none}
+.st-rowcover{display:block;overflow:hidden;background:var(--solid-2);border:1px solid var(--line)}
+.st-rowcover svg,.st-cover svg{display:block;width:100%;height:100%}
+.st-row-main{min-width:0}
+.st-row-a{color:inherit;text-decoration:none}
+.st-row-a:hover{text-decoration:underline}
+
+/* head: the breadcrumb and the title; then the video's facts (its own region, under the player on a phone) */
+.st-crumb{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.st-r-head{display:grid;gap:var(--sp-2);align-content:start}
+.st-title{font-size:var(--fs-3xl);line-height:1.08;overflow-wrap:anywhere}
+.st-facts{display:grid;gap:var(--sp-2)}
+.st-r-facts:empty{display:none}
+.st-notice{display:grid;gap:var(--sp-3)}
+
+/* detail layout. Two columns once the page itself is 700px wide or more (js/views/studio.js sets .st-two from the page's
+ * width, not the window's, so a sidebar never pushes the player below the fold: at 1024 x 768 the frame, its Play button and
+ * the take cards are all in view): the vertical player on the left, as wide as js/player.js says (--st-pw), sized so the whole
+ * frame and its play buttons fit in the window and kept in view while the page scrolls; on the right the title, the video's
+ * facts, the takes, the next action and review, then steps, cover and checks. One column on narrower pages: the title, then
+ * the picture first. js/views/studio.js puts the regions in the same order in the page, so the keyboard follows what you see. */
+.st-detail{grid-template-columns:minmax(0,1fr);align-items:start}
+.st-detail>[data-region],.st-detail>[data-slot]{min-width:0}
+.st-player{min-width:0}
+.st-side{display:grid;gap:var(--sp-4);align-content:start}
+.st-lower{display:grid;gap:var(--sp-4);align-items:start;grid-template-columns:minmax(0,1fr)}
+.st-lower-l{display:grid;gap:var(--sp-4);min-width:0}
+/* R30: every column of the page's lower part may be narrower than its longest word, so a long link in a check (a source's full
+ * address) wraps instead of widening the column past the window: at 1280px it made the page 1321px wide, and focusing a field in
+ * that check slid the whole page sideways */
+.st-lower>*,.st-side>*,.st-inspect>*{min-width:0}
+.st-two .st-detail{grid-template-columns:var(--st-pw,300px) minmax(0,1fr);column-gap:var(--sp-8);row-gap:var(--sp-5);
+  grid-template-areas:"player head" "player facts" "player takes" "player side" "player notice" "player lower" "player inspect"}
+.st-two .st-r-head{grid-area:head}.st-two .st-r-facts{grid-area:facts}.st-two .st-r-notice{grid-area:notice}.st-two .st-r-takes{grid-area:takes}
+.st-two .st-r-player{grid-area:player}.st-two .st-r-side{grid-area:side}.st-two .st-r-lower{grid-area:lower}.st-two .st-r-inspect{grid-area:inspect}
+.st-two .st-r-player{position:sticky;top:var(--st-stick-top,calc(var(--top-h) + var(--sp-4)));align-self:start;z-index:1}
+/* R27: --st-stick-top (js stickCheck) pins a player taller than the room under the top bar by its bottom, so its frame, play
+ * buttons and tools stay beside the final checks; without it the left half of a 1280 x 800 window went blank while scrolling */
+.st-two.st-unstick .st-r-player{position:relative;top:auto}   /* taller than the window: it scrolls with the page (js stickCheck) */
+/* the right-hand column is narrower than the page: the side-by-side facts stack under their names */
+.st-two .st-cmp-facts div{grid-template-columns:minmax(0,1fr);gap:0}
+.st-two .st-compare{padding:var(--sp-3)}
+.st-r-notice:empty{display:none}
+
+/* takes: switcher, watch-first line, side-by-side view. The region is its own size container: in a narrow right-hand column
+ * (a 1024px window) the cards drop the angle line, as on a phone. */
+.st-takes{display:grid;gap:var(--sp-3);container:st-takes/inline-size}
+.st-takes-h{display:flex;align-items:center;justify-content:space-between;gap:var(--sp-3);flex-wrap:wrap}
+.st-h2{font-size:var(--fs-xl)}
+.st-h3{font-size:var(--fs-lg);margin-bottom:var(--sp-2)}
+.st-h4{font-size:var(--fs-md);margin-top:var(--sp-4)}
+.st-sug{display:flex;align-items:center;gap:var(--sp-2);flex-wrap:wrap;margin:0}
+.st-tabs{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:var(--sp-3)}
+.st-tab{display:grid;gap:var(--sp-2);align-content:start;text-align:left;padding:var(--sp-3) var(--sp-4);border-radius:var(--r-lg);border:1px solid var(--line-2);background:var(--s1);color:var(--ink);cursor:pointer;
+  font:inherit;min-width:0;transition:border-color var(--t-fast) var(--ease),background var(--t-fast) var(--ease)}
+.st-tab:hover{border-color:var(--line-hi);background:var(--s2)}
+.st-tab.sel{border-color:var(--red);box-shadow:0 0 0 1px var(--red),var(--shadow-1);background:var(--s2)}
+.st-tab:focus-visible{outline:none;box-shadow:var(--focus)}
+.st-tab-top{display:flex;gap:var(--sp-3);align-items:flex-start;min-width:0}
+.st-tab-t{display:grid;gap:2px;min-width:0}
+.st-tab-a{font-size:var(--fs-xs);color:var(--st-soft);display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
+.st-tab-mid{display:flex;align-items:center;gap:var(--sp-2);flex-wrap:wrap;min-width:0}
+.st-tab-mid .chip{white-space:nowrap;max-width:100%}
+/* R22: every chip on a take card is one short line ("Needs you"; how many checks is on the line under it), so none wraps */
+.st-tab-n{color:var(--ink-2);line-height:1.35;font-variant-numeric:tabular-nums}
+.st-tab.sel .take-l{background:var(--red-btn);color:#fff}
+/* R22: the A/B/C badge keeps its square in any card width (in the 1440px right column the angle line squeezed it to a sliver) */
+.st-tab .take-l{flex:none}
+.st-star{font-size:var(--fs-xs);font-weight:600;color:var(--blue-i)}
+.pipe i.queued{background:var(--s3)}
+
+.st-compare{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:var(--sp-3);padding:var(--sp-4);border-radius:var(--r-lg);border:1px solid var(--line);background:var(--s1)}
+.st-compare[hidden]{display:none}
+.st-cmp{display:grid;gap:var(--sp-2);align-content:start;justify-items:start;min-width:0}
+.st-cmp-cover{width:min(100%,180px);justify-self:center}
+.st-cover{display:block;aspect-ratio:9/16;overflow:hidden;border-radius:var(--r-md);background:var(--solid-2);border:1px solid var(--line-2)}
+.st-cmp.sel .st-cover{border-color:var(--red);box-shadow:0 0 0 1px var(--red)}
+.st-cover-empty{display:grid;place-content:center;gap:4px;text-align:center;aspect-ratio:9/16;border-radius:var(--r-md);border:1px dashed var(--line-2);background:var(--solid-2);color:var(--ink-3);font-size:var(--fs-sm);padding:var(--sp-2)}
+.st-cmp-h{display:flex;align-items:center;gap:var(--sp-2);flex-wrap:wrap;min-width:0;max-width:100%}
+/* R20: a long chip ("Approved · needs you") wraps onto two lines inside its column; it never widens the column past its share */
+.st-cmp-h .chip{white-space:normal;height:auto;min-height:22px;padding-block:2px;line-height:1.2;max-width:100%;overflow-wrap:anywhere}
+.st-cmp>*{max-width:100%;min-width:0}
+.st-cmp-facts{display:grid;gap:var(--sp-1);margin:0;width:100%}
+.st-cmp-facts div{display:grid;grid-template-columns:96px minmax(0,1fr);gap:var(--sp-2);font-size:var(--fs-xs)}
+.st-cmp-facts dt{color:var(--st-soft)}
+.st-cmp-facts dd{margin:0;color:var(--ink);overflow-wrap:anywhere}
+.st-cmp-on{margin:0}
+@container st-takes (max-width:460px){
+  .st-tabs{gap:var(--sp-2)}
+  .st-tab{padding:var(--sp-2);gap:var(--sp-1);border-radius:var(--r-md)}
+  .st-tab-a,.st-star{display:none}
+  .st-tab-top{gap:var(--sp-2);align-items:center}
+  .st-tab-t strong{font-size:var(--fs-sm)}
+  .st-tab .take-l{width:26px;height:26px;font-size:var(--fs-md);border-radius:var(--r-sm)}
+  .st-tab-mid .chip{height:22px;padding:0 7px;gap:5px;font-size:11px}
+  .st-tab-n{font-size:11px}
+  .st-compare{padding:var(--sp-2);gap:var(--sp-2)}
+  .st-cmp .btn{width:100%;padding-inline:var(--sp-1);white-space:normal;height:auto;min-height:36px}
+  .st-cmp-h .chip{height:auto;min-height:22px;padding:2px 7px;font-size:11px}
+}
+
+/* next step */
+.st-next{display:flex;gap:var(--sp-3);align-items:center;justify-content:space-between;flex-wrap:wrap;padding:var(--sp-4);border-radius:var(--r-lg);border:1px solid var(--line-2);background:var(--s1)}
+.st-next:focus{outline:none}
+.st-next-h{display:block;font:700 var(--fs-md)/1.3 var(--display)}
+.st-next p{margin-top:2px}
+.st-next-bad{border-color:color-mix(in srgb,var(--red) 45%,transparent);background:var(--red-soft)}
+.st-next-warn{border-color:color-mix(in srgb,var(--amber) 40%,transparent);background:var(--amber-soft)}
+.st-next-ok{border-color:color-mix(in srgb,var(--green) 35%,transparent)}
+.st-side .st-next{flex-direction:column;align-items:stretch}
+.st-side .st-next .btn{align-self:flex-start}
+
+/* cards */
+.st-card{display:grid;gap:var(--sp-3);padding:var(--sp-4) var(--sp-5);border-radius:var(--r-lg);border:1px solid var(--line);background:var(--s1);min-width:0}
+.st-card-h{display:flex;align-items:baseline;justify-content:space-between;gap:var(--sp-2)}
+.st-card-h h3{font-size:var(--fs-lg)}
+.st-card-h h3:focus{outline:none}
+.st-remake{padding:var(--sp-2) var(--sp-3);border-radius:var(--r-md);background:var(--blue-soft);color:var(--ink-2)}
+.st-flash{padding:var(--sp-2) var(--sp-3);border-radius:var(--r-md);background:var(--green-soft);color:var(--ink)}
+
+/* steps */
+.st-steps{list-style:none;margin:0;padding:0;display:grid}
+.st-step{display:grid;grid-template-columns:22px minmax(0,1fr) auto;gap:var(--sp-2);align-items:start;padding:7px 0;border-top:1px solid var(--line);font-size:var(--fs-sm)}
+.st-step:first-child{border-top:0}
+.st-step:focus{outline:none;box-shadow:var(--focus);border-radius:var(--r-sm)}
+.st-step-n{width:22px;height:22px;border-radius:50%;display:grid;place-items:center;font-size:11px;font-weight:700;background:var(--s3);color:var(--ink-2);margin-top:1px}
+.st-done .st-step-n{background:var(--green-soft);color:var(--green)}
+.st-running .st-step-n{background:var(--blue-soft);color:var(--blue-i)}
+.st-failed .st-step-n{background:var(--red-soft);color:var(--red)}
+.st-step-t{display:grid;gap:2px;min-width:0}
+.st-step-e{display:flex;align-items:center;gap:var(--sp-2);justify-self:end}
+.st-err{font-size:var(--fs-xs);color:var(--red)}
+.st-err strong{color:var(--red)}
+.st-running .chip i{animation:st-pulse 1.4s var(--ease) infinite}
+@keyframes st-pulse{50%{opacity:.35}}
+
+/* collapsible panels (estimate, inspectors) */
+.st-det{border:1px solid var(--line);border-radius:var(--r-lg);background:var(--s1)}
+.st-det>summary{display:flex;justify-content:space-between;gap:var(--sp-3);flex-wrap:wrap;align-items:baseline;padding:var(--sp-3) var(--sp-4);cursor:pointer;font-weight:600;list-style:none;border-radius:var(--r-lg)}
+.st-det>summary::-webkit-details-marker{display:none}
+.st-det>summary>span:first-child::before{content:"";display:inline-block;width:7px;height:7px;border-right:2px solid currentColor;border-bottom:2px solid currentColor;transform:rotate(-45deg);margin-right:10px;vertical-align:2px;transition:transform var(--t-fast) var(--ease)}
+.st-det[open]>summary>span:first-child::before{transform:rotate(45deg)}
+.st-det>summary:focus-visible{outline:none;box-shadow:var(--focus)}
+.st-det-in{padding:0 var(--sp-4) var(--sp-4);display:grid;gap:var(--sp-3);min-width:0}
+
+/* title, description and the vertical cover: the cover beside the title; on a phone the description and the rest use the full
+ * width under them (no narrow column running past the card, no empty space under the cover) */
+.st-pkg{display:grid;gap:var(--sp-3) var(--sp-4);grid-template-columns:132px minmax(0,1fr);grid-template-areas:"cover top" "cover body";align-items:start}
+.st-pkg>.st-thumb{grid-area:cover}
+.st-pkg-top{grid-area:top;display:grid;gap:var(--sp-3);min-width:0}
+.st-pkg-body{grid-area:body;display:grid;gap:var(--sp-3);min-width:0}
+.st-wrapbtn{white-space:normal;text-align:left;height:auto;min-height:36px;max-width:100%}
+.st-thumb{position:relative;display:block;width:100%;padding:0;border:0;border-radius:var(--r-md);background:transparent;cursor:zoom-in}
+.st-thumb .st-cover{width:100%}
+.st-thumb:focus-visible{outline:none;box-shadow:var(--focus)}
+.st-thumb-zoom{position:absolute;left:50%;bottom:8px;transform:translateX(-50%);padding:2px 8px;border-radius:var(--r-pill);background:rgba(0,0,0,.7);color:#fff;font-size:var(--fs-xs);font-weight:600;white-space:nowrap;opacity:0;transition:opacity var(--t-fast) var(--ease)}
+.st-thumb:hover .st-thumb-zoom,.st-thumb:focus-visible .st-thumb-zoom{opacity:1}
+@media (hover:none){.st-thumb-zoom{opacity:1}}
+.st-pkg-t{font-weight:600;line-height:1.3;overflow-wrap:break-word}
+.st-pre{white-space:pre-wrap;overflow-wrap:break-word;color:var(--ink-2)}
+.st-pre a{color:var(--red);word-break:break-word}
+.st-desc-text{max-height:16em;overflow:auto;padding-right:var(--sp-1)}
+.st-hashes{display:flex;flex-wrap:wrap;gap:var(--sp-1) var(--sp-2);align-items:center;margin:0}
+.st-hash{display:inline-block;padding:1px 8px;border-radius:var(--r-pill);background:var(--s3);color:var(--ink);font-weight:600;overflow-wrap:anywhere}
+.st-bigthumb{width:min(360px,100%);margin:0 auto;border-radius:var(--r-md);overflow:hidden}
+.st-bigthumb svg{display:block;width:100%;height:auto}
+.st-vchip{vertical-align:1px;margin-left:4px}
+
+/* review */
+.st-lower>[data-region]:focus,.st-takes:focus,[data-region]:focus{outline:none}
+.st-block{display:grid;gap:var(--sp-3);padding-top:var(--sp-4);border-top:1px solid var(--line)}
+.st-block:first-of-type{border-top:0;padding-top:0}
+.st-block h4{font-size:var(--fs-md)}
+.st-thumbs{gap:var(--sp-2)}
+.st-thumbbtn{display:inline-flex;align-items:center;gap:var(--sp-2);min-height:40px;padding:0 var(--sp-4);border-radius:var(--r-pill);border:1px solid var(--line-2);background:transparent;color:var(--ink);font:inherit;font-size:var(--fs-sm);cursor:pointer}
+.st-thumbbtn svg{width:18px;height:18px;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linejoin:round}
+.st-thumbbtn:hover{background:var(--s2)}
+.st-thumbbtn[aria-pressed=true]{background:var(--red-soft);border-color:var(--red);color:var(--red)}
+.st-thumbbtn[aria-pressed=true] svg{fill:currentColor;fill-opacity:.25}
+.st-tags{display:flex;flex-wrap:wrap;gap:var(--sp-2)}
+.st-tagrow{display:grid;gap:var(--sp-1)}
+.st-tagrow-h{display:flex;gap:var(--sp-2);align-items:baseline;flex-wrap:wrap}
+.st-fit{display:block;font-size:var(--fs-xs);line-height:1.4;padding:var(--sp-1) var(--sp-2);border-radius:var(--r-sm);color:var(--ink-3)}
+.st-fit-warn{color:var(--ink);background:var(--amber-soft);border-left:3px solid var(--amber)}
+.st-fit-bad{color:var(--ink);background:var(--red-soft);border-left:3px solid var(--red)}
+.st-tag{display:inline-flex;align-items:center;min-height:32px;padding:0 var(--sp-3) 0 var(--sp-2);border-radius:var(--r-pill);border:1px solid var(--line-2);background:transparent;color:var(--ink-2);font:inherit;font-size:var(--fs-xs);font-weight:600;cursor:pointer;white-space:nowrap}
+.st-tag:hover{background:var(--s2);color:var(--ink)}
+/* the mark has its own fixed slot ("+" to add, a tick once chosen), so choosing a tag never changes its width or moves the row */
+.st-tag::before{content:"+";display:inline-block;width:1.1em;flex:none;text-align:center;font-weight:700;opacity:.7}
+.st-tag[aria-pressed=true]{background:var(--ink);color:var(--page);border-color:var(--ink)}
+.st-tag[aria-pressed=true]::before{content:"✓";opacity:1}
+.st-thumbbtn:focus-visible,.st-tag:focus-visible{outline:none;box-shadow:var(--focus)}
+.st-ta{padding:var(--sp-2) var(--sp-3);min-height:64px;resize:vertical;font:inherit;line-height:1.45}
+/* R29: a description box is as tall as its text (studio.js grow), up to 70% of the window; dragging it shorter is not offered */
+.st-ta-grow{resize:none;overflow-y:hidden}
+/* a field's label sits above its control and points at it (for=); hints in it stay light */
+.st-root .field>.st-lab{font-weight:600}
+.st-lab .faint{font-weight:400}
+.st-rate-note{color:var(--ink-2);line-height:1.45}
+.st-root select.input{padding-right:var(--sp-6)}
+.st-root .input[aria-invalid=true]{border-color:var(--amber);box-shadow:0 0 0 1px var(--amber)}
+.st-fbs{list-style:none;margin:0;padding:0;display:grid;gap:var(--sp-2)}
+.st-fb{display:grid;gap:var(--sp-1);padding:var(--sp-3);border-radius:var(--r-md);background:var(--s2);border:1px solid var(--line)}
+/* what it is on the left (wrapping in its own column), its buttons on the right: the buttons never drop under the date */
+.st-fb-top{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:var(--sp-1) var(--sp-2);align-items:start}
+.st-fb-top>.chips{min-width:0}
+.st-fb-act{display:flex;gap:var(--sp-1);flex-wrap:nowrap;justify-content:flex-end}
+.st-pics{display:grid;gap:var(--sp-2);padding-top:var(--sp-3);border-top:1px solid var(--line)}
+.st-pics h4{margin:0}
+.st-pics p .chip{margin-right:var(--sp-1);vertical-align:middle}
+.st-fb-tags{color:var(--ink-2);font-weight:600}
+.st-rc{display:grid;gap:var(--sp-3)}
+.st-fs{border:1px solid var(--line);border-radius:var(--r-md);padding:var(--sp-3);margin:0;display:grid;gap:var(--sp-2);min-width:0}
+.st-fs legend{padding:0 var(--sp-1);font-weight:600;font-size:var(--fs-sm)}
+.st-2{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:var(--sp-2)}
+.st-remakes{color:var(--blue-i)}
+.st-refused{color:var(--amber);min-height:0}
+.st-refused:empty{display:none}
+.st-vouch{padding:var(--sp-2) var(--sp-3);border-radius:var(--r-md);background:var(--amber-soft);color:var(--ink)}
+.st-approve .btn-primary{min-width:200px}
+.st-approve .btn-primary.is-off{background:var(--s3);color:var(--ink-3);border-color:var(--line-2);box-shadow:none;cursor:not-allowed}
+.st-approve .btn-primary.is-off:hover{background:var(--s3)}
+
+/* findings */
+.st-findings{list-style:none;margin:0;padding:0;display:grid;gap:var(--sp-2)}
+.st-findings.is-old{opacity:.6}
+.st-f{display:grid;gap:var(--sp-1);padding:var(--sp-3);border-radius:var(--r-md);background:var(--s2);border:1px solid var(--line);border-left:3px solid var(--line-hi);min-width:0;overflow-wrap:anywhere}
+.st-f>*,.st-findings,.st-fix>*{min-width:0}
+.st-f a,.st-fix a,.st-f-m,.st-f-how{overflow-wrap:anywhere;word-break:normal}
+.st-f:focus{outline:none;box-shadow:var(--focus)}
+.st-f-block{border-left-color:var(--red)}
+.st-f-warn{border-left-color:var(--amber)}
+.st-f-ok{border-left-color:var(--green)}
+.st-f.sel{box-shadow:0 0 0 1px var(--red)}
+.st-f-top{display:flex;align-items:center;gap:var(--sp-2);flex-wrap:wrap}
+.st-f-m{overflow-wrap:anywhere}
+/* R23: the advice under a check ("Add a source that says this, or change this line...") and the small print in a check card,
+ * in the measured problems and in "This device" sit on a see-through card: the faint grey (#8A8A94 at 12px) measured only about
+ * 4.5:1 there. They take the secondary ink (measured 7.7:1 on the card in the dark look, 8.2:1 in the light one), and the
+ * advice is 13px. */
+.st-f .faint,.st-pics .faint,.st-device .faint{color:var(--ink-2)}
+.st-f .st-f-how{font-size:var(--fs-sm);line-height:1.45}
+.st-f-act{gap:var(--sp-2);margin-top:var(--sp-1)}
+.st-fix{display:grid;gap:var(--sp-2);margin-top:var(--sp-2);padding-top:var(--sp-2);border-top:1px solid var(--line)}
+/* R22: Change it on a line you wrote: how the whole title, description or cover will read, under the box */
+.st-line-prev{color:var(--ink-2);padding:var(--sp-1) var(--sp-2);border-left:2px solid var(--line-hi);overflow-wrap:anywhere;white-space:pre-line}
+/* "Put back the checked words" beside the example script's words */
+.st-f-old{gap:var(--sp-2);align-items:baseline}
+.st-f-old .xs{flex:1 1 220px;min-width:0}
+/* R20: checks that passed, notes and what you dealt with fold under one heading, so what needs you stays next to Approve */
+.st-passed{background:transparent}
+.st-passed>summary{padding-inline:var(--sp-3)}
+.st-passed .st-det-in{padding-inline:var(--sp-3)}
+.st-passed .st-pics{border-top:0;padding-top:0}
+.st-none{margin:0}
+/* this device's voice: about the device, not the take, shown apart from the checks and never counted with them */
+.st-device{display:grid;gap:var(--sp-2);padding-top:var(--sp-3);border-top:1px solid var(--line)}
+.st-device h4{margin:0}
+.st-device p .chip{margin-right:var(--sp-1);vertical-align:middle}
+.st-device .st-f-act{margin-top:0}
+/* the "Look at this" checks still open, said beside Approve (they never stop approval) */
+.st-apnote{color:var(--ink-2)}
+.st-apnote::before{content:"";display:inline-block;width:8px;height:8px;border-radius:50%;background:var(--amber);margin-right:6px;vertical-align:.05em}
+.st-at{font-variant-numeric:tabular-nums}
+
+/* inspectors */
+.st-inspect{display:grid;gap:var(--sp-2)}
+.st-treat{grid-template-columns:auto minmax(0,1fr)}
+.st-scenes,.st-claims{list-style:none;margin:0;padding:0;display:grid;gap:var(--sp-3)}
+.st-scenes li{display:grid;gap:2px;padding-top:var(--sp-2);border-top:1px solid var(--line)}
+.st-scenes li:first-child{border-top:0;padding-top:0}
+.st-sc-top{display:flex;align-items:center;gap:var(--sp-2);flex-wrap:wrap}
+.st-cref{display:inline-flex;align-items:center;justify-content:center;min-width:24px;min-height:24px;padding:0 4px;margin:0 1px;border-radius:var(--r-sm);vertical-align:middle;
+  font-size:var(--fs-xs);font-weight:700;color:var(--red);text-decoration:none;white-space:nowrap}
+.st-cref:focus-visible{outline:none;box-shadow:var(--focus)}
+.st-cref:hover{text-decoration:underline}
+.st-claims li{display:grid;grid-template-columns:28px minmax(0,1fr);gap:var(--sp-2);padding:var(--sp-2);border-radius:var(--r-md)}
+.st-claims li:focus{outline:none;box-shadow:var(--focus)}
+.st-claims li.sel{background:var(--red-soft)}
+.st-cl-n{width:24px;height:24px;border-radius:50%;display:grid;place-items:center;background:var(--s3);font-size:var(--fs-xs);font-weight:700}
+.st-src{color:var(--red);overflow-wrap:anywhere;word-break:normal}
+.st-claims .stack,.st-claims p{min-width:0;overflow-wrap:anywhere}
+.st-log{list-style:none;margin:0;padding:0;display:grid;gap:var(--sp-2);max-height:420px;overflow:auto}
+.st-log li{display:grid;grid-template-columns:minmax(90px,auto) minmax(0,1fr);gap:var(--sp-3);padding-top:var(--sp-2);border-top:1px solid var(--line)}
+.st-log li:first-child{border-top:0;padding-top:0}
+.st-log-error{color:var(--ink)}
+.st-log-error .small{color:var(--red)}
+/* R21: quick changes in a row are one row of the version history, each version listed inside it */
+.st-hist-sub{list-style:none;margin:var(--sp-1) 0 0;padding:0 0 0 var(--sp-3);border-left:2px solid var(--line-2);display:grid;gap:2px}
+.st-hist-sub li{display:block;padding:0;border:0}
+/* R26: approvals, approvals taken back and lines you vouched for are rows of their own; the line a check is about; a reason you
+ * gave (amber: your word, not Tubeline's check); the line under "Scene to change" that says why that scene is shown */
+.st-hist-ev .chip{margin-right:2px}
+.st-f-line{color:var(--ink-2);overflow-wrap:anywhere}
+.st-f-vouched{color:var(--ink-2);padding-left:var(--sp-2);border-left:3px solid var(--amber)}
+.st-own .st-cl-n{background:transparent}
+.st-rc-pick{color:var(--ink-3)}
+
+/* phones */
+@media (max-width:759px){
+  .st-page{gap:var(--sp-4)}
+  .st-title{font-size:var(--fs-xl)}
+  .st-r-head{gap:var(--sp-1)}
+  .st-crumb-here{display:none}   /* the title is right under it */
+  .st-tabs{gap:var(--sp-2)}
+  .st-tab{padding:var(--sp-2);gap:var(--sp-1);border-radius:var(--r-md)}
+  .st-tab-a,.st-star{display:none}
+  .st-tab-top{gap:var(--sp-2);align-items:center}
+  .st-tab-t strong{font-size:var(--fs-sm)}
+  .st-tab .take-l{width:26px;height:26px;font-size:var(--fs-md);border-radius:var(--r-sm)}
+  .st-tab-mid .chip{height:22px;padding:0 7px;gap:5px;font-size:11px}
+  .st-tab-n{font-size:11px}
+  .st-compare{padding:var(--sp-2);gap:var(--sp-2)}
+  .st-cmp-more{display:none!important}
+  .st-cmp-facts div{grid-template-columns:minmax(0,1fr);gap:0}
+  .st-cmp .btn{width:100%;padding-inline:var(--sp-1);white-space:normal;height:auto;min-height:44px}
+  .st-cmp-h .chip{height:auto;min-height:22px;padding:2px 7px;font-size:11px}
+  .st-cover-empty{font-size:var(--fs-xs)}
+  .st-next{flex-direction:column;align-items:stretch}
+  .st-next .btn,.st-side .st-next .btn{width:100%;align-self:stretch}
+  .st-card{padding:var(--sp-3) var(--sp-4)}
+  .st-pkg{grid-template-columns:96px minmax(0,1fr);grid-template-areas:"cover top" "body body";gap:var(--sp-3)}
+  .st-2{grid-template-columns:minmax(0,1fr)}
+  .st-row{grid-template-columns:44px minmax(0,1fr)}
+  .st-row .thumb.st-rowthumb,.st-rowcover{width:44px}
+  .st-row .row-end{grid-column:1/-1;justify-self:stretch;justify-content:space-between}
+  .st-log li{grid-template-columns:minmax(0,1fr)}
+  /* steps: the status chip stays beside the step name; the why line and any error use the full width under it */
+  .st-step{row-gap:2px}
+  .st-step-t{display:contents}
+  .st-step-t>:first-child{grid-column:2;grid-row:1;align-self:center}
+  .st-step-t>:not(:first-child){grid-column:2/-1}
+  .st-step-e{grid-column:3;grid-row:1;flex-wrap:wrap;justify-content:flex-end}
+  .st-approve .btn-primary{width:100%}
+  .st-fb-act{flex-wrap:wrap}
+  .st-cref{min-width:32px;min-height:32px}
+}
+@media (prefers-reduced-motion:reduce){.st-running .chip i{animation:none}.st-tab,.st-det>summary>span:first-child::before,.st-thumb-zoom{transition:none}}
+/* the page already keeps jumps clear of the top bar (scroll-padding on html); this only adds a little air above */
+[data-anchor],[data-region],.st-f,.st-claims li,.st-step,.st-fs{scroll-margin-top:8px}
+
+/* R18: before a change to the approved take, the form says it takes the approval back */
+.st-apwarn{padding:var(--sp-2) var(--sp-3);border-radius:var(--r-md);background:var(--amber-soft);border-left:3px solid var(--amber);color:var(--ink)}
+/* rating waits for a cut to watch */
+.st-norate{padding:var(--sp-2) var(--sp-3);border-radius:var(--r-md);background:var(--s2);color:var(--ink-2)}
+.st-norate strong{color:var(--ink)}
+/* scene words kept for other scenes while the request form is open */
+.st-drafts{color:var(--ink-2);padding-left:var(--sp-2);border-left:2px solid var(--blue-i)}
+/* cover text: a live count, never a silent cut */
+.st-count{display:block;margin-top:4px;color:var(--st-soft);font-variant-numeric:tabular-nums}
+.st-count.is-over{color:var(--ink);background:var(--amber-soft);border-left:3px solid var(--amber);padding:2px var(--sp-2);border-radius:var(--r-sm)}
+
+/* the estimate before making takes: the words scroll, Not now and Make three takes stay pinned at the bottom (phones too) */
+.dlg.st-dlg{overflow:hidden}
+.dlg.st-dlg form{display:flex;flex-direction:column;gap:0;padding:0;max-height:calc(100dvh - 34px);min-height:0}
+.dlg.st-dlg h2{flex:none;padding:var(--sp-5) var(--sp-6) var(--sp-3)}
+.dlg.st-dlg .dlg-body{flex:1 1 auto;min-height:0;overflow:auto;overscroll-behavior:contain;padding:0 var(--sp-6) var(--sp-4)}
+.dlg.st-dlg .dlg-body:focus{outline:none}
+.dlg.st-dlg .dlg-body:focus-visible{outline:2px solid var(--ink);outline-offset:-2px;border-radius:var(--r-sm)}
+.dlg.st-dlg .dlg-actions{flex:none;padding:var(--sp-3) var(--sp-6) calc(var(--sp-3) + env(safe-area-inset-bottom));border-top:1px solid var(--line);background:var(--solid-1)}
+@media (max-width:759px){
+  .dlg.st-dlg h2{padding:var(--sp-4) var(--sp-4) var(--sp-2)}
+  .dlg.st-dlg .dlg-body{padding:0 var(--sp-4) var(--sp-3)}
+  .dlg.st-dlg .dlg-actions{padding-inline:var(--sp-4)}
+  .dlg.st-dlg .dlg-actions .btn{flex:1 1 0}
+}
+
+/* toasts on a video's page (only for something that went wrong: what the page shows itself is said in place, R19): solid and
+ * outlined so they read over the dark player. With two columns they sit at the bottom of the right column, never over the
+ * player, the title or a notice. With one column (phones, narrow windows) the player fills the window and its play buttons sit
+ * at the bottom, so there shell.js placeToasts() picks the spot that covers the least, as on every other page (R20: a toast
+ * forced to the bottom sat over the play buttons). */
+body:has(.st-detail) .toast{background:var(--solid-1);border-color:var(--line-hi);box-shadow:0 14px 34px -10px rgba(0,0,0,.55),0 0 0 1px var(--line-hi);color:var(--ink)}
+body:has(.st-two .st-detail) .toasts{top:auto;bottom:var(--sp-4);justify-items:end;padding-right:var(--sp-6)}
+@media (max-width:1023px){body:has(.st-two .st-detail) .toasts{bottom:calc(var(--tab-h) + var(--sp-3) + env(safe-area-inset-bottom))}}
+
+/* an approved take whose final checks ran again and need you (R19): said in the line under "Three takes", with a way to the check */
+.st-sug-warn{color:var(--ink);font-weight:600}
+.st-sug-warn::before{content:"";display:inline-block;width:8px;height:8px;border-radius:50%;background:var(--amber);margin-right:6px;vertical-align:.05em}
+.st-apwarn .btn{margin-left:var(--sp-1)}
+/* the Narration step when this device could not speak it */
+.st-step-warn .st-step-t .faint{color:var(--amber)}
+
+/* R24: "You have not watched this take yet": a hint beside the feedback (it never blocks it) and in the Approve dialog. Amber
+ * means attention, always with the words. */
+.st-watchhint{display:flex;flex-wrap:wrap;align-items:center;gap:var(--sp-2);padding:var(--sp-2) var(--sp-3);border-radius:var(--r-md);background:var(--amber-soft);border-left:3px solid var(--amber);color:var(--ink-2)}
+.st-watchhint strong{color:var(--ink)}
+.st-watchhint span{flex:1 1 240px}
+.st-dlg-warn{padding:var(--sp-2) var(--sp-3);border-radius:var(--r-md);background:var(--amber-soft);border-left:3px solid var(--amber);color:var(--ink-2)}
+.st-dlg-warn strong{color:var(--ink)}
+.dlg.st-dlg-approve{width:min(560px,calc(100vw - 32px))}
+/* three buttons on a phone: the other two side by side, then the main one on its own row, full width (in the order Tab takes) */
+@media (max-width:759px){
+  .dlg.st-dlg-approve .dlg-actions{flex-wrap:wrap}
+  .dlg.st-dlg-approve .dlg-actions .btn{flex:1 1 auto}
+  .dlg.st-dlg-approve .dlg-actions .btn-primary{flex-basis:100%}
+}
+/* the Approve area sits a clear step below the Request changes form, so "Make these changes" and "Approve this take" are never
+ * side by side (R24: one mis-click approved a take with a change still open; Approve now asks first as well) */
+.st-review .st-approve{margin-top:var(--sp-2);padding-top:var(--sp-5)}
+
+/* R25: the final checks at a glance, under the next action (beside the take cards on a computer): what needs you and what to
+ * look at, each one press from the check. Rows, never a table. Amber and red always come with their words (the chips). */
+.st-glance{display:grid;gap:var(--sp-2);margin-top:var(--sp-3);padding:var(--sp-3) var(--sp-4);border-radius:var(--r-lg);border:1px solid var(--line);background:var(--s1)}
+.st-glance-h{display:flex;align-items:center;justify-content:space-between;gap:var(--sp-2);flex-wrap:wrap}
+.st-glance-h h3{font:700 var(--fs-sm)/1.3 var(--display);margin:0}
+.st-glance p{margin:0}
+.st-glance p .chip{margin-right:var(--sp-1);vertical-align:middle}
+.st-glance-list{list-style:none;margin:0;padding:0;display:grid;gap:var(--sp-1)}
+.st-glance-list li{display:grid;grid-template-columns:auto minmax(0,1fr);gap:var(--sp-2);align-items:center;min-width:0}
+.st-glance-list .chip{white-space:nowrap}
+.st-glance-go{min-width:0;min-height:32px;padding:2px var(--sp-1);border:0;border-radius:var(--r-sm);background:transparent;color:var(--ink);font:inherit;font-size:var(--fs-sm);text-align:left;
+  cursor:pointer;text-decoration:underline;text-decoration-color:var(--line-hi);text-underline-offset:3px;overflow-wrap:anywhere}
+.st-glance-go:hover{color:var(--red);text-decoration-color:currentColor}
+.st-glance-go:focus-visible{outline:none;box-shadow:var(--focus)}
+@media (max-width:759px){.st-glance{padding:var(--sp-3)}.st-glance-go{min-height:44px}}
+
+/* R25: "Read them here": the title, description and cover text the check asks you to read again, beside Keep them / Change it */
+.st-stale-read{border:1px solid var(--line);border-radius:var(--r-md);background:var(--s1)}
+.st-stale-read>summary{cursor:pointer;padding:var(--sp-2) var(--sp-3);font-size:var(--fs-sm);font-weight:600;border-radius:var(--r-md)}
+.st-stale-read>summary:focus-visible{outline:none;box-shadow:var(--focus)}
+.st-stale-dl{display:grid;gap:var(--sp-1);margin:0;padding:0 var(--sp-3) var(--sp-3)}
+.st-stale-dl dt{font-size:var(--fs-xs);font-weight:600;color:var(--ink-2);margin-top:var(--sp-1)}
+.st-stale-dl dd{margin:0;font-size:var(--fs-sm);color:var(--ink);overflow-wrap:anywhere}
+.st-stale-dl dd.st-pre{max-height:12em;overflow:auto;color:var(--ink)}
+.st-pics h4:focus,.st-pics:focus{outline:none}
+
+/* R27: what goes out with the version, in the approve dialog: the title, cover text and the start of the description, then every
+ * line you wrote with what you decided on it (amber note above it: Tubeline did not check them). Rows, never a table. */
+.st-appr{display:grid;gap:var(--sp-2)}
+.st-appr .st-dlg-h{margin:0}
+.st-appr-dl{display:grid;gap:var(--sp-2);margin:0}
+.st-appr-dl>div{display:grid;grid-template-columns:96px minmax(0,1fr);gap:var(--sp-2);align-items:baseline}
+.st-appr-dl dt{font-size:var(--fs-xs);font-weight:600;color:var(--ink-2)}
+.st-appr-dl dd{margin:0;font-size:var(--fs-sm);color:var(--ink);overflow-wrap:anywhere}
+.st-appr-own{list-style:none;margin:0;padding:0;display:grid;gap:var(--sp-2)}
+.st-appr-own li{padding-left:var(--sp-3);border-left:2px solid var(--line-2);overflow-wrap:anywhere}
+.st-appr-st{display:block;margin-top:2px;color:var(--ink-2)}
+@media (max-width:759px){.st-appr-dl>div{grid-template-columns:minmax(0,1fr);gap:2px}}
+/* R28: the whole description in the approve dialog, as it goes out (its Sources list and hashtags too), with every line you wrote
+ * marked; long links wrap instead of widening the dialog. Your words are marked by colour and by words ("Your words:" for screen
+ * readers, "(your words)" beside the field), never by colour alone. */
+.st-appr-desc{margin-top:var(--sp-1);padding:var(--sp-2) var(--sp-3);border:1px solid var(--line);border-radius:var(--r-md);background:var(--s1);color:var(--ink);
+  white-space:pre-wrap;overflow-wrap:anywhere;line-height:1.5}
+mark.st-mine{background:var(--amber-soft);color:var(--ink);border-bottom:2px solid var(--amber);border-radius:2px;padding:0 1px;box-decoration-break:clone;-webkit-box-decoration-break:clone}
+.st-mine-k{color:var(--amber);font-weight:600}

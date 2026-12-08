@@ -76,31 +76,39 @@ a.card:hover{border-color:var(--line-hi);transform:translateY(-1px)}
 .chip-idle i{background:transparent;border:1.5px solid currentColor}
 .chips{display:flex;flex-wrap:wrap;gap:var(--sp-2);align-items:center}
 
-/* ---------- thumbnails ---------- */
-.thumb{position:relative;aspect-ratio:16/9;width:100%;border-radius:var(--r-md);overflow:hidden;object-fit:cover;background:var(--solid-2);flex:none}
-div.thumb{display:flex;align-items:flex-end;padding:var(--sp-2) var(--sp-3);
-  background:radial-gradient(120% 90% at 85% 10%,hsl(var(--h) 85% 62% / .9),transparent 60%),
-             linear-gradient(135deg,hsl(var(--h) 70% 30%),hsl(calc(var(--h) + 40) 60% 14%))}
-div.thumb::after{content:"";position:absolute;inset:0;background:linear-gradient(180deg,transparent 35%,rgba(0,0,0,.55));pointer-events:none}
-div.thumb span{position:relative;z-index:1;color:#fff;font:700 11px/1.2 var(--display);display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;
-  text-shadow:0 1px 2px rgba(0,0,0,.5)}
+/* ---------- thumbnails: covers of short vertical videos (9:16) ---------- */
+/* Every video is a 9:16 Short (owner, 2026-12-07), so its cover is tall. An approved take shows its own cover (player.js
+ * thumbnailSvg, wrapped in span.thumb.cover); anything else is the placeholder tile: the title on the video's hue. */
+.thumb{position:relative;aspect-ratio:9/16;width:100%;border-radius:var(--r-md);overflow:hidden;object-fit:cover;background:var(--solid-2);flex:none}
+div.thumb{display:flex;align-items:flex-start;padding:var(--sp-2);
+  background:radial-gradient(120% 70% at 50% 78%,hsl(var(--h) 85% 62% / .55),transparent 62%),
+             linear-gradient(180deg,hsl(var(--h) 60% 24%),hsl(calc(var(--h) + 20) 55% 8%))}
+div.thumb::after{content:"";position:absolute;inset:0;background:linear-gradient(180deg,rgba(0,0,0,.25),transparent 45%);pointer-events:none}
+div.thumb span{position:relative;z-index:1;color:#fff;font:800 11px/1.12 var(--display);letter-spacing:-.01em;display:-webkit-box;-webkit-line-clamp:4;-webkit-box-orient:vertical;overflow:hidden;
+  overflow-wrap:break-word;-webkit-hyphens:auto;hyphens:auto;text-shadow:0 1px 2px rgba(0,0,0,.5)}
+span.thumb.cover{display:block;background:#000}
+span.thumb.cover svg{display:block;width:100%;height:100%;border-radius:0}
 .thumb-empty{background:var(--solid-2)!important;border:1px dashed var(--line-2)}
 .thumb-empty span{color:var(--ink-3)!important;text-shadow:none!important;font-family:var(--body)!important;font-weight:500!important}
 .thumb-empty::after{display:none}
 .thumb.lg span{font-size:var(--fs-lg)}
 
 /* ---------- dialog + sheet ---------- */
-.dlg{border-radius:var(--r-xl);padding:0;color:var(--ink);width:min(520px,calc(100vw - 32px));max-height:calc(100dvh - 32px);background:var(--solid-1);box-shadow:var(--shadow-2)}
+.dlg{border-radius:var(--r-xl);padding:0;color:var(--ink);width:min(520px,calc(100vw - 32px));max-height:calc(100dvh - 32px);background:var(--solid-1);box-shadow:var(--shadow-2);
+  -webkit-backdrop-filter:none;backdrop-filter:none}  /* solid, so a blur behind it showed nothing and only cost a layer */
 .dlg::backdrop{background:rgba(0,0,0,.55);-webkit-backdrop-filter:blur(4px);backdrop-filter:blur(4px)}
 .dlg form,.dlg>.dlg-in{padding:var(--sp-6);display:grid;gap:var(--sp-4)}
 .dlg h2{font-size:var(--fs-xl)}
 .dlg-body{color:var(--ink-2)}
 .dlg-actions{display:flex;justify-content:flex-end;gap:var(--sp-2);flex-wrap:wrap}
+/* R24: dialogs and sheets slide in but never fade. A fade started them see-through: in a tab that is not being drawn the
+ * first frame stayed at that start, so a capture right after a dialog opened showed only the dimmed page (on the dark look,
+ * an all-black frame). Same rule as toasts (R23). Reduced motion turns the slide off. */
 .dlg[open]{animation:dlg-in var(--t-med) var(--ease)}
-@keyframes dlg-in{from{opacity:0;transform:translateY(8px) scale(.98)}}
+@keyframes dlg-in{from{transform:translateY(8px) scale(.98)}}
 .sheet{margin:auto auto 0;width:100%;max-width:520px;border-radius:var(--r-xl) var(--r-xl) 0 0;padding-bottom:env(safe-area-inset-bottom)}
 .sheet[open]{animation:sheet-in var(--t-med) var(--ease)}
-@keyframes sheet-in{from{transform:translateY(24px);opacity:0}}
+@keyframes sheet-in{from{transform:translateY(24px)}}
 .sheet-list{display:grid;gap:var(--sp-1)}
 .sheet-list a{display:flex;align-items:center;gap:var(--sp-3);min-height:48px;padding:0 var(--sp-3);border-radius:var(--r-md);color:var(--ink);text-decoration:none;font-weight:600}
 .sheet-list a:hover,.sheet-list a[aria-current=page]{background:var(--s2)}
@@ -108,7 +116,12 @@ div.thumb span{position:relative;z-index:1;color:#fff;font:700 11px/1.2 var(--di
 .sheet-list svg{width:20px;height:20px;color:var(--ink-2)}
 
 /* ---------- toasts ---------- */
-.toasts{position:fixed;z-index:90;right:var(--sp-4);bottom:var(--sp-4);display:grid;gap:var(--sp-2);justify-items:end;pointer-events:none}
+/* R17: toasts sit at the top, centred under the top bar. At the bottom right they covered the action buttons that forms,
+ * dialogs and setup put there (after setup, "Setup finished" sat on Go to Overview); on phones they covered the sticky
+ * action bar. Up here they cover at most a heading for a few seconds, never the top bar or RICHARD's panel. */
+.toasts{position:fixed;z-index:90;top:calc(var(--top-h) + var(--sp-3));left:var(--nav-w);right:0;padding:0 var(--sp-4);display:grid;gap:var(--sp-2);justify-items:center;pointer-events:none}
+#shell.is-setup~.toasts,#shell[hidden]~.toasts{left:0}
+@media (min-width:1180px){html.rs-open .toasts{right:calc(400px + var(--sp-6))}}
 .toast{pointer-events:auto;display:flex;align-items:center;gap:var(--sp-3);max-width:min(420px,calc(100vw - 32px));padding:var(--sp-3) var(--sp-4);
   border-radius:var(--r-md);background:var(--solid-2);font-size:var(--fs-sm);font-weight:500;animation:toast-in var(--t-med) var(--ease)}
 .toast::before{content:"";width:8px;height:8px;border-radius:50%;flex:none;background:var(--blue-i)}
@@ -116,10 +129,33 @@ div.thumb span{position:relative;z-index:1;color:#fff;font:700 11px/1.2 var(--di
 .toast-warn::before{background:var(--amber)}
 .toast-bad::before,.toast-error::before{background:var(--red)}
 .toast button{margin-left:auto;background:none;border:0;color:var(--red);font-weight:700;cursor:pointer;padding:var(--sp-1) var(--sp-2);border-radius:var(--r-sm)}
-@keyframes toast-in{from{opacity:0;transform:translateY(8px)}}
+/* R23: the entrance moves the toast but never fades it. A fade made it see-through for its first moments, and in a tab that is
+ * not being drawn (a hidden window) it stayed part-faded, so its words ran into the words under it. The toast is solid
+ * (--solid-2) from its first frame; reduced motion turns the slide off (tokens.css sets --t-med to 0). */
+@keyframes toast-in{from{transform:translateY(-8px) scale(.98)}}
+
+/* ---------- between two pages (R27, shell.js) ----------
+ * While the next page loads, the old one is shut (inert) and hidden at once: visibility keeps its height, so the scroll place
+ * the router saves stays right. A small solid note says which page is opening, where the toasts sit (at once on a first visit,
+ * after 50 ms otherwise). No fade: in a tab that is not being drawn a fade would stay half-way (R23). */
+.main>[data-leaving]{visibility:hidden}
+/* R29: the same page drawn again for a new address (a drawer, a part of Settings) stays in sight, shut, so it never blinks blank */
+.main>[data-leaving][data-same]{visibility:visible}
+.main[data-opening]::before{content:attr(data-opening);position:fixed;z-index:85;top:calc(var(--top-h) + var(--sp-3));left:calc(var(--nav-w) + (100vw - var(--nav-w)) / 2);
+  transform:translateX(-50%);padding:var(--sp-2) var(--sp-4);border-radius:var(--r-pill);background:var(--solid-2);color:var(--ink-2);font-size:var(--fs-sm);font-weight:600;
+  box-shadow:var(--shadow-2);pointer-events:none;white-space:nowrap}
+.shell.is-setup .main[data-opening]::before{left:50%}
+@media (max-width:1023px){.main[data-opening]::before{top:calc(56px + env(safe-area-inset-top, 0px) + var(--sp-2));left:50%}}
+/* R19: a toast never sits on the page title. When the top spot would cover it (right after an action that opens another page),
+ * shell.js placeToasts() moves the stack to the bottom (.toasts-low, above the phone tab bar) or just under the title (its top
+ * set inline), whichever covers the fewest buttons and links. The same entrance everywhere: placeToasts() tries the spots in
+ * turn, and a spot-specific animation would restart (the toast would fade in again) each time it does. */
+.toasts.toasts-low{top:auto;bottom:calc(var(--sp-4) + env(safe-area-inset-bottom, 0px))}
 
 /* ---------- gate (sign-in screen sits centred on the glow; builder B styles the inside) ---------- */
 #gate:not(:empty){min-height:100vh;min-height:100dvh;display:grid;place-items:center;padding:var(--sp-6) var(--sp-4)}
+/* R24: index.html's placeholder while the scripts load (auth.js or app.js replace it); a slow connection shows words, not a blank page */
+.boot-note{margin:0;color:var(--ink-3);font-size:var(--fs-sm)}
 
 /* ---------- shell ---------- */
 .shell{display:grid;min-height:100vh;min-height:100dvh;grid-template-columns:var(--nav-w) minmax(0,1fr);grid-template-rows:var(--top-h) 1fr;
@@ -167,6 +203,9 @@ div.thumb span{position:relative;z-index:1;color:#fff;font:700 11px/1.2 var(--di
 .tb-save[data-s=saved]::before{content:"";display:inline-block;width:6px;height:6px;border-radius:50%;background:var(--green);margin-right:6px;vertical-align:1px}
 .tb-actions{margin-left:auto;display:flex;align-items:center;gap:var(--sp-2)}
 .tb-stale{color:var(--amber);font-weight:600}
+/* R18: the refresh time says what was refreshed and opens Live, where those numbers are */
+.tb-meta .tb-ref{color:inherit;text-decoration:none;border-radius:6px}
+.tb-meta .tb-ref:hover{color:var(--ink-2);text-decoration:underline;text-underline-offset:3px}
 .btn-richard{gap:var(--sp-2);padding-left:var(--sp-2)}
 .btn-richard .r-orb{width:26px;height:26px;border-radius:50%;display:grid;place-items:center;font:800 12px/1 var(--display);color:#fff;
   background:radial-gradient(circle at 35% 30%,#ff7a6e,var(--red-btn) 60%,#5a0012);box-shadow:0 0 0 2px var(--red-soft)}
@@ -202,7 +241,9 @@ div.thumb span{position:relative;z-index:1;color:#fff;font:700 11px/1.2 var(--di
   .tab[aria-current=page]{color:var(--ink)}
   .tab[aria-current=page] svg{color:var(--red)}
   .tab[aria-current=page]::after{content:"";width:18px;height:3px;border-radius:3px;background:var(--red-mark);margin-top:1px}
-  .toasts{bottom:calc(var(--tab-h) + var(--sp-3) + env(safe-area-inset-bottom));left:var(--sp-4);justify-items:stretch}
+  .toasts{top:calc(56px + env(safe-area-inset-top, 0px) + var(--sp-2));left:0;right:0;padding:0 var(--sp-3);justify-items:stretch}
+  .toasts.toasts-low{top:auto;bottom:calc(var(--tab-h) + env(safe-area-inset-bottom, 0px) + var(--sp-2))}
+  #shell.is-setup~.toasts.toasts-low{bottom:calc(var(--sp-3) + env(safe-area-inset-bottom, 0px))}
   .shell.is-setup .main{padding-bottom:var(--sp-8)}
 }
 @media (max-width:1023px) and (min-width:600px){.tb-health{display:flex}}
@@ -234,12 +275,12 @@ div.thumb span{position:relative;z-index:1;color:#fff;font:700 11px/1.2 var(--di
 /* ---------- rows (lists instead of tables) ---------- */
 .rows{display:grid;border-radius:var(--r-lg);overflow:hidden;border:1px solid var(--line);background:var(--s1);
   -webkit-backdrop-filter:blur(var(--blur)) saturate(var(--sat));backdrop-filter:blur(var(--blur)) saturate(var(--sat))}
-.row{display:grid;grid-template-columns:112px minmax(0,1fr) auto;align-items:center;gap:var(--sp-4);padding:var(--sp-3) var(--sp-4);color:inherit;text-decoration:none;
+.row{display:grid;grid-template-columns:64px minmax(0,1fr) auto;align-items:center;gap:var(--sp-4);padding:var(--sp-3) var(--sp-4);color:inherit;text-decoration:none;
   border-top:1px solid var(--line);transition:background-color var(--t-fast) var(--ease)}
 .row:first-child{border-top:0}
 a.row:hover{background:var(--s2)}
 a.row:focus-visible{box-shadow:inset 0 0 0 2px var(--ink);border-radius:0}
-.row .thumb{width:112px;border-radius:var(--r-sm)}
+.row .thumb{width:64px;border-radius:var(--r-sm)}
 .row-t{font-weight:600;line-height:1.3;overflow:hidden;text-overflow:ellipsis;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical}
 .row-s{font-size:var(--fs-sm);color:var(--ink-3);margin-top:2px}
 .row-end{display:flex;align-items:center;gap:var(--sp-3);justify-self:end}
@@ -252,8 +293,9 @@ a.row:focus-visible{box-shadow:inset 0 0 0 2px var(--ink);border-radius:0}
 .row .ic.ok{background:var(--green-soft);color:var(--green)}
 .row .ic.info{background:var(--blue-soft);color:var(--blue-i)}
 @media (max-width:600px){
-  .row{grid-template-columns:88px minmax(0,1fr);gap:var(--sp-3)}
-  .row .thumb{width:88px}
+  .row{grid-template-columns:52px minmax(0,1fr);gap:var(--sp-3)}
+  .row .thumb{width:52px}
+  .row .thumb span{font-size:9px}
   .row-end{grid-column:2;justify-self:start}
   .row-end .chev{display:none}
   .row.noimg{grid-template-columns:auto minmax(0,1fr)}
@@ -285,7 +327,18 @@ a.row:focus-visible{box-shadow:inset 0 0 0 2px var(--ink);border-radius:0}
 
 .up{display:grid;gap:var(--sp-3);align-content:start}
 .up .thumb{border-radius:var(--r-md)}
-.up-t{font:700 var(--fs-lg)/1.25 var(--display)}
+/* the next upload: its 9:16 cover beside the title, never a wide banner */
+.up-body{display:grid;grid-template-columns:96px minmax(0,1fr);gap:var(--sp-4);align-items:start}
+.up-cover{display:block;border-radius:var(--r-md)}
+/* R24: the cover is part of the title's link (the link's area stretches over the card body), not a second link with no name */
+.up-body{position:relative}
+a.up-t::after{content:"";position:absolute;inset:0;border-radius:var(--r-md)}
+.up-cover .thumb{width:96px}
+.up-cover div.thumb span{font-size:13px}
+.up-main{display:grid;gap:var(--sp-2);min-width:0}
+a.up-t{color:inherit;text-decoration:none}
+a.up-t:hover{text-decoration:underline}
+.up-t{font:700 var(--fs-lg)/1.25 var(--display);overflow-wrap:anywhere}
 .up-when{font-size:var(--fs-sm);color:var(--ink-2)}
 .kv{display:grid;grid-template-columns:auto 1fr;gap:var(--sp-1) var(--sp-4);font-size:var(--fs-sm)}
 .kv dt{color:var(--ink-3)}
@@ -391,6 +444,15 @@ a.row:focus-visible{box-shadow:inset 0 0 0 2px var(--ink);border-radius:0}
 .feed a{color:var(--ink);text-decoration:none;font-weight:500}
 .feed a:hover{text-decoration:underline}
 .feed .t{font-size:var(--fs-xs);color:var(--ink-3)}
+.feed-more{border-top:1px solid var(--line);padding-top:var(--sp-3)}
+/* R21: a real button under the WHOLE list (it was a <summary> above the earlier rows, so "Show fewer" sat mid-list) */
+.feed-toggle{appearance:none;background:none;border:0;cursor:pointer;color:var(--red);font:inherit;font-size:var(--fs-sm);font-weight:600;padding:var(--sp-2) 0;min-height:44px;width:max-content;max-width:100%;text-align:left}
+.feed-toggle:hover{text-decoration:underline}
+.feed-toggle:focus-visible{outline:2px solid var(--red);outline-offset:2px;border-radius:4px}
+.feed li[tabindex="-1"]:focus{outline:none}
+.feed li[tabindex="-1"]:focus-visible{outline:2px solid var(--red);outline-offset:2px;border-radius:4px}
+.feed-note{border-top:1px solid var(--line);padding-top:var(--sp-3);margin:0}
+.feed-note+.feed-more{border-top:0;padding-top:var(--sp-1)}
 
 /* ---------- beta block ---------- */
 .beta{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:var(--sp-3)}
@@ -427,7 +489,8 @@ a.row:focus-visible{box-shadow:inset 0 0 0 2px var(--ink);border-radius:0}
   .band{padding:var(--sp-5);min-height:0;gap:var(--sp-4)}
   .band h1{font-size:24px}
   .band .next-t{font-size:var(--fs-lg)}
-  .band .why{display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
+  /* R21: never cut the next step's explanation short on phones (it carried "Approving does not publish anything: …") */
+  .band .why{overflow-wrap:anywhere}
   .band .btn-lg{width:100%}
   .hero>.stack{gap:var(--sp-4)!important}
 }
@@ -449,11 +512,13 @@ a.row:focus-visible{box-shadow:inset 0 0 0 2px var(--ink);border-radius:0}
 .tb-health{min-width:0;flex:0 1 auto;overflow:hidden}
 .tb-health .chip-link{flex:none}
 .tb-health .hl-sum{display:none}
-@media (max-width:1439px){
+/* three connections since R15 (YouTube, TikTok, ElevenLabs): the full chips need about 1680px, so narrower bars get the summary chip */
+@media (max-width:1679px){
   .tb-health .hl-full{display:none}
   .tb-health .hl-sum{display:inline-flex}
-  .tb-channel .wide-only{display:none}
 }
+@media (max-width:1439px){.tb-channel .wide-only{display:none}}
+@media (min-width:1024px){.tb-channel{flex-shrink:0}}
 @media (max-width:1023px){.tb-channel{flex:1 1 0}.tb-channel .name{flex:0 1 auto;min-width:0}}
 /* ---------- R09: a video's page (Studio) and the Channel plan summary ---------- */
 /* Title block and thumbnail side by side on wide screens, stacked (title first) below 760px. Nothing overlaps. */
@@ -474,3 +539,83 @@ a.row:focus-visible{box-shadow:inset 0 0 0 2px var(--ink);border-radius:0}
 /* Publishing details: label and value stack on narrow phones so long values never squeeze */
 @media (max-width:420px){.kv{grid-template-columns:minmax(0,1fr)}.kv dd{margin-bottom:var(--sp-2)}}
 .kv dd{min-width:0;overflow-wrap:anywhere}
+
+
+/* ---------- R15: Publishing for short videos (one line per platform) ---------- */
+/* R27: a title the owner wrote carries Studio's chip for it ("Checked by you"...) and one plain sentence (shell.js titleOwnHtml) */
+.own-title{margin-top:var(--sp-1);color:var(--ink-2);line-height:1.5}
+.own-title .chip{height:20px;padding:0 8px;margin-right:var(--sp-1);vertical-align:1px}
+/* R28: one row per line the owner wrote (title, cover text, description), each with what he decided on it */
+.own-title .own-line{display:block;position:relative;padding-left:var(--sp-4);margin-top:var(--sp-1)}
+.own-title .own-line::before{content:"";position:absolute;left:var(--sp-1);top:.65em;width:4px;height:4px;border-radius:50%;background:currentColor;opacity:.7}
+/* R29: every check he let through, with his reason; what the check said sits after it, quieter */
+.own-title .own-line{overflow-wrap:anywhere}
+.own-title .own-note{color:var(--ink-3)}
+.pb-own{border:1px solid var(--line);border-radius:var(--r-md);padding:var(--sp-3) var(--sp-4);background:var(--s1)}
+.pb-own h3{font-size:var(--fs-sm);font-weight:600;margin:0}
+.pb-own .own-title{margin-top:var(--sp-2)}
+.pb-d-body{display:grid;grid-template-columns:140px minmax(0,1fr);gap:var(--sp-5);align-items:start}
+.pb-cover{margin:0;display:grid;gap:var(--sp-2)}
+.pb-cover .thumb{width:140px}
+.pb-cover div.thumb span{font-size:15px}
+.pb-lines{list-style:none;margin:0;padding:0;display:grid;gap:var(--sp-3)}
+.pb-lines>li{border:1px solid var(--line);border-radius:var(--r-md);padding:var(--sp-3) var(--sp-4);background:var(--s1);display:grid;gap:var(--sp-2)}
+.pb-line-h{display:flex;flex-wrap:wrap;gap:var(--sp-2);align-items:center;justify-content:space-between}
+.pb-plats{color:var(--ink-2)}
+@media (max-width:600px){
+  .pb-d-body{grid-template-columns:minmax(0,1fr)}
+  .pb-cover{grid-template-columns:96px minmax(0,1fr);align-items:end}
+  .pb-cover .thumb{width:96px}
+}
+/* R30: what goes out on his word, in the approve dialog's groups (lines written by you, checks marked as fine, scenes, to look at,
+ * watching): a heading per group, then one row per item (what it is · what he decided), and his reason and what the check said on
+ * a line of their own in lighter text. Before, all of it ran as one block of text. */
+.own-title .own-chips{display:flex;flex-wrap:wrap;gap:var(--sp-1)}
+.own-title .own-chips:empty{display:none}
+.own-title .own-chips .chip{margin-right:0}
+.own-title .own-group{display:block;margin-top:var(--sp-3)}
+.own-title .own-chips:empty+.own-group{margin-top:var(--sp-1)}
+.own-title .own-h{display:block;font-weight:600;color:var(--ink)}
+.own-title .own-sub{display:block;color:var(--ink-3)}
+.own-title .own-items{display:block}
+.own-title .own-main{color:var(--ink-2)}
+.own-title .own-who{color:var(--ink-2);font-weight:600}
+.own-title .own-line .own-note{display:block;color:var(--ink-3)}
+.own-title .own-go{white-space:nowrap;font-weight:600}
+/* R30: a Publishing card is not one big link any more: its title links to the detail and covers the card, so the links to
+ * Studio inside it work; what goes out on his word runs under the cover, the card's full width on a phone (r29 journey: a narrow
+ * column beside a centred cover) */
+.pb-row{position:relative;align-items:start}
+.pb-row:hover{background:var(--s2)}
+.pb-row.sel{background:var(--s2)}
+.pb-row .pb-main{min-width:0}
+.pb-row .pb-link{display:block;color:inherit;text-decoration:none}
+/* above the list's own positioned rows (.own-line draws its bullet), below the links to Studio */
+.pb-row .pb-link::after{content:"";position:absolute;inset:0;z-index:1}
+.pb-row a:not(.pb-link){position:relative;z-index:2}
+@supports selector(:has(a)){
+  .pb-row .pb-link:focus-visible{outline:none}
+  .pb-row:has(.pb-link:focus-visible){box-shadow:inset 0 0 0 2px var(--ink)}
+}
+.pb-row .pb-own-row{grid-column:2/-1;min-width:0}
+.pb-row .pb-own-row .own-title{margin-top:0}
+.pb-row .pb-needs{display:block;color:var(--ink-2);margin-top:var(--sp-1)}
+.pb-row .pb-needs strong{color:var(--amber)}
+.pb-go{font-weight:600}
+.pb-needs-d>div{min-width:0}
+.pb-needs-l{margin:var(--sp-2) 0 0;padding-left:var(--sp-5);display:grid;gap:var(--sp-2)}
+.pb-needs-l li{overflow-wrap:anywhere}
+@media (max-width:600px){
+  .pb-row .pb-own-row{grid-column:1/-1}
+}
+
+/* ---------- R16: Overview "Uploads this week" (replaces the long-video plan milestone) ---------- */
+.ov-wk-list{list-style:none;margin:0;padding:0;display:grid;gap:var(--sp-2)}
+.ov-wk-list li{padding-left:var(--sp-3);border-left:2px solid var(--line-2);overflow-wrap:anywhere}
+.ov-wk-list a{font-weight:600}
+/* phones: anything scrolled into view (a focused answer, a deep link) stops clear of the fixed bottom tab bar */
+@media (max-width:1023px){html{scroll-padding-bottom:calc(var(--tab-h) + var(--sp-4) + env(safe-area-inset-bottom))}}
+/* R16: the live blur stays on the frame (side bar, top bar, phone tab bar, dialogs, toasts). Cards and lists inside a page keep
+ * their smoked glass colour and border but drop the blur: they only ever sit on the page's soft glow, where blurring changes
+ * nothing visible, and a dozen freshly drawn blur layers per page made Chrome show a black or half-drawn frame between pages. */
+.card,.rows{-webkit-backdrop-filter:none;backdrop-filter:none}

@@ -1,0 +1,554 @@
+/* Player (Wave 3, builder D2; vertical 9:16 since 2026-12-07; cut like a Short since round 16). The review player and the
+ * scene pictures drawn by Tubeline (js/player.js). Colours come from css/tokens.css. A scene picture is a frame of a short
+ * video, so it keeps its own dark palette in both themes. Captions, the scene label and the words on each picture follow
+ * Tubeline's safe-area rule (js/player.js SAFE, CAPTION and WORDS): never in the top 10%, the bottom 20% or the right 15% of
+ * the frame. Motion (the camera move, words building on, the caption word marker) is transform and opacity only, run by
+ * js/player.js, and none of it runs under prefers-reduced-motion. */
+
+/* ---------- player chrome ---------- */
+.pl{--pl-fw:395px;display:flex;flex-direction:column;gap:var(--sp-3);min-width:0}
+/* one line, always 32px tall: the take's name on the left ("Take A" is never cut; only the version and angle after it may be),
+ * whether this device's voice was heard on the right. "Picked up at" sits in the frame's bottom band instead (below). */
+.pl-head{display:flex;align-items:center;justify-content:space-between;gap:var(--sp-2);flex-wrap:nowrap;height:32px;min-width:0}
+.pl-now{display:flex;align-items:center;gap:var(--sp-2);min-width:0;flex:1 1 0;font-size:var(--fs-sm);white-space:nowrap}   /* takes what the voice button leaves */
+.pl-now-txt{display:flex;align-items:baseline;gap:.3em;min-width:0}
+.pl-now strong{font-weight:700;flex:none}
+.pl-now-v{color:var(--ink-2);min-width:0;overflow:hidden;text-overflow:ellipsis}
+.pl-now-l{display:grid;place-items:center;width:26px;height:26px;border-radius:8px;background:var(--red-btn);color:#fff;font:700 var(--fs-sm)/1 var(--display);flex:none}
+.pl-voice{display:inline-flex;align-items:center;gap:6px;flex:none;min-width:0;max-width:calc(100% - 100px);height:28px;padding:0 10px;border-radius:var(--r-pill);border:1px solid var(--line);background:var(--s2);
+  color:var(--ink-2);font:600 var(--fs-xs)/1 var(--body);white-space:nowrap;cursor:pointer}
+.pl-voice-t{min-width:0;overflow:hidden;text-overflow:ellipsis}
+.pl-voice::before{content:"";width:7px;height:7px;flex:none;border-radius:50%;background:var(--ink-3,currentColor)}
+.pl-voice:hover:not(:disabled){border-color:var(--line-2)}
+.pl-voice:focus-visible{outline:none;box-shadow:var(--focus)}
+.pl-voice:disabled{cursor:default}
+.pl-voice-ok{color:var(--green,var(--ink-2))}.pl-voice-ok::before{background:currentColor}
+.pl-voice-warn{background:var(--amber-soft);border-color:color-mix(in srgb,var(--amber) 45%,transparent);color:var(--amber)}.pl-voice-warn::before{background:currentColor}
+.pl-voice-info::before{background:var(--blue-i,currentColor)}
+/* "Picked up at 0:12 · Start from 0:00": in the frame's bottom band, which no caption and no word on the picture uses, so it never
+ * crowds the scene's label at the top (R26: in the top band it did, and on a phone it was cut to "Picked up a…"). Never cut: on a
+ * narrow frame "Start from 0:00" goes onto a second line. It goes once the cut moves on. */
+.pl-resume{position:absolute;bottom:3%;left:50%;transform:translateX(-50%);z-index:3;display:flex;flex-wrap:wrap;align-items:center;justify-content:center;gap:0 var(--sp-1);
+  width:max-content;max-width:calc(100% - 16px);font:600 max(11px,3.3cqi)/1.2 var(--body);color:#E9ECF5;padding:3px 4px 3px 12px;border-radius:16px;
+  background:rgba(12,13,18,.84);border:1px solid rgba(255,255,255,.22);cursor:default;text-align:center}
+.pl-resume-t{white-space:nowrap}
+.pl-resume[hidden],.pl-link[hidden]{display:none}
+.pl-link{border:0;background:transparent;color:var(--red);font:600 var(--fs-xs) var(--body);padding:2px 8px;border-radius:var(--r-pill);cursor:pointer;min-height:24px;flex:none;white-space:nowrap}
+.pl-resume .pl-link{color:#FF7A72;font-size:inherit;min-height:26px}
+.pl-link:hover{background:var(--red-soft)}
+.pl-resume .pl-link:hover{background:rgba(255,255,255,.1)}
+.pl-link:focus-visible{outline:none;box-shadow:var(--focus)}
+
+/* layout: a phone-sized frame. On a wide area the scene list sits beside it (js/player.js sets .is-wide and --pl-fw). */
+.pl-main{display:flex;flex-direction:column;gap:var(--sp-3);min-width:0}
+/* R27: on a computer the column keeps the play buttons' whole row (--pl-colw, at least 292px) while the frame inside it may be
+ * narrower (--pl-fw), centred, so a short window still has the frame, its buttons and tools in view */
+.pl-col{display:flex;flex-direction:column;gap:var(--sp-2);width:min(100%,var(--pl-colw,var(--pl-fw)));margin-inline:auto;min-width:0}
+.pl-side{display:flex;flex-direction:column;gap:var(--sp-2);min-width:0}
+.pl.is-wide .pl-main{display:grid;grid-template-columns:var(--pl-colw,var(--pl-fw)) minmax(0,1fr);gap:var(--sp-5);align-items:stretch}
+.pl.is-wide .pl-col{width:var(--pl-colw,var(--pl-fw));margin:0}
+.pl.is-wide .pl-side{contain:size;min-height:0;gap:var(--sp-3)}      /* as tall as the frame and its controls, never taller */
+.pl.is-wide .pl-scenes{flex:1 1 auto;min-height:96px;max-height:none}
+
+/* the frame */
+.pl-stage{position:relative;aspect-ratio:9/16;width:min(100%,var(--pl-fw));margin-inline:auto;border-radius:22px;overflow:hidden;background:#05060C;border:1px solid var(--line-2);
+  box-shadow:var(--shadow-2),0 0 0 6px color-mix(in srgb,var(--solid-2) 70%,transparent);cursor:pointer;contain:layout paint;container-type:inline-size;
+  scroll-margin-top:calc(var(--top-h) + 12px)}
+.pl.is-blocked .pl-stage{cursor:default}
+.pl-stage:focus-visible{outline:none;box-shadow:var(--focus),var(--shadow-2)}
+.pl-visual{position:absolute;inset:0}
+/* two layers: the picture, which the camera moves (.pl-cam), and its words, which build on and then hold still */
+.pl-cam{position:absolute;inset:0;transform-origin:50% 46%;will-change:transform}
+.pl-cam>svg,.pl-visual>svg{position:absolute;inset:0;display:block;width:100%;height:100%}
+.pv-fgl{pointer-events:none}
+.pv-w{transform-box:fill-box;transform-origin:center}
+/* a quick push on the whole picture at a cut and when a new sentence starts (js/player.js punch()), around the camera */
+.pl-punch{position:absolute;inset:0;transform-origin:50% 46%}
+/* a beat in the picture (js/player.js beat()): part of the drawing that comes in, pops, streaks or turns on the scene's clock */
+.pv-b{transform-box:fill-box;transform-origin:center}
+
+/* the scene's on-picture label: below the top 10%, left of the right 15%, 4.8% of the frame's width (35 of its 720 units),
+ * at most 2 lines (js/player.js pictureSafety says when a label needs more) */
+.pl-chip{position:absolute;left:5%;top:10.6%;max-width:80%;padding:.3em .8em .34em .66em;border-radius:.7em;background:rgba(12,13,18,.78);border:1px solid rgba(255,255,255,.2);
+  color:#F4F4F6;font:700 max(10px,4.8cqi)/1.2 var(--display);letter-spacing:.005em;pointer-events:none;z-index:2;
+  display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;line-clamp:2;overflow:hidden;overflow-wrap:break-word;
+  -webkit-backdrop-filter:blur(8px);backdrop-filter:blur(8px)}
+.pl-chip::before{content:"";display:inline-block;width:.5em;height:.5em;border-radius:50%;background:#FF0033;margin-right:.5em;vertical-align:.06em}
+.pl-chip[hidden]{display:none}
+@media (prefers-reduced-transparency:reduce){.pl-chip{background:#121319;-webkit-backdrop-filter:none;backdrop-filter:none}}
+
+/* captions: big, bold, centred inside the safe area (left 5%, right 15%, bottom edge at 79.5% of the height); 7.4% of the
+ * frame's width (the hook's, in scene 1, 8.8%), never shrunk below 6.8% (about 27px on a 393px frame); the word being said is
+ * marked in red */
+.pl-capwrap{position:absolute;left:5%;right:15%;bottom:20.5%;display:flex;justify-content:center;pointer-events:none;z-index:2}
+.pl-cap{margin:0;display:flex;flex-direction:column;align-items:center;gap:.06em;color:#fff;text-align:center;
+  font:800 calc(max(13px,7.4cqi) * var(--cap-fit,1))/1.12 var(--display);letter-spacing:-.005em;transform-origin:50% 100%}
+.pl-cap-l{display:block;white-space:nowrap;padding:.05em .3em .1em;border-radius:.2em;background:rgba(0,0,0,.62);
+  text-shadow:0 .05em 0 rgba(0,0,0,.6),0 0 .28em rgba(0,0,0,.55)}
+.pl-cap.is-hook{font-size:calc(max(15px,8.8cqi) * var(--cap-fit,1));letter-spacing:-.012em}
+/* R29: a label that opens the sentence ("Myth:") rides above the cue's lines, smaller, in the red of the figures, so the first
+ * frame reads as one thought and the label never fills the caption alone; it stays inside the caption band */
+.pl-cap-k{display:block;white-space:nowrap;font-size:max(10px,.5em);letter-spacing:.02em;line-height:1.12;padding:.06em .42em .1em;border-radius:.26em;
+  background:rgba(0,0,0,.62);color:#FF6A60;text-shadow:0 .05em 0 rgba(0,0,0,.6)}
+.pl-cap.is-wrap .pl-cap-l{white-space:normal}
+.pl-cw{border-radius:.14em}
+.pl-cap-hi{color:#FF6A60}
+.pl-cw.is-now{background:#D9002B;color:#fff;box-shadow:0 0 0 .08em #D9002B;text-shadow:none}
+.pl-capwrap.is-empty .pl-cap,.pl.no-captions .pl-cap{visibility:hidden}
+/* R23: captions off while there is no voice to hear (none here, silent, held back or muted): the take would play with no words,
+ * so the player says so where the captions would be, with one press to turn them back on. A warning of the review player, not
+ * part of the video. */
+.pl-nowords{position:absolute;left:5%;right:15%;bottom:22%;z-index:3;display:flex;flex-wrap:wrap;align-items:center;justify-content:center;gap:.2em .5em;
+  padding:.5em .7em;border-radius:14px;background:rgba(12,13,18,.88);border:1px solid var(--amber);color:#FFD08A;
+  font:700 max(11px,3.6cqi)/1.3 var(--body);text-align:center;cursor:default}
+.pl-nowords::before{content:"";width:.6em;height:.6em;flex:none;border-radius:50%;background:var(--amber)}
+.pl-nowords[hidden]{display:none}
+.pl-nowords .pl-link{color:#fff;background:var(--red-btn);font-size:inherit;min-height:28px;padding:2px 12px}
+.pl-nowords .pl-link:hover{background:var(--red-btn-hi,var(--red-btn))}
+.pl.is-unmade .pl-nowords,.pl.is-blocked .pl-nowords{display:none}
+
+/* phones: while paused, a small "Tap to play" in the frame's bottom band (kept clear of the picture's words), because on a
+ * phone the frame fills the screen and its Play button may sit under the tab bar until you scroll; tapping the frame plays */
+.pl-hint{display:none}
+@media (max-width:759px){
+  .pl-hint{position:absolute;left:50%;bottom:7%;transform:translateX(-50%);display:inline-flex;align-items:center;gap:.45em;padding:.45em 1em .45em .8em;border-radius:999px;
+    background:rgba(12,13,18,.72);border:1px solid rgba(255,255,255,.22);color:#fff;font:700 max(12px,4cqi)/1 var(--body);white-space:nowrap;pointer-events:none;z-index:2;
+    opacity:0;transition:opacity var(--t-fast) var(--ease)}
+  .pl-hint svg{width:1.1em;height:1.1em;fill:currentColor}
+  .pl.is-paused:not(.is-blocked):not(.is-unmade) .pl-hint{opacity:1}
+}
+@media (prefers-reduced-motion:reduce){.pl-hint{transition:none}}
+
+/* safe-area overlay (owner's toggle) */
+.pl-safe{position:absolute;inset:0;pointer-events:none;z-index:3}
+.pl-safe[hidden]{display:none}
+.pl-safe-z{position:absolute;display:flex;align-items:center;justify-content:center;
+  background:repeating-linear-gradient(135deg,rgba(255,181,71,.30) 0 6px,rgba(255,181,71,.09) 6px 14px);outline:1px dashed rgba(255,181,71,.85);outline-offset:-1px}
+.pl-safe-top{left:0;right:0;top:0;height:10%}
+.pl-safe-bot{left:0;right:0;bottom:0;height:20%}
+.pl-safe-right{right:0;top:10%;bottom:20%;width:15%}
+/* where captions and the words on a picture go: outlines only, no labels inside them, so nothing covers a headline (the key
+ * is in the note under the player). The two labels sit in the kept-clear bands, at their outer edge. */
+/* drawn just outside each zone, so the dashed line never runs through a word that starts at the zone's edge */
+.pl-safe-cap{position:absolute;left:calc(5% - 4px);right:calc(15% - 4px);top:calc(62% - 2px);bottom:calc(20% - 4px);border:2px dashed #7EE081;border-radius:10px}
+.pl-safe-words{position:absolute;left:calc(5% - 4px);right:calc(15% - 4px);top:calc(20% - 4px);bottom:calc(38% - 2px);border:2px dashed #8AB4FF;border-radius:10px}
+.pl-safe-top{align-items:flex-start;justify-content:flex-start}
+.pl-safe-bot{align-items:flex-end;justify-content:flex-start}
+.pl-safe span{margin:.5em;padding:.15em .55em;border-radius:999px;background:rgba(5,6,12,.82);color:#FFC46B;font:700 max(10px,2.8cqi)/1.2 var(--body);white-space:nowrap}
+/* while "Picked up at 0:42 · Start from 0:00" sits in the bottom band, the bottom band's label would run into it: the top band's
+ * label then names both bands, and the bottom one is left without words (R26; the other way round while it sat at the top) */
+.pl-safe .pl-safe-t2{display:none}
+.pl.has-resume .pl-safe .pl-safe-b1,.pl.has-resume .pl-safe .pl-safe-t1{display:none}
+.pl.has-resume .pl-safe .pl-safe-t2{display:inline}
+.pl-key{font-weight:700}
+.pl-key-w{color:color-mix(in srgb,#8AB4FF 60%,var(--ink))}
+.pl-key-c{color:color-mix(in srgb,#2E9E4F 70%,var(--ink))}
+/* while the safe area is shown, the phone's "Tap to play" pill is not (it sits in the bottom band the overlay labels); nor while
+ * "Picked up at" sits there (the frame still plays when tapped) */
+.pl.is-safe .pl-hint,.pl.has-resume .pl-hint{display:none}
+
+/* out of date / not made yet */
+.pl-over{position:absolute;inset:0;display:grid;place-items:center;padding:6%;z-index:4;background:color-mix(in srgb,var(--page) 80%,transparent);
+  -webkit-backdrop-filter:blur(6px);backdrop-filter:blur(6px)}
+.pl-over[hidden]{display:none}
+.pl-over-in{display:flex;flex-direction:column;gap:var(--sp-2);max-width:100%;text-align:center;padding:var(--sp-4);border-radius:var(--r-md);
+  background:var(--s2);border:1px solid var(--amber);box-shadow:var(--shadow-1)}
+.pl-over-h{font:700 var(--fs-lg)/1.25 var(--display);color:var(--ink)}
+.pl-over-h::before{content:"";display:inline-block;width:8px;height:8px;border-radius:50%;background:var(--amber);margin-right:8px;vertical-align:middle}
+.pl-over-p{font-size:var(--fs-sm);color:var(--ink-2)}
+.pl-over-n{font-size:var(--fs-xs);color:var(--ink-2)}
+.pl-over-n[hidden]{display:none}
+/* R28: a take that stopped at a step: said in red, with its Retry button right here on the frame */
+.pl-over-in.is-stopped{border-color:var(--red)}
+.pl-over-in.is-stopped .pl-over-h::before{background:var(--red)}
+.pl-over-act{align-self:center;margin-top:var(--sp-1)}
+.pl-over-act[hidden]{display:none}
+.pl.is-unmade .pl-visual,.pl.is-unmade .pl-capwrap,.pl.is-unmade .pl-chip{visibility:hidden}
+
+/* R28: "Bigger" on a phone: the seek bar and play buttons sit on the frame, in its bottom band (the bottom 20%, where the apps put
+ * their own buttons and no caption goes), on a dark band so they read over any picture. Nothing to press is left below the fold. */
+.pl-dock{position:absolute;left:0;right:0;bottom:0;z-index:5;display:flex;flex-direction:column;gap:0;padding:2px 6px 6px;
+  background:linear-gradient(to top,rgba(5,6,12,.9),rgba(5,6,12,.72) 72%,rgba(5,6,12,0));cursor:default}
+.pl-dock[hidden]{display:none}
+.pl-dock .pl-seek{height:36px}
+.pl-dock .pl-track{background:rgba(255,255,255,.28)}
+.pl-dock .pl-ticks i{background:rgba(255,255,255,.7)}
+.pl-dock .pl-ctrls{min-height:44px;flex-wrap:nowrap}
+.pl-dock .pl-btn{color:#F4F4F6}
+.pl-dock .pl-btn:hover{background:rgba(255,255,255,.14)}
+.pl-dock .pl-btn[aria-pressed=true][data-a=cc]{color:#FF7A72;background:rgba(255,78,69,.22)}
+.pl-dock .pl-btn[aria-pressed=true][data-a=mute]{color:#FFB547;background:rgba(255,181,71,.2)}
+.pl-dock .pl-time{color:#CFCFD6}
+/* a narrow frame: the row keeps all six buttons and the time on one line (40px buttons, still easy to tap) */
+@container (max-width:340px){
+  .pl-dock .pl-btn{width:40px;height:40px}
+  .pl-dock .pl-btn-main{width:44px;height:44px}
+  .pl-dock .pl-time{margin-left:4px}
+}
+.pl.is-docked .pl-hint{display:none}
+.pl.is-docked.is-blocked .pl-dock{display:none}            /* nothing can play: the notice on the frame says why */
+/* "Picked up at" goes up out of the band the controls use; the safe-area labels then name both bands from the top */
+.pl.is-docked .pl-resume{bottom:auto;top:2.2%}
+.pl.is-docked .pl-safe .pl-safe-b1,.pl.is-docked .pl-safe .pl-safe-t1{display:none}
+.pl.is-docked .pl-safe .pl-safe-t2{display:inline}
+.pl.is-docked.has-resume .pl-safe .pl-safe-t2{display:none}
+
+/* seek bar with scene ticks */
+.pl-seek{position:relative;height:28px;display:flex;align-items:center;cursor:pointer;touch-action:none;border-radius:var(--r-pill)}
+.pl-seek:focus-visible{outline:none;box-shadow:var(--focus)}
+.pl-seek[aria-disabled=true]{cursor:not-allowed;opacity:.5}
+.pl-track{position:relative;flex:1;height:6px;border-radius:3px;background:var(--s3);margin:0 7px}
+.pl-fill{position:absolute;inset:0;border-radius:3px;background:var(--red-btn);transform-origin:left center;transform:scaleX(0)}
+.pl-ticks i{position:absolute;top:-2px;width:2px;height:10px;margin-left:-1px;border-radius:1px;background:var(--ink-3);opacity:.7}
+.pl-knob{position:absolute;top:50%;left:0;width:14px;height:14px;border-radius:50%;background:var(--red-btn);border:2px solid #fff;
+  box-shadow:0 1px 4px rgba(0,0,0,.4);pointer-events:none;transform:translate(-50%,-50%)}
+
+/* controls under the frame */
+.pl-ctrls{display:flex;align-items:center;gap:2px;min-height:44px;flex-wrap:wrap;min-width:0}   /* wraps rather than spill over the page */
+.pl-sp{flex:1 1 auto}
+.pl-btn{display:inline-grid;place-items:center;width:40px;height:40px;flex:none;border-radius:var(--r-pill);border:1px solid transparent;background:transparent;color:var(--ink);cursor:pointer;
+  transition:background var(--t-fast) var(--ease),transform var(--t-fast) var(--ease)}
+.pl-btn svg{width:20px;height:20px}
+.pl-btn:hover{background:var(--s2)}
+.pl-btn:active{transform:scale(.94)}
+.pl-btn:focus-visible{outline:none;box-shadow:var(--focus)}
+.pl-btn[disabled]{opacity:.4;cursor:not-allowed;transform:none;background:transparent}
+.pl-btn[aria-pressed=true][data-a=cc]{color:var(--red);background:var(--red-soft)}
+.pl-btn[aria-pressed=true][data-a=mute]{color:var(--amber);background:var(--amber-soft)}
+.pl-btn-main{width:46px;height:46px;background:linear-gradient(180deg,var(--red-btn-hi),var(--red-btn));color:#fff;box-shadow:var(--glow-red)}
+.pl-btn-main:hover{background:var(--red-btn-hi)}
+.pl-time{font:500 var(--fs-sm)/1 var(--body);font-variant-numeric:tabular-nums;color:var(--ink-2);margin-left:var(--sp-2);white-space:nowrap}
+.pl-tools{display:flex;align-items:center;gap:var(--sp-2);flex-wrap:wrap}
+.pl-tool{display:inline-flex;align-items:center;gap:6px;height:34px;padding:0 12px;border-radius:var(--r-pill);border:1px solid var(--line-2);background:var(--s1);
+  color:var(--ink-2);font:600 var(--fs-xs)/1 var(--body);cursor:pointer;transition:background var(--t-fast) var(--ease),color var(--t-fast) var(--ease)}
+.pl-tool[hidden]{display:none}
+.pl-tool svg{width:16px;height:16px;flex:none}
+.pl-tool:hover{background:var(--s2);color:var(--ink)}
+.pl-tool:focus-visible{outline:none;box-shadow:var(--focus)}
+.pl-tool[aria-pressed=true]{color:var(--ink);border-color:var(--amber);background:var(--amber-soft)}
+.pl-tool[aria-expanded=true]{color:var(--ink);background:var(--s2)}
+.pl-speed{padding:0;border:0;background:none}
+.pl-speed select{height:34px;border-radius:var(--r-pill);border:1px solid var(--line-2);background:var(--s1);color:var(--ink-2);font:600 var(--fs-xs) var(--body);padding:0 10px;cursor:pointer}
+.pl-speed select:focus-visible{outline:none;box-shadow:var(--focus)}
+.pl-sr{position:absolute!important;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);clip-path:inset(50%);white-space:nowrap}
+
+/* beside the frame: what you hear and see, then the scenes */
+.pl-note{display:flex;flex-direction:column;align-items:flex-start;gap:6px;margin:0;font-size:var(--fs-xs);color:var(--ink-2);line-height:1.45}
+.pl-note-k{display:inline-flex;align-items:center;gap:6px;min-height:24px;padding:2px 10px;border-radius:var(--r-pill);background:var(--blue-soft);color:var(--blue-i);font-weight:600}
+.pl-note-k::before{content:"";width:6px;height:6px;flex:none;border-radius:2px;background:currentColor;transform:rotate(45deg)}
+.pl-note-warn{background:var(--amber-soft);color:var(--amber)}
+.pl-note-warn::before{border-radius:50%;transform:none}
+.pl-note-safe{padding-left:10px;border-left:2px solid var(--amber)}
+.pl-listhead{display:flex;align-items:baseline;justify-content:space-between;font:700 var(--fs-sm)/1.2 var(--display);color:var(--ink)}
+.pl-listhead[hidden]{display:none}
+.pl-sceneof{font-variant-numeric:tabular-nums}
+.pl-scenes{list-style:none;margin:0;padding:var(--sp-1);max-height:min(50vh,360px);overflow:auto;border:1px solid var(--line);border-radius:var(--r-md);background:var(--s1);
+  scrollbar-width:thin}
+.pl-scenes[hidden]{display:none}
+.pl-scene{display:grid;grid-template-columns:26px minmax(0,1fr) auto;gap:var(--sp-2);align-items:center;width:100%;min-height:40px;padding:var(--sp-1) var(--sp-2);
+  border:0;border-radius:var(--r-sm);background:transparent;color:var(--ink-2);font:500 var(--fs-sm)/1.3 var(--body);text-align:left;cursor:pointer}
+.pl-scene:hover{background:var(--s2);color:var(--ink)}
+.pl-scene:focus-visible{outline:none;box-shadow:var(--focus)}
+.pl-scene[aria-current]{background:var(--red-soft);color:var(--ink)}
+.pl-scene-n{display:grid;place-items:center;width:24px;height:24px;border-radius:50%;background:var(--s3);font:600 var(--fs-xs)/1 var(--body);font-variant-numeric:tabular-nums}
+.pl-scene[aria-current] .pl-scene-n{background:var(--red-btn);color:#fff}
+.pl-scene-t{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.pl-scene-d{font-size:var(--fs-xs);color:var(--ink-2);font-variant-numeric:tabular-nums}
+.pl-scene-empty{padding:var(--sp-3);font-size:var(--fs-sm);color:var(--ink-2)}
+
+/* phones: 44px targets; the seek bar and play buttons use the full width under the frame, in one row, and a jump to the
+ * player keeps them clear of the tab bar along the bottom (and the phone's own home bar). R26: four tools in one row (Safe area,
+ * the watching speed as "1×", Scenes and Bigger), and the scene list opens right under them, before the notes. */
+.pl-big[hidden]{display:none}
+.pl:not(.is-wide) .pl-side .pl-note{order:3}
+@media (max-width:759px){
+  .pl-tools{gap:6px}
+  .pl-tool{padding:0 8px;gap:4px;flex:none}
+  .pl-tool.pl-speed{padding:0}
+  .pl-speed select{padding:0 6px}
+  .pl.is-phone .pl-scenes{max-height:min(46vh,360px)}
+  .pl-col{width:100%}
+  .pl-stage{width:min(100%,var(--pl-fw));margin-inline:auto}
+  .pl-ctrls{flex-wrap:nowrap}
+  .pl-stage,.pl-ctrls{scroll-margin-bottom:calc(var(--tab-h) + env(safe-area-inset-bottom) + 12px)}
+  .pl-seek{height:44px}
+  .pl-btn{width:44px;height:44px}
+  .pl-btn-main{width:48px;height:48px}
+  .pl-tool,.pl-speed select{height:44px}
+  .pl-scene{min-height:44px}
+  .pl-stage{border-radius:18px}
+}
+
+/* ---------- scene pictures (SVG, 720 x 1280) ---------- */
+/* A scene picture is a frame of the video: it looks the same in light and dark themes (the dark palette is set here). */
+.pv{--page:#07080D;--solid-1:#111218;--solid-2:#17181F;--s1:#121319;--s2:#1B1C24;--s3:#2B2C36;--line:rgba(255,255,255,.09);--line-2:rgba(255,255,255,.15);--line-hi:rgba(255,255,255,.26);
+  --ink:#F4F4F6;--ink-2:#CFCFD6;--ink-3:#A2A2AC;--red:#FF4E45;--red-mark:#FF0033;--red-btn:#D9002B;--red-soft:rgba(255,78,69,.16);--amber:#FFB547;--green:#7EE081;--blue-i:#8AB4FF;
+  --pv-sky:#05060C;--pv-starlight:#EDEDF2;--pv-sunfill:#FFB547;font-family:var(--body)}
+.pv text{font-family:var(--body)}
+.pv .pv-h{font-family:var(--display);font-weight:800;fill:var(--ink);letter-spacing:-.015em}
+.pv .pv-t1{fill:var(--ink);font-weight:600}
+.pv .pv-t2{fill:var(--ink-2);font-weight:600}
+.pv .pv-t3{fill:var(--ink-3)}
+.pv .pv-foot{fill:var(--ink-2);font-weight:500;opacity:.85}
+.pv .pv-ol{stroke:rgba(4,5,10,.78);stroke-linejoin:round;paint-order:stroke}
+.pv .pv-c-red{fill:var(--red)}
+.pv .pv-c-green{fill:var(--green)}
+.pv .pv-c-amber{fill:var(--amber)}
+.pv .pv-eyebrow{letter-spacing:.16em;font-weight:800;fill:var(--red)}
+.pv .pv-on-sun{fill:#3A2200;font-family:var(--display);font-weight:800}
+.pv-bg{fill:var(--page)}
+.pv-glow-a{stop-color:var(--red-mark);stop-opacity:.12}
+.pv-glow-b{stop-color:var(--page);stop-opacity:0}
+.pv-pill{fill:var(--s2);stroke:var(--line-2);stroke-width:2}
+.pv .pv-pill-t{fill:var(--ink);font-weight:700}
+.pv-pill-red{fill:var(--red-btn)}
+.pv .pv-pill-red-t{fill:#fff;font-weight:700}
+.pv-pill-glass{fill:rgba(12,13,18,.76);stroke:rgba(255,255,255,.2)}
+.pv-star{fill:var(--ink-3)}
+.pv-star-night{fill:var(--pv-starlight)}
+.pv-star-far{fill:#B9BCD0;opacity:.55}
+.pv-sunglow-a{stop-color:var(--pv-sunfill);stop-opacity:.22}
+.pv-sunglow-b{stop-color:var(--pv-sunfill);stop-opacity:0}
+.pv-sun{fill:var(--pv-sunfill)}
+.pv-ocean{fill:color-mix(in srgb,var(--blue-i) 72%,var(--page))}
+.pv-land path{fill:color-mix(in srgb,var(--green) 70%,var(--page))}
+.pv-rim{fill:none;stroke:var(--line-hi);stroke-width:1.5}
+.pv-moon{fill:color-mix(in srgb,var(--ink) 74%,var(--page))}
+.pv-k-night_sky .pv-moon{fill:#D8D8DE}
+.pv-moon-dark{fill:color-mix(in srgb,var(--ink) 18%,var(--pv-sky))}
+.pv-moon-red{fill:color-mix(in srgb,var(--red) 62%,#5a2a1a)}
+.pv-crater{fill:var(--page);opacity:.18}
+.pv-mare{fill:#000;opacity:.12}
+.pv-ghost{fill:none;stroke:var(--ink-2);stroke-width:4;stroke-dasharray:12 12}
+.pv-orbit{fill:none;stroke:var(--line-hi);stroke-width:3}
+.pv-orbit-gone{stroke-dasharray:8 16;opacity:.7}
+.pv-orbit-amber{stroke:var(--amber);stroke-dasharray:12 12;stroke-width:4}
+.pv-rings circle{fill:none;stroke:var(--line);stroke-width:3}
+.pv-arrow line{stroke:var(--red);stroke-width:8;stroke-linecap:round}
+.pv-arrow path{fill:var(--red)}
+.pv-arrow-sun line{stroke:var(--amber);stroke-width:6}
+.pv-arrow-sun path{fill:var(--amber)}
+.pv-arrow-soft line{stroke:#EDEDF2;opacity:.6;stroke-width:6}.pv-arrow-soft path{fill:#EDEDF2;opacity:.6}
+.pv-ref{stroke:var(--ink-3);stroke-width:4;stroke-dasharray:10 12;fill:none;opacity:.8}
+.pv-draw{fill:none;stroke:var(--ink);stroke-width:8;stroke-linecap:round;stroke-linejoin:round}
+.pv-fill-red{fill:var(--red)}
+.pv-fill-ink2{fill:var(--ink-3)}
+.pv-qmark{font-family:var(--display);font-weight:800;stroke:#FF8A80;stroke-width:3;stroke-opacity:.55}
+.pv-qfill-a{stop-color:#FF6A5F}.pv-qfill-b{stop-color:#B8002A}
+.pv-qglow-a{stop-color:#FF4E45;stop-opacity:.24}.pv-qglow-b{stop-color:#FF4E45;stop-opacity:0}
+.pv-mw-a{stop-color:#B9C4FF;stop-opacity:0}.pv-mw-b{stop-color:#C9D2FF;stop-opacity:.14}
+.pv-hill-far{fill:#0B0D16}
+.pv-house path{fill:#030304}.pv-window{fill:#FFC86B;opacity:.9}
+.pv-on{opacity:1}
+.pv-off{opacity:.5}
+.pv-sky{fill:var(--pv-sky)}
+.pv-moonglow-a{stop-color:var(--pv-starlight);stop-opacity:.3}
+.pv-moonglow-b{stop-color:var(--pv-starlight);stop-opacity:0}
+.pv-ground{fill:#050507}
+.pv-tree{fill:#020203}
+.pv-moonlit{fill:color-mix(in srgb,var(--blue-i) 40%,var(--pv-starlight))}
+.pv-equator{fill:none;stroke:var(--ink-2);stroke-width:4;stroke-dasharray:8 10}
+.pv-axis{stroke:var(--red);stroke-width:9;stroke-linecap:round}
+.pv-arc{fill:none;stroke:var(--red);stroke-width:5}
+.pv-track{fill:var(--s3)}
+.pv-tick{stroke:var(--ink-3);stroke-width:4;stroke-linecap:round}
+.pv-tick-big{stroke:var(--ink);stroke-width:6;stroke-linecap:round}
+.pv-dial-track{fill:none;stroke:var(--s3);stroke-width:34}
+.pv-dial{fill:none;stroke:var(--red);stroke-width:34;stroke-linecap:round}
+.pv-today{stroke:#fff;stroke-width:8;stroke-linecap:round}
+.pv-penumbra{fill:#000;opacity:.4}
+.pv-umbra{fill:#000;opacity:.82}
+.pv-sunwash-a{stop-color:#FFB547;stop-opacity:.2}.pv-sunwash-b{stop-color:#FFB547;stop-opacity:0}
+.pv-track-line{stroke:var(--line-hi);stroke-width:8;stroke-linecap:round}
+.pv-progress{stroke:var(--red);stroke-width:8;stroke-linecap:round}
+.pv-ring-red{fill:none;stroke:var(--red);stroke-width:5;opacity:.45}
+.pv-hollow{fill:var(--page);stroke:var(--ink-3);stroke-width:5}
+.pv-card{fill:color-mix(in srgb,var(--solid-1) 88%,transparent);stroke:var(--line-2);stroke-width:2}
+.pv-vs{fill:var(--page);stroke:var(--line-hi);stroke-width:2}
+.pv-stamp{fill:none;stroke-width:7}
+.pv-seal.pv-stamp{fill:rgba(12,13,18,.84)}
+.pv-thin{stroke-width:2;opacity:.6}
+.pv-mark{fill:none;stroke-width:11;stroke-linecap:round;stroke-linejoin:round}
+.pv-s-red{stroke:var(--red)}
+.pv-s-green{stroke:var(--green)}
+.pv-s-amber{stroke:var(--amber)}
+.pv-seal-red{stop-color:var(--red);stop-opacity:.3}.pv-seal-green{stop-color:var(--green);stop-opacity:.26}.pv-seal-amber{stop-color:var(--amber);stop-opacity:.28}
+.pv-half{opacity:.3}.pv-f-amber{fill:var(--amber)}.pv-f-red{fill:var(--red)}.pv-f-green{fill:var(--green)}
+.pv-quote{font-family:var(--display);font-weight:800;fill:#fff;opacity:.05}
+.pv-bignum{font-family:var(--display);font-weight:800;fill:none;stroke:#FFD089;stroke-width:4;opacity:.18}
+.pv-thumb{display:block;width:100%;height:auto;border-radius:var(--r-md)}
+/* light and depth */
+.pv-vig-a{stop-color:#000;stop-opacity:0}.pv-vig-b{stop-color:#000;stop-opacity:.5}
+.pv-hi-a{stop-color:#fff;stop-opacity:.42}.pv-hi-b{stop-color:#fff;stop-opacity:0}
+.pv-sh-a{stop-color:#000;stop-opacity:0}.pv-sh-m{stop-color:#000;stop-opacity:.45}.pv-sh-b{stop-color:#000;stop-opacity:.82}
+.pv-atmo-a{stop-color:#8AC2FF;stop-opacity:.55}.pv-atmo-b{stop-color:#8AC2FF;stop-opacity:0}
+.pv-mglow-a{stop-color:#EDEDF2;stop-opacity:.22}.pv-mglow-b{stop-color:#EDEDF2;stop-opacity:0}
+.pv-redglow-a{stop-color:#FF6A3D;stop-opacity:.3}
+.pv-neb-a{stop-color:#5B2A6E;stop-opacity:.34}.pv-neb-b{stop-color:#5B2A6E;stop-opacity:0}
+.pv-cloud path{fill:none;stroke:#fff;stroke-width:9;stroke-linecap:round;opacity:.32}
+.pv-limb-a{stop-color:#0B1830;stop-opacity:1}.pv-limb-b{stop-color:#5E9BFF;stop-opacity:.75}.pv-limb-c{stop-color:#5E9BFF;stop-opacity:0}
+.pv-bulge{fill:color-mix(in srgb,var(--blue-i) 55%,#0B2A5A);opacity:.8;stroke:color-mix(in srgb,var(--blue-i) 70%,#fff);stroke-width:3}
+.pv-spot-a{stop-color:#fff;stop-opacity:.08}.pv-spot-b{stop-color:#fff;stop-opacity:0}
+.pv-floor-a{stop-color:#000;stop-opacity:0}.pv-floor-b{stop-color:#000;stop-opacity:.4}
+.pv-grid line{stroke:#fff;stroke-width:1.5;opacity:.11}
+.pv-pool-a{stop-color:#FF4E45;stop-opacity:.2}.pv-pool-b{stop-color:#FF4E45;stop-opacity:0}
+.pv-horizon{fill:#fff;opacity:.16}
+/* the room for things to try at home */
+.pv-wall-a{stop-color:#2A1D14}.pv-wall-b{stop-color:#120D0A}
+.pv-table-a{stop-color:#5A3A22}.pv-table-b{stop-color:#24170E}
+.pv-edge{fill:#7A5434;opacity:.8}
+.pv-shadow{fill:#000;opacity:.45}
+.pv-ball-a{stop-color:#F1F1F4}.pv-ball-b{stop-color:#A9AAB4}.pv-ball-c{stop-color:#3A3B44}
+.pv-seam{fill:none;stroke:#000;stroke-opacity:.18;stroke-width:5}
+.pv-spec{fill:#fff;opacity:.55}
+.pv-warm-a{stop-color:#FFD089;stop-opacity:.42}.pv-warm-b{stop-color:#FFD089;stop-opacity:0}
+.pv-cone-a{stop-color:#FFE2A8;stop-opacity:.34}.pv-cone-b{stop-color:#FFE2A8;stop-opacity:0}
+.pv-metal{fill:#3B3D46;stroke:#5C5F6B;stroke-width:2}
+.pv-grip{fill:#26272E}
+.pv-bulb{fill:#FFF2CF}
+.pv-shade{fill:#D9002B;stroke:#FF4E45;stroke-width:2}
+/* animals and their places */
+.pv-water-a{stop-color:#0E4A6B}.pv-water-b{stop-color:#041521}
+.pv-rays path{fill:#9FE3FF;opacity:.08}
+.pv-seabed{fill:#2A2418}
+.pv-branch{stroke:#FF7A6B;stroke-linecap:round;fill:none}
+.pv-polyp{fill:#FFC2B5}
+.pv-spawn{fill:#FFD9E2;opacity:.85}
+.pv-sea-a{stop-color:#0C2440}.pv-sea-b{stop-color:#061222}
+.pv-glint{fill:#EDEDF2;opacity:.06}
+.pv-wave{stroke:#EDEDF2;stroke-width:4;stroke-linecap:round;opacity:.4}
+.pv-sand{fill:#2B2419}
+.pv-foam{fill:none;stroke:#EDEDF2;stroke-width:4;opacity:.35}
+.pv-shell{fill:#4C7A3A;stroke:#9CC98A;stroke-width:3}
+.pv-shell-l{fill:none;stroke:#2C4A22;stroke-width:4;stroke-linejoin:round}
+.pv-flipper,.pv-skin{fill:#6F9A5C}
+.pv-eye{fill:#0B0B0D}
+.pv-leg{fill:none;stroke:#E2473A;stroke-width:9;stroke-linecap:round;stroke-linejoin:round}
+.pv-claw,.pv-carapace{fill:#D63A2E;stroke:#FF7A6B;stroke-width:3}
+.pv-eye-w{fill:#F4F4F6;stroke:#0B0B0D;stroke-width:4}
+.pv-hill{fill:#07080C}
+.pv-path{fill:none;stroke:#EDEDF2;stroke-width:4;stroke-dasharray:4 16;stroke-linecap:round;opacity:.55}
+.pv-wing-a{stop-color:#E9DCC4}.pv-wing-b{stop-color:#7C6A52}
+.pv-wing{stroke:#2A231A;stroke-width:4}
+.pv-body{fill:#3A3026}
+.pv-antenna{fill:none;stroke:#3A3026;stroke-width:6;stroke-linecap:round}
+/* more places: a still lake, a window onto the night, a ruler on a table */
+.pv-lake-a{stop-color:#0B1426}.pv-lake-b{stop-color:#03050B}
+.pv-shore{stroke:#8AB4FF;stroke-width:2;opacity:.25}
+.pv-roof{fill:#05060A}
+.pv-frame{fill:none;stroke:#3A2A1E;stroke-width:28}
+.pv-frame-in{fill:none;stroke:#120D0A;stroke-width:4}
+.pv-mullion{fill:#2E2118}
+.pv-sill{fill:#4A3424}
+.pv-ruler{fill:#E9D9A8;stroke:#B79E62;stroke-width:3}
+.pv-rtick{stroke:#2A2116;stroke-width:3}
+.pv .pv-rnum{fill:#2A2116;font-weight:700}
+.pv-rmark{stroke:var(--red);stroke-width:7;stroke-linecap:round}
+.pv-bulge-ghost{fill:none;stroke:color-mix(in srgb,var(--blue-i) 70%,#fff);stroke-width:4;stroke-dasharray:14 12;opacity:.75}
+/* round 17: more ways to draw a scene, so each scene of a take gets its own picture */
+.pv-sunhalo{fill:var(--pv-sunfill);opacity:.13}
+.pv-orbit-sun{stroke:color-mix(in srgb,var(--amber) 55%,transparent);stroke-dasharray:4 14;stroke-linecap:round}
+/* a legend line (a sample swatch, then what it means): plain words, no pill, so it never reads as a button */
+.pv-sw{fill:color-mix(in srgb,var(--blue-i) 55%,#0B2A5A);stroke:color-mix(in srgb,var(--blue-i) 70%,#fff);stroke-width:3}
+.pv-sw-dash{fill:none;stroke:color-mix(in srgb,var(--blue-i) 70%,#fff);stroke-width:3;stroke-dasharray:7 6}
+.pv-legend:not(.is-on) .pv-sw,.pv-legend:not(.is-on) .pv-sw-dash{opacity:.7}
+/* meteors and a person looking up */
+.pv-met-a{stop-color:#fff;stop-opacity:0}.pv-met-b{stop-color:#fff;stop-opacity:.95}
+.pv-met-h{fill:#fff}
+/* the meteors' trails stay drawn (fainter), and each flashes brighter as it streaks */
+.pv-met-trail{opacity:.55}
+/* a person seen against the night sky: a solid figure in a red jacket against a glow on the horizon, so it reads as a person
+ * (not a thin outline) on a phone */
+.pv-person path,.pv-person circle{stroke-linejoin:round}
+.pv-p-legs{fill:#20232F;stroke:#C9D2FF;stroke-opacity:.55;stroke-width:4}
+.pv-p-coat{fill:#D9002B;stroke:#FF6A60;stroke-width:4}
+.pv-p-arm{fill:none;stroke:#D9002B;stroke-width:22;stroke-linecap:round}
+.pv-p-skin{fill:#E6B08C}
+.pv-p-hair{fill:#2A1D14}
+/* the vanishing Moon's flash: a ring that bursts out once while the scene plays; nothing to show in a still frame */
+.pv-flash{fill:none;stroke:#FFFFFF;stroke-width:10;opacity:.9}
+@media (prefers-reduced-motion:reduce){.pv-flash{display:none}}
+.pv-sidetable{fill:#2A1D14;stroke:#4A3424;stroke-width:2}
+/* the 100 squares that stand for a whole */
+.pv-cell{fill:color-mix(in srgb,var(--ink-2) 22%,transparent);stroke:color-mix(in srgb,var(--ink-2) 60%,transparent);stroke-width:2}
+.pv-sight{fill:none;stroke:#EDEDF2;stroke-width:4;stroke-dasharray:3 14;stroke-linecap:round;opacity:.7}
+.pv-ray-a{stop-color:#FFD089;stop-opacity:.34}.pv-ray-b{stop-color:#FFD089;stop-opacity:.06}
+.pv-ray2-a{stop-color:#DDE3FF;stop-opacity:.3}.pv-ray2-b{stop-color:#DDE3FF;stop-opacity:0}
+/* myths drawn as pictures, with the verdict landing on them */
+.pv-wavebig{fill:color-mix(in srgb,var(--blue-i) 48%,#0B2A5A);stroke:color-mix(in srgb,var(--blue-i) 70%,#fff);stroke-width:3}
+/* the giant-wave myth (R20): a deep moonlit-blue sea under a dusk glow, white foam and spray on the crest, a big empty Moon place */
+.pv-sea2-a{stop-color:#13427A}.pv-sea2-b{stop-color:#061426}
+.pv-dusk-a{stop-color:#2A3E78;stop-opacity:.7}.pv-dusk-b{stop-color:#2A3E78;stop-opacity:0}
+.pv-foam-big{stroke-width:10;opacity:.9;stroke-linecap:round}
+.pv-spray{fill:none;stroke:#F4F7FF;stroke-width:6;stroke-linecap:round;opacity:.75}
+.pv-ghost-big{stroke:var(--pv-starlight);stroke-width:5;opacity:.85}
+/* R22: the Moon's last light on its way to Earth (timeline 'lastlight'): a soft beam with a bright core, and light running down it */
+.pv-beam{fill:var(--pv-starlight);opacity:.2}
+.pv-beam-core{fill:#FFFFFF;opacity:.6}
+.pv-packet{fill:#FFFFFF}
+@media (prefers-reduced-motion:reduce){.pv-packet{display:none}}
+.pv-glint-hi{opacity:.16}
+.pv-flung{fill:none;stroke:var(--ink-2);stroke-width:5;stroke-dasharray:10 10;stroke-linecap:round}
+.pv-strike{fill:none;stroke:var(--red);stroke-width:12;stroke-linecap:round}
+/* R23: the hook's headline (js/player.js hookHead) and the line struck through it, drawn on from the left at its moment */
+.pv .pv-hook{letter-spacing:-.02em}
+.pv-strike-big{stroke:#FF2A3D;stroke-width:16}
+.pv-w-strike{transform-origin:0 50%}
+@media (prefers-reduced-motion:reduce){.pv-w-strike{display:none}}
+.pv-eclmoon{fill:#07080D}
+.pv-fan{fill:var(--red);opacity:.16;stroke:var(--red);stroke-opacity:.5;stroke-width:2}
+.pv-mark-sm{stroke-width:7}
+/* claims as charts: a tilt dial and a band over time */
+.pv-thin-track{stroke-width:6}
+.pv-wedge{fill:var(--red);opacity:.32}
+.pv-band{fill:var(--red);opacity:.24}
+.pv-band-edge{stroke:var(--red);stroke-width:2;stroke-dasharray:8 8;opacity:.7}
+.pv-base{stroke:var(--line-hi);stroke-width:3;stroke-linecap:round}
+.pv-tiltline{fill:none;stroke:var(--red);stroke-width:6;stroke-linejoin:round;stroke-linecap:round}
+/* at home, from above and from the side */
+.pv-boards line{stroke:#000;stroke-width:3;opacity:.3}
+.pv-rug{fill:#3A1F1A;opacity:.55}
+.pv-lampglow{fill:#FFD089;opacity:.1}
+.pv-path-ring{fill:none;stroke:#EDEDF2;stroke-width:3;stroke-dasharray:4 14;stroke-linecap:round;opacity:.5}
+.pv-ball-dark{fill:#2B2C36}
+.pv-ball-lit{fill:#F1F1F4}
+.pv-ball-shadowed{fill:#1B1C24;stroke:#5C5F6B;stroke-width:2}
+.pv-headtop{fill:#6B4A33;stroke:#2A1D14;stroke-width:3}
+.pv-head-side{fill:#0A0705}
+.pv-arm{fill:none;stroke:#0A0705;stroke-width:26;stroke-linecap:round}
+.pv-umbra-room{fill:#000;opacity:.62}
+.pv-rimmed{stroke:var(--line-hi);stroke-width:2}
+.pv-chev{fill:none;stroke:#EDEDF2;stroke-width:6;stroke-linecap:round;stroke-linejoin:round;opacity:.8}
+/* each take's own grade (A cool, B as drawn, C warm), so a picture two takes share never looks the same */
+.pv-grade-a,.pv-grade-b{stop-opacity:0}
+.pv-look-0 .pv-grade-a{stop-color:#2F5BD0;stop-opacity:.12}.pv-look-0 .pv-grade-b{stop-color:#081638;stop-opacity:.26}
+.pv-look-2 .pv-grade-a{stop-color:#D06A2F;stop-opacity:.14}.pv-look-2 .pv-grade-b{stop-color:#381808;stop-opacity:.28}
+
+/* ---------- motion: only when the visitor has not asked for less, and only while playing ---------- */
+@media (prefers-reduced-motion:no-preference){
+  .pv-anim-twinkle{animation:pv-twinkle 3.6s ease-in-out infinite alternate}
+  .pv-anim-float{animation:pv-float 5s var(--ease) infinite alternate;transform-box:fill-box;transform-origin:center}
+  .pv-anim-drift{animation:pv-drift 6s ease-in-out infinite alternate;transform-box:fill-box}
+  .pv-anim-wobble{animation:pv-wobble 7s ease-in-out infinite alternate;transform-box:view-box;transform-origin:400px 600px}
+  .pv-anim-pulse{animation:pv-pulse 2.4s ease-in-out infinite alternate;transform-box:fill-box;transform-origin:center}
+  .pv-anim-swing{animation:pv-swing 4.2s ease-in-out infinite alternate;transform-box:view-box}
+  .pv-anim-steady{animation:pv-steady 4.2s ease-in-out infinite alternate;transform-box:view-box}
+  /* R23: diagrams that move all through a scene, not only as it opens: Earth turns (its land and clouds slide west to east inside
+   * its outline, js/player.js earth()), the Sun's and the lamp's glow breathe, and a tide bulge swells and eases */
+  .pv-spin{animation:pv-spin 26s linear infinite}
+  .pv-spin-cloud{animation-duration:19s}
+  .pv-sunhalo,.pv-lampglow{animation:pv-breathe 3.2s ease-in-out infinite alternate;transform-box:fill-box;transform-origin:center}
+  .pv-k-tides .pv-bulge{animation:pv-swell 2.8s ease-in-out infinite alternate;transform-box:fill-box;transform-origin:center}
+  .pl.is-paused .pv *,.pl.is-blocked .pv *{animation-play-state:paused}
+}
+@media (prefers-reduced-motion:reduce){.pl-cam{will-change:auto}}
+@keyframes pv-twinkle{from{opacity:.25}to{opacity:1}}
+@keyframes pv-float{from{transform:translateY(-6px)}to{transform:translateY(6px)}}
+@keyframes pv-drift{from{transform:translateX(0)}to{transform:translateX(24px)}}
+@keyframes pv-wobble{from{transform:rotate(-5deg)}to{transform:rotate(5deg)}}
+@keyframes pv-swing{from{transform:rotate(-28deg)}to{transform:rotate(28deg)}}
+@keyframes pv-steady{from{transform:rotate(-3deg)}to{transform:rotate(3deg)}}
+@keyframes pv-pulse{from{transform:scale(.9);opacity:.5}to{transform:scale(1.08);opacity:.2}}
+@keyframes pv-spin{from{transform:translateX(0)}to{transform:translateX(200px)}}
+@keyframes pv-breathe{from{transform:scale(.94)}to{transform:scale(1.06)}}
+@keyframes pv-swell{from{transform:scale(.97,.95)}to{transform:scale(1.03,1.05)}}

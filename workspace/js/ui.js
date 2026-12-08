@@ -14,7 +14,12 @@ export function when(isoStr, doc, opts = {}) {
 }
 export function dateOnly(isoStr, doc) { return when(isoStr, doc, { hour: undefined, minute: undefined, weekday: undefined }); }
 /** "3 h ago" / "in 2 days" */
+/* One rule for "3 hours ago" / "2 days ago" on every screen: shell.js hands its relTime (calendar days in the owner's time
+ * zone) to useRel at load; this fallback is only for a screen that runs before that. */
+let relImpl = null;
+export function useRel(fn) { relImpl = typeof fn === 'function' ? fn : null; }
 export function rel(isoStr) {
+  if (relImpl) return relImpl(isoStr);
   if (!isoStr) return 'never';
   const d = (new Date(isoStr) - Date.now()) / 1000, a = Math.abs(d), f = new Intl.RelativeTimeFormat(undefined, { numeric: 'auto' });
   const [n, u] = a < 60 ? [d, 'second'] : a < 3600 ? [d / 60, 'minute'] : a < 86400 ? [d / 3600, 'hour'] : [d / 86400, 'day'];
@@ -39,6 +44,9 @@ export function thumb(src, title = '', cls = '') {
 export function dialog({ title, body, actions = [] }) {
   const d = document.createElement('dialog'); d.className = 'dlg'; const hid = 'dlg-' + Math.random().toString(36).slice(2, 8); d.setAttribute('aria-labelledby', hid);
   d.innerHTML = `<form method="dialog"><h2 id="${hid}">${esc(title)}</h2><div class="dlg-body">${body}</div><div class="dlg-actions">${actions.map((a, i) => `<button class="btn ${a.primary ? 'btn-primary' : 'btn-ghost'}" value="${i}">${esc(a.label)}</button>`).join('')}</div></form>`;
-  d.addEventListener('close', () => { const a = actions[Number(d.returnValue)]; d.remove(); a?.run?.(); });
+  let ran = false;
+  const finish = (i) => { if (ran) return; ran = true; if (d.open) d.close(); d.remove(); actions[i]?.run?.(); };
+  d.querySelector('form').addEventListener('submit', (e) => { const i = Number(e.submitter?.value); if (!(i in actions)) return; e.preventDefault(); finish(i); });
+  d.addEventListener('close', () => finish(Number(d.returnValue)));
   document.body.append(d); d.showModal(); return d;
 }
