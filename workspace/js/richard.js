@@ -11,6 +11,8 @@
  */
 import { html, raw, esc, rel } from './ui.js';
 import { SETUP_FIELDS, CONN, MODE } from './contracts.js';
+/* Wave 8: brands and accounts (brands.js decides every fact: RICHARD says it in the same words and points to the Brands home) */
+import * as BR from './brands.js';
 /* The production engine's estimate, loaded on the side: setup, Settings and this panel must keep working even if that module
  * fails to load, so budgetFit falls back to the same rule written out below until it is there. */
 let PRODUCTION = null;
@@ -214,7 +216,7 @@ const STEP_WORDS = { script: 'the script', facts: 'the fact check', storyboard: 
 /* Wave 3 made some of those sentences out of date (Studio now makes demo takes with the browser voice and compares
  * the estimate with the budget answers). Until the lead updates contracts.js, these say what is true today. */
 const WHY_NOW = {
-  format: 'Picks YouTube Shorts, TikTok or both, and how many seconds your videos run. Research uses it to count each channel\'s niche fit, ideas show it, and Studio\'s final checks compare each take\'s length with it. RICHARD will write scripts to this length once its AI is switched on.',
+  format: 'Picks YouTube Shorts, TikTok or both for this channel, and how many seconds your videos run. Research uses it to count each channel\'s niche fit, ideas show it, and Studio\'s final checks compare each take\'s length with it. RICHARD will write scripts to this length once its AI is switched on. Instagram Reels is set for each brand on Brands.',
   audience: 'Shown on your ideas so you can judge them for your viewers. The example scripts in the demo are written in English; RICHARD will write in your language once its AI is switched on.',
   voice: 'Describes how scripts should sound, for when RICHARD writes them. The example scripts in the demo were written by hand, so your tone is not used yet. The voice that reads demo takes aloud is chosen in Settings, Voice.',
   budget: 'The estimate shown before making takes is compared with these answers. Once real production is switched on they will cap spending per video and per month. Nothing is spent in the demo.'
@@ -248,6 +250,19 @@ export const cadenceLabel = (n) => (CADENCE.find(([v]) => v === Number(n)) || [n
  *  or, should that line have scrolled out of its last 500, from the note setup leaves at a finish (ui.setupFinishedAt). */
 export function finishedBefore(d) {
   return !!d?.setup?.done || !!d?.ui?.setupFinishedAt || (d?.audit || []).some(e => e.action === 'setup.finish');
+}
+/** R71: where setup stands, ONE judge. RICHARD's card said "Setup has not started" (step 0) while the top bar said "Setup in
+ *  progress" and Overview "5 of 10 answers still missing" (the demo comes with answers filled in). RICHARD's card, the top bar's
+ *  chip (shell.js healthHtml) and Overview's setup item (shell.js setupItem) all read this. null once setup is finished.
+ *  {again, started, miss (the questions left, missingFields), missWords, chip, title} */
+export function setupStatus(store, d) {
+  if (!d || d.setup?.done) return null;
+  const miss = missingFields(store, d), N = SETUP_FIELDS.length, again = finishedBefore(d);
+  const started = again || (d.setup?.step || 0) > 0 || miss.length < N || (d.setup?.skipped || []).length > 0;
+  const missWords = miss.length ? `${miss.length} of ${N} answers still missing` : 'All answers are in';
+  return { again, started, miss, missWords,
+    chip: again ? 'Setup started again' : started ? 'Setup in progress' : 'Setup not started',
+    title: again ? `Setup started again: ${missWords.toLowerCase()}` : started ? `Setup in progress: ${missWords.toLowerCase()}` : 'Setup has not started' };
 }
 
 /* ElevenLabs list prices as written in docs/PROVIDERS.md (noted 6 Dec 2026, not checked live), the same ones the estimate
@@ -628,11 +643,12 @@ export function mountRichard(el, { store, go, toast }) {
     const cards = [], general = [], missing = missingFields(store, doc), health = store.connectionHealth(doc);
     const yt = doc.connections.youtube, el11 = doc.connections.elevenlabs;
     const resume = () => {
-      if (doc.setup.done) return null;
+      const st = setupStatus(store, doc);
+      if (!st) return null;
       const f = SETUP_FIELDS[Math.max(0, doc.setup.step - 1)];
-      return { title: doc.setup.step > 0 ? `Setup stopped at "${stepName(doc.setup.step)}"` : 'Setup has not started',
-        why: 'Your niche decides which channels Research compares you with and which sample ideas you see. Each question says what its answer does.',
-        link: '#/setup', linkLabel: doc.setup.step > 0 ? 'Pick up where you stopped' : 'Start setup', f };
+      return { title: st.title,
+        why: (doc.setup.step > 0 ? `You stopped at "${stepName(doc.setup.step)}". ` : '') + 'Your niche decides which channels Research compares you with and which sample ideas you see. Each question says what its answer does.',
+        link: '#/setup', linkLabel: doc.setup.step > 0 ? 'Pick up where you stopped' : st.started ? 'Continue setup' : 'Start setup', f };
     };
 
     if (topic && typeof topic === 'object' && !topic.live) cards.push({ title: topic.title, why: topic.why, link: topic.link, linkLabel: topic.linkLabel || 'Open it' });
@@ -751,8 +767,10 @@ export function mountRichard(el, { store, go, toast }) {
         }
         break;
       case 'live': cards.push(...liveCards(doc, r)); break;
+      case 'brands': case 'b': case 'approve': cards.push(...brandCards(doc, r)); break;
       case 'settings':
         if (r.params[0] === 'connections' && topic !== 'connections') cards.push(...connCards(health));
+        if (r.params[0] === 'accounts') cards.push(...brandCards(doc, r));
         if (r.params[0] === 'voice') cards.push({ title: 'The demo voice', why: 'The demo reads takes aloud with a voice built into this browser. It is free, stays on this device and is not ElevenLabs. Real narration uses ElevenLabs once you approve a paid test; nothing is sent there in the demo.' });
         if (r.params[0] === 'learning') cards.push({ title: 'What I learn from', why: 'Only your thumbs, tags and notes on takes. I count them and match the styles you liked against new takes to suggest one to watch first. I never approve or change a take because of them.' });
         break;
@@ -761,6 +779,8 @@ export function mountRichard(el, { store, go, toast }) {
     /* Cards about the rest of the workspace (unfinished setup, a missing answer, a connection that needs you) are listed under
      * "Elsewhere in your workspace", never under "On this screen", unless the screen itself shows them: Overview lists unfinished
      * setup, and its connection items once setup is finished; Settings lists every answer. */
+    /* Wave 8: Overview points to the Brands home (and says so when a brand account is on his personal list) */
+    if (r.id === 'overview' && !topic) { try { cards.push(...brandCards(doc, r)); } catch (e) { console.warn('brands', e); } }
     const ownSetup = r.id === 'overview' || r.id === 'settings';
     const res = resume(); if (res && r.id !== 'setup') (ownSetup ? cards : general).push({ ...res, kind: 'info' });
     if (missing.length && r.id !== 'setup') {
@@ -775,6 +795,44 @@ export function mountRichard(el, { store, go, toast }) {
     }
     if (!cards.length && !general.length) cards.push({ title: 'All set', why: 'Setup is complete and none of your connections needs you. Ask again on any screen for what matters there.' });
     return { cards, general };
+  }
+  /* Wave 8: brands, accounts, the Approve list and the personal-account guard, in the words brands.js gives every screen. */
+  function brandCards(doc, r) {
+    const out = [], ny = BR.needsYou(doc), g = BR.guardState(doc), demo = doc.mode === MODE.DEMO, nb = (doc.brands || []).length;
+    const AUTO = 'Today you post each one by hand when it is due. Once YouTube, TikTok or Instagram approves Tubeline, your approved videos can post there by themselves (your brand accounts only, never your personal ones).';
+    const guard = { title: 'Your personal accounts are never used', why: `${g.words} ${g.clash.length ? `Nothing more is sent through ${g.clash.length === 1 ? 'it' : 'them'}, and Tubeline’s lists of brand accounts never name ${g.clash.length === 1 ? 'it' : 'them'} by handle.` : 'Tubeline never connects to or posts to them.'}`, link: '#/settings/accounts', linkLabel: 'Your personal accounts', kind: g.clash.length ? 'bad' : g.on ? 'ok' : 'warn' };
+    if (r.id === 'overview') {
+      if (!nb) return out;
+      out.push({ title: `Your brands: ${nb} ${nb === 1 ? 'brand' : 'brands'}; ${BR.accountCounts(doc).words}`, why: `Each brand has one YouTube, one TikTok and one Instagram account, and a video goes only to its own brand's accounts. ${ny.words}.${demo ? ' The example brands and their numbers are made up.' : ''}`, link: '#/brands', linkLabel: 'Open Brands' });
+      if (g.clash.length) out.push(guard);
+      return out;
+    }
+    if (r.id === 'brands') {
+      out.push({ title: 'All brands', why: `${BR.GROWTH_WORDS} Press ${BR.switchKeys()} to switch to any brand or account.${demo ? ' Every number is made up; nothing is sent anywhere.' : ''}` });
+      if (ny.unassigned.length) out.push({ title: `${ny.unassigned.length === 1 ? 'A finished video has' : `${ny.unassigned.length} finished videos have`} no brand yet`, why: 'Nothing can happen to it until you pick its brand. A brand is set once and never changed.', link: ny.unassigned[0].link, linkLabel: 'Pick its brand', kind: 'warn' });
+      out.push(guard);
+      return out;
+    }
+    if (r.id === 'b') {
+      const pl = BR.placeOf(doc, location.hash);
+      if (!pl.brand) { out.push({ title: 'That brand is not in your workspace.', why: 'Pick one from the Brands home.', link: '#/brands', linkLabel: 'Back to Brands', kind: 'warn' }); return out; }
+      const a = pl.account;
+      if (a) {
+        const c = BR.capToday(a), sl = BR.slotsOf(a);
+        out.push({ title: `You are in: ${pl.words}`, why: BR.isPersonalClash(doc, a) ? `Paused, nothing more is sent through it: ${BR.pausedWhy(doc, a)}. ${BR.PERSONAL_RESUME}` : `${a.paused ? `Paused: ${BR.pausedWhy(doc, a)}. Only this account stops; ${pl.brand.name}'s other accounts keep going.` : `Today it may post ${c.cap}. ${BR.rampToday(a).words}.`} ${sl.words}. ${AUTO}` });
+        if (BR.personalBlocked(doc, a.platform, a.handle)) out.push(guard);
+      } else out.push({ title: `You are in: ${pl.words}`, why: `${pl.brand.name}: ${BR.accountCounts(doc, pl.brand.id).words}. A video goes only to this brand's accounts. ${AUTO}` });
+      return out;
+    }
+    if (r.id === 'approve') {
+      /* R71: the count every screen uses (brands.approvalCounts): a video with no brand cannot be approved yet, so it is said apart */
+      const ac = BR.approvalCounts(doc);
+      out.push({ title: ac.approve ? `${ac.approve} ${ac.approve === 1 ? 'video is' : 'videos are'} waiting for your approval` : 'Nothing is waiting for your approval.', why: `${ac.assignWords ? `${ac.assignWords}: pick one before it can be approved. ` : ''}Before you approve, check the preview, all 3 captions and the safety check. Approving asks you to confirm, naming each account, day and time. A rejected video is removed, not sent back. ${AUTO}` });
+      out.push(guard);
+      return out;
+    }
+    if (r.id === 'settings' && r.params[0] === 'accounts') { out.push(guard); out.push({ title: 'Brand accounts', why: `Pausing stops only that one account; its brand's other accounts keep going. Every refusal says why in one sentence, and nothing changes then.${demo ? ' In the demo nothing is connected: adding an account only writes its handle in this browser.' : ''}`, link: '#/brands', linkLabel: 'Open Brands' }); }
+    return out;
   }
   /* Wave 5: Live. "Ask about this video" (Live calls api.askLive(q), or sends 'richard:open' with {live: q}) names the video and
    * the comparison in view; without it the address does (#/live?video=…&age=…&platform=…&band=…&kind=…&metric=…). A question

@@ -5,16 +5,20 @@
  */
 import * as store from './store.js';
 import { esc, chip, thumb, tz, when, useRel, num } from './ui.js';
-import { CONN, STAGES, PLATFORMS, PLATFORM_NAMES, PUB_OPEN, PUB_MOVING } from './contracts.js';
+import { CONN, STAGES, PLATFORMS, PLATFORM_NAMES, PUB_OPEN, PUB_MOVING, CHANNEL_PLACES, TIKTOK_NOT_SCHEDULED } from './contracts.js';
 import { requestState, requestParts, takeSeconds, suggestFirst, ownLines, seedFor, metaLine, lengthRange, openLooks, ready as seedsReady } from './production-demo.js';
 import { thumbnailSvg } from './player.js';
-import { ZONE_NAMES, formatLabel, finishedBefore, partAnswer } from './richard.js';
+import { ZONE_NAMES, formatLabel, finishedBefore, partAnswer, setupStatus } from './richard.js';
 import * as PUB from './publish-demo.js';
 import { DEMO_CHANNEL } from './fixtures.js';
 /* Wave 5: the Live engine is the one judge of how fresh the numbers are (live-demo.js freshness). A namespace import, so a name
  * the engine does not export yet reads as undefined instead of stopping the page. */
 import * as LD from './live-demo.js';
 import { setPaceJudge } from './money.js';
+/* Wave 8: brands and accounts. brands.js decides every fact; views/switcher.js draws the chip's inside and the switcher. */
+import { homeBrand, approvalCounts } from './brands.js';
+import { chipParts, openSwitcher, switcherOpen } from './views/switcher.js';
+export { brandTile, pfTag, healthWords, healthDot, HEALTH_WORDS, lastBrandSlug } from './views/switcher.js';
 
 /* The skip link (index.html, href="#main") must move focus to the page without changing the route: the router reads the
  * hash, so following "#main" would drop the owner out of setup or Studio onto Overview. A "#main" left over in the address
@@ -45,7 +49,7 @@ document.addEventListener('click', (e) => {
  * - the router's paint of the new page (paintShell with no `why`) opens #main again. A page drawn for an address that is no
  *   longer the current one (a slow first visit finishing after a quicker page opened) stays shut, and the current address is
  *   drawn again. A page that failed to load (the router's "This page did not load") is never left busy. */
-const PAGE_WORDS = { overview: 'Overview', research: 'Research', studio: 'Studio', publishing: 'Publishing', live: 'Live', plan: 'Plan', setup: 'Setup', settings: 'Settings', privacy: 'Privacy' };
+const PAGE_WORDS = { brands: 'Brands', approve: 'Approve', b: 'Brands', overview: 'Overview', research: 'Research', studio: 'Studio', publishing: 'Publishing', live: 'Live', plan: 'Plan', setup: 'Setup', settings: 'Settings', privacy: 'Privacy' };
 function hashRoute(h = location.hash) {   // the router's own reading of an address (app.js parseRoute)
   const [path, qs] = String(h || '').replace(/^#\/?/, '').split('?');
   const [id, ...params] = (path || '').split('/').filter(Boolean);
@@ -116,6 +120,9 @@ if (mainEl() && !mainEl().children.length) markBusy();
 /* ---------- icons (stroke, 24 grid, currentColor) ---------- */
 const P = (d) => `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${d}</svg>`;
 export const ICONS = {
+  /* Wave 8: Brands (a brand's three accounts as stacked cards) and Approve (a tick in a seal). Line icons, never a platform logo. */
+  brands: P('<rect x="3" y="4" width="18" height="6" rx="2"/><rect x="3" y="14" width="18" height="6" rx="2"/><path d="M7 7h.01M7 17h.01M11 7h6M11 17h6"/>'),
+  approve: P('<path d="M12 3l2.2 1.6 2.7-.1.8 2.6 2.2 1.6-.9 2.6.9 2.6-2.2 1.6-.8 2.6-2.7-.1L12 21l-2.2-1.6-2.7.1-.8-2.6-2.2-1.6.9-2.6-.9-2.6 2.2-1.6.8-2.6 2.7.1z"/><path d="m8.8 12.2 2.2 2.2 4.2-4.6"/>'),
   overview: P('<rect x="3" y="3" width="7.5" height="9" rx="2"/><rect x="13.5" y="3" width="7.5" height="5.5" rx="2"/><rect x="13.5" y="11.5" width="7.5" height="9.5" rx="2"/><rect x="3" y="15" width="7.5" height="6" rx="2"/>'),
   research: P('<circle cx="10.5" cy="10.5" r="6.5"/><path d="m20 20-4.5-4.5"/>'),
   studio: P('<rect x="3" y="5" width="18" height="14" rx="3"/><path d="m10 9.5 4.5 2.5-4.5 2.5z" fill="currentColor"/>'),
@@ -611,6 +618,14 @@ export function approvedNeeds(v, platform = '') {
 /** A reason put inside a sentence ("On hold: YouTube is not connected"): a leading ordinary word is lower-cased, a name never
  *  is (R20: "youtube is not connected"). */
 export const inSentence = (s) => { s = String(s || ''); return /^(YouTube|TikTok|ElevenLabs|RICHARD|Tubeline)\b/.test(s) ? s : s.charAt(0).toLowerCase() + s.slice(1); };
+/* R71: the channel these Wave 1-7 pages work for, and where the rest is. ONE sentence on Setup, Studio, Publishing, Live and Plan:
+ * since Wave 8 Tubeline posts to YouTube Shorts, TikTok and Instagram Reels (contracts ALL_PLACES) for many brands, while these
+ * pages still work for the one channel from setup on YouTube Shorts and TikTok. The channel is its brand (brands.js homeBrand). */
+export const scopeName = (doc) => homeBrand(doc)?.name || 'your channel';
+export const scopeNote = (doc) => `This page is for ${scopeName(doc)} on ${CHANNEL_PLACES}. Instagram Reels, and every brand's own accounts, are on Brands and Approve.`;
+/** R71: what the connected YouTube channel is for (Settings > Connections and setup). "Tubeline will only ever upload here" was no
+ *  longer true once Approve plans posts to other brands' channels: each brand posts only to its own accounts. */
+export const onlyHereWords = (doc) => `Only ${homeBrand(doc) ? `${homeBrand(doc).name}'s` : 'this channel\'s'} videos are uploaded here; every other brand posts only to its own accounts.`;
 /** "YouTube Shorts and TikTok" for a video (or a profile, or a list of platform keys). */
 export const platformWords = (x) => { const l = Array.isArray(x) ? x : x?.platforms; const on = PLATFORMS.filter(p => (l?.length ? l : PLATFORMS).includes(p)); return (on.length ? on : PLATFORMS).map(p => PLATFORM_NAMES[p]).join(' and '); };
 
@@ -1716,9 +1731,10 @@ setPaceJudge((doc) => ({ own: cadenceOwn(doc), filledWords: cadenceFilledWords(d
  *  a week saved by him) is named by the part that is left, so it never reads as if his saved number were missing. */
 const missingWords = (doc, f) => f.k === 'goals' && cadenceOwn(doc) && partAnswer(doc.profile, 'goals') ? `${partAnswer(doc.profile, 'goals').left.toLowerCase()} (part of ${f.label.toLowerCase()})` : f.label.toLowerCase();
 function setupItem(doc) {
-  if (doc.setup?.done) return null;
-  const miss = store.missingSetupFields(doc);
-  const missWords = miss.length ? `${miss.length} of 10 answers still missing: ${miss.length > 3 ? `${miss.slice(0, 3).map(f => missingWords(doc, f)).join(', ')}, and ${miss.length - 3} more` : andWords(miss.map(f => missingWords(doc, f)))}.` : '';
+  const st = setupStatus(store, doc);   // R71: the same judge as RICHARD's card and the top bar's chip
+  if (!st) return null;
+  const miss = st.miss;
+  const missWords = miss.length ? `${st.missWords}: ${miss.length > 3 ? `${miss.slice(0, 3).map(f => missingWords(doc, f)).join(', ')}, and ${miss.length - 3} more` : andWords(miss.map(f => missingWords(doc, f)))}.` : '';
   /* R25: nothing in the workspace is locked while setup is open (every page and action works), so never say "unlock" */
   if (!finishedBefore(doc)) return { key: 'setup', about: 'setup', kind: 'warn', icon: 'alert', title: 'Finish setup with RICHARD', link: '#/setup', label: 'Finish setup with RICHARD',
     detail: miss.length ? `${missWords} Research, ideas and Studio's final checks use your answers.` : 'Your answers are in. Look them over on the last step of setup and press Finish setup. Every page already works in the meantime.' };
@@ -1808,9 +1824,9 @@ function approvedItem(a, doc) {
    * next step said take A's schedule twice. What approving does not change is still said once, after the reason. */
   const cited = skip ? PUB.automationPlanFor(doc, v.id).earlierId || '' : '', shown = early.filter(x => x.j.id !== cited), one = early.length === 1;
   /* R44 (Wave 4 leftover): only a YouTube release still to come can be kept private. With a TikTok post among them, "They stay as
-   * they are unless you keep it private" read as if the TikTok post could be kept private too: TikTok has no scheduling and a phone
+   * they are unless you keep it private" read as if the TikTok post could be kept private too: Tubeline does not schedule TikTok and a phone
    * post is his, in the TikTok app. So the YouTube one is named. */
-  const keepW = !keep ? '' : one ? ' unless you keep it private on Publishing' : `; the one scheduled on YouTube Shorts still goes public at its time unless you keep it private on Publishing${early.some(x => x.p === 'tiktok') ? ' (a TikTok post is yours to change in the TikTok app: TikTok has no scheduling)' : ''}`;
+  const keepW = !keep ? '' : one ? ' unless you keep it private on Publishing' : `; the one scheduled on YouTube Shorts still goes public at its time unless you keep it private on Publishing${early.some(x => x.p === 'tiktok') ? ` (a TikTok post is yours to change in the TikTok app: ${TIKTOK_NOT_SCHEDULED})` : ''}`;
   const earlyTail = early.length ? ` ${one ? (shown.length ? 'It stays' : 'That upload stays') : 'They stay'} as ${one ? 'it is' : 'they are'}${keepW}: version ${a.take.version} of take ${L} is a separate upload.` : '';
   const earlyWords = early.length && shown.length === early.length ? ` ${shown.map(x => `${x.name} ${x.words}.`).join(' ')}${earlyTail}` : shown.length ? ` ${shown.map(x => `${x.name} ${x.words}.`).join(' ')}` : '';
   const earlyAfter = early.length && shown.length < early.length ? earlyTail : '';
@@ -1853,7 +1869,7 @@ function publishItem(doc, j) {
   if (j.status === 'missed') return { ...base, kind: 'bad', title: `${name}: the time for ${T} passed with nothing sent${demo}`,
     detail: `${j.error ? endStop(j.error) + ' ' : ''}Nothing runs while ${doc.mode === 'demo' ? 'this page' : 'your PC'} is off, and Tubeline never posts late on its own. Pick a new time, post it from your phone, or cancel it.`, label: 'Decide on Publishing' };
   if (j.status === 'phone') return { ...base, key: 'phone', kind: 'info', icon: 'publishing', title: `Post ${T} from your phone on TikTok${demo}`,
-    detail: `Tubeline prepared the caption, the cover frame and the settings to pick${j.publishAt ? `, for ${when(j.publishAt, doc)} (${zoneWords(doc)} time, a reminder: TikTok has no scheduling)` : ''}. Post it in the TikTok app, then mark it as posted. Nothing was sent to TikTok.`, label: 'See what to post' };
+    detail: `Tubeline prepared the caption, the cover frame and the settings to pick${j.publishAt ? `, for ${when(j.publishAt, doc)} (${zoneWords(doc)} time, a reminder: ${TIKTOK_NOT_SCHEDULED})` : ''}. Post it in the TikTok app, then mark it as posted. Nothing was sent to TikTok.`, label: 'See what to post' };
   return null;
 }
 /** Everything that needs the owner, most urgent first, each in the words above. Each item links to the exact place. */
@@ -1944,7 +1960,7 @@ function connItems(doc) {
  *  neutral chip. A setup started again (R25) keeps the chips: the connections were made and are in use, and one that needs
  *  him must still say so here, as Overview does. */
 export function healthHtml(doc, { compact = false } = {}) {
-  if (firstSetupOpen(doc)) return `<a href="#/setup" class="chip-link" title="Connections are set up during setup">${chip('Setup in progress', 'idle')}</a>`;
+  if (firstSetupOpen(doc)) return `<a href="#/setup" class="chip-link" title="Connections are set up during setup">${chip(setupStatus(store, doc)?.chip || 'Setup in progress', 'idle')}</a>`;
   /* a place the owner does not post to (setup question 4) and never connected is left out, as on Overview */
   const want = doc.profile?.platforms || PLATFORMS;
   const conns = Object.values(doc.connections || {}).filter(c => !(PLATFORMS.includes(c.provider) && !want.includes(c.provider) && c.status !== CONN.OK));
@@ -2009,25 +2025,42 @@ export function saveState() {
 }
 
 /* ---------- painting ---------- */
-/* MAIN: the phone and tablet tab bar's pages (five plus More: six columns). Wave 6: the side bar (1024px and wider) has room for a
- * sixth, Plan (the Shorts plan and the Money route), after Live; on narrower screens Plan is the FIRST item in the More sheet. */
-const MAIN = ['overview', 'research', 'studio', 'publishing', 'live'];
-const NAV_MAIN = [...MAIN, 'plan'];
-/* the More sheet (phones and tablets): Plan first, then Settings and Privacy. The side bar's second group: Settings and Privacy. */
-const SECOND = [['plan', 'Plan'], ['settings', 'Settings'], ['privacy', 'Privacy']];
-const NAV_SECOND = SECOND.filter(([k]) => !NAV_MAIN.includes(k));
-const MORE_LABEL = 'More: Plan, Settings, Privacy, connections';
-const LABEL = { overview: 'Overview', research: 'Research', studio: 'Studio', publishing: 'Publishing', live: 'Live', plan: 'Plan' };
+/* Wave 8 (docs/WAVE8-BRIEF.md B1). The side bar (1024px and wider): a first group, Brands and Approve (with the count of videos
+ * waiting, from needsYou), then the Wave 1-7 pages Overview, Research, Studio, Publishing, Live, Plan; Settings and Privacy below.
+ * The phone and tablet tab bar (under 1024px), still six columns: Brands, Approve, Studio, Live, Publishing and More; More holds
+ * Overview first, then Research, Plan, Settings, Privacy. */
+const NAV_FIRST = ['brands', 'approve'];
+const NAV_MAIN = ['overview', 'research', 'studio', 'publishing', 'live', 'plan'];
+const MAIN = ['brands', 'approve', 'studio', 'live', 'publishing'];
+const SECOND = [['overview', 'Overview'], ['research', 'Research'], ['plan', 'Plan'], ['settings', 'Settings'], ['privacy', 'Privacy']];
+const NAV_SECOND = SECOND.filter(([k]) => ![...NAV_FIRST, ...NAV_MAIN].includes(k));
+const MORE_LABEL = 'More: Overview, Research, Plan, Settings, Privacy';
+const LABEL = { brands: 'Brands', approve: 'Approve', overview: 'Overview', research: 'Research', studio: 'Studio', publishing: 'Publishing', live: 'Live', plan: 'Plan' };
+/** R72: the Approve badge, from brands.approvalCounts (the ONE count Brands home, the Approve page, Overview and RICHARD read).
+ *  Its number is every finished video that needs him on Approve: those waiting for approval AND those with no brand yet (he picks
+ *  the brand there first). So it never says "waiting" (the Approve page keeps "waiting for approval" for the ones he can approve);
+ *  it says "need you", and its full words split the number the way the Approve page does:
+ *  "4 need you: 3 waiting for approval, 1 with no brand yet". {n, short, words}. */
+export function approveBadge(doc) {
+  const ac = approvalCounts(doc), n = ac.total;
+  const short = n ? `${n} ${n === 1 ? 'needs' : 'need'} you` : '';
+  return { n, short, words: n ? `${short}: ${ac.label}` : '' };
+}
+/** The Approve badge's number (approveBadge().n). */
+export const approveCount = (doc) => approveBadge(doc).n;
 const last = new Map();
 let built = false;
 
 function patch(el, key, markup) { if (!el) return; if (last.get(key) === markup) return; last.set(key, markup); el.innerHTML = markup; }
 function cur(id, routeId) { return id === routeId ? ' aria-current="page"' : ''; }
-const navRoute = (id) => id === 'setup' ? '' : id;
+const navRoute = (id) => id === 'setup' ? '' : id === 'b' ? 'brands' : id;   // a brand or account page is under Brands
 
 function build() {
+  /* Wave 8: the chip's and the switcher's styles (css/brands.css), linked once here unless the page links them already */
+  if (!document.querySelector('link[href$="css/brands.css"]')) { const l = document.createElement('link'); l.rel = 'stylesheet'; l.href = 'css/brands.css'; document.head.append(l); }
   const top = document.getElementById('topbar');
-  top.innerHTML = `<div class="tb-brand" data-p="brand"></div><div class="tb-channel" data-p="channel"></div><div class="tb-health" data-p="health" role="group" aria-label="Connections"></div>
+  window.addEventListener('tl-ws-theme', paintTheme);   // R72: the device's own look changed while none is picked (theme.js)
+  top.innerHTML = `<div class="tb-brand" data-p="brand"></div><button type="button" class="tb-place" data-act="switch" aria-haspopup="dialog"></button><div class="tb-health" data-p="health" role="group" aria-label="Connections"></div>
     <div class="tb-meta" data-p="meta"></div>
     <div class="tb-actions"><button type="button" class="btn btn-quiet btn-icon tb-theme" data-act="theme"></button>
     <button type="button" class="btn btn-ghost btn-richard" data-act="richard" aria-controls="richard" aria-expanded="false" aria-label="Ask RICHARD, your assistant"><span class="r-orb" aria-hidden="true">R</span><span class="r-label" aria-hidden="true">Ask RICHARD</span></button></div>`;
@@ -2035,6 +2068,19 @@ function build() {
     const a = e.target.closest('[data-act]'); if (!a) return;
     if (a.dataset.act === 'theme') { window.TL_WS_THEME?.toggle(); paintTheme(); }
     if (a.dataset.act === 'richard') document.dispatchEvent(new CustomEvent('richard:open'));
+    if (a.dataset.act === 'switch') openSwitcher();
+  });
+  /* Wave 8: `/` (not while typing in a field) and Cmd+K / Ctrl+K anywhere open the switcher. Never over another open dialog,
+   * never before the workspace is open. */
+  document.addEventListener('keydown', (e) => {
+    if (e.defaultPrevented || e.altKey || shellOff()) return;
+    const cmdK = (e.key === 'k' || e.key === 'K') && (e.metaKey || e.ctrlKey) && !e.shiftKey;
+    const slash = e.key === '/' && !e.metaKey && !e.ctrlKey;
+    if (!cmdK && !slash) return;
+    if (slash) { const t = e.target, tag = t?.tagName; if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT' || t?.isContentEditable) return; }
+    if (switcherOpen()) { e.preventDefault(); openSwitcher(); return; }
+    if (document.querySelector('dialog[open]')) return;
+    e.preventDefault(); openSwitcher();
   });
   document.getElementById('tabbar').addEventListener('click', (e) => { if (e.target.closest('[data-act=more]')) openMore(); });
   built = true;
@@ -2140,24 +2186,37 @@ export function paintShell(doc, route, why) {
   const failed = studioNeeds(doc);
   /* Wave 4: jobs on Publishing that wait for the owner (not sure it arrived, failed, on hold, missed, to post from the phone) */
   const pubN = publishProblems(doc).length + staleReviewItems(doc).length, NEED = { studio: failed, publishing: pubN };   // R62: with the open reviews Overview lists
+  const ap = approveBadge(doc), apN = ap.n, apWords = ap.words;   // R72: one count and one wording (approveBadge)
+  const navLink = (k) => { const n = NEED[k] || 0, need = n ? `${n} ${n === 1 ? 'needs' : 'need'} you` : '';
+    /* R24: every link names itself (aria-label = its visible words), so tools that read only a link's own label never list
+     * a nameless link; the badge's count is part of the name */
+    return `<a class="nav-link" href="#/${k}"${cur(k, id)} aria-label="${LABEL[k]}${need ? ', ' + need : ''}">${ICONS[k]}<span>${LABEL[k]}</span>${need ? `<span class="badge" title="${need}" aria-hidden="true">${n}</span>` : ''}</a>`; };
 
   patch(document.getElementById('nav'), 'nav', `
     <a class="brand" href="#/overview" aria-label="Tubeline workspace, Overview">${markSvg()}<span>Tubeline<small>Workspace</small></span></a>
-    ${NAV_MAIN.map(k => { const n = NEED[k] || 0, need = n ? `${n} ${n === 1 ? 'needs' : 'need'} you` : '';
-      /* R24: every link names itself (aria-label = its visible words), so tools that read only a link's own label never list
-       * a nameless link; the badge's count is part of the name */
-      return `<a class="nav-link" href="#/${k}"${cur(k, id)} aria-label="${LABEL[k]}${need ? ', ' + need : ''}">${ICONS[k]}<span>${LABEL[k]}</span>${need ? `<span class="badge" title="${need}" aria-hidden="true">${n}</span>` : ''}</a>`; }).join('')}
+    <a class="nav-link" href="#/brands"${cur('brands', id)} aria-label="Brands">${ICONS.brands}<span>Brands</span></a>
+    <a class="nav-link" href="#/approve"${cur('approve', id)} aria-label="Approve${apWords ? ', ' + apWords : ''}">${ICONS.approve}<span>Approve</span>${apN ? `<span class="badge" title="${apWords}" aria-hidden="true">${apN}</span>` : ''}</a>
+    <div class="nav-sep" role="presentation"></div>
+    ${NAV_MAIN.map(navLink).join('')}
     <div class="nav-sep" role="presentation"></div>
     ${NAV_SECOND.map(([k, l]) => `<a class="nav-link" href="#/${k}"${cur(k, id)} aria-label="${l}">${ICONS[k]}<span>${l}</span></a>`).join('')}
     <div class="nav-foot">${demo ? `<div class="nav-demo"><strong>Demo mode</strong>Sample channel and numbers. Nothing is posted and nothing is paid for.</div>` : ''}</div>`);
 
   patch(document.querySelector('[data-p=brand]'), 'brand', `<a class="brand" href="#/overview" aria-label="Tubeline workspace, Overview">${markSvg()}<span class="brand-text">Tubeline</span></a>`);
 
-  const yt = doc.connections?.youtube;
-  const chName = yt?.account || '';
-  patch(document.querySelector('[data-p=channel]'), 'channel', chName
-    ? `<span class="av" aria-hidden="true">${esc(chName.trim()[0] || 'C')}</span><span class="name" title="${demo ? 'Sample channel for the demo, not a real channel' : 'Selected channel'}">${esc(chName)}</span>${demo ? `<span class="tb-sample chip chip-demo"><i aria-hidden="true"></i>Sample<span class="wide-only" style="margin-left:-2px">channel</span></span>` : ''}`
-    : `<span class="name muted">No channel connected</span> <a href="#/settings/connections" class="small">Connect</a>`);
+  /* Wave 8: the "You are in" chip, where the channel chip was: the brand's tile and placeOf()'s words, a stripe in the brand's
+   * colour; the home brand on the one-channel pages (Overview, Research, Studio, Publishing, Live, Plan: switcher.js chipPlace,
+   * R71) and "All brands · N accounts" on Brands, Approve, Settings and Privacy. It is one button (patched inside, never replaced, so
+   * focus stays on it); it opens the switcher. */
+  const place = document.querySelector('.tb-place');
+  if (place) {
+    const c = chipParts(doc, location.hash);
+    patch(place, 'place', c.html);
+    if (place.getAttribute('aria-label') !== c.label) place.setAttribute('aria-label', c.label);
+    if (place.dataset.words !== c.words) place.dataset.words = c.words;
+    place.title = c.label;
+    place.style.setProperty('--bc', c.colour || 'transparent'); place.classList.toggle('tp-on', !!c.colour);
+  }
 
   patch(document.querySelector('[data-p=health]'), 'health', healthHtml(doc, { compact: true }));
 
@@ -2178,7 +2237,8 @@ export function paintShell(doc, route, why) {
   paintTheme();
 
   patch(document.getElementById('tabbar'), 'tabbar',
-    MAIN.map(k => `<a class="tab" href="#/${k}"${cur(k, id)} aria-label="${LABEL[k]}">${ICONS[k]}<span>${LABEL[k]}</span></a>`).join('') +
+    MAIN.map(k => { const n = k === 'approve' ? apN : 0;
+      return `<a class="tab" href="#/${k}"${cur(k, id)} aria-label="${LABEL[k]}${n ? ', ' + apWords : ''}">${ICONS[k]}<span>${LABEL[k]}</span>${n ? `<b class="tab-n" aria-hidden="true">${n}</b>` : ''}</a>`; }).join('') +
     `<button type="button" class="tab" data-act="more" aria-haspopup="dialog" aria-label="${MORE_LABEL}"${SECOND.some(([k]) => k === id) ? ' aria-current="page"' : ''}>${ICONS.more}<span>More</span></button>`);
   placeToasts();   // the page under a toast may have changed (a new page drawn after the toast that announced it)
 }

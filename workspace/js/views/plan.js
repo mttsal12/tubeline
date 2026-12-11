@@ -14,7 +14,7 @@
  * No address he types is ever fetched, previewed or checked: it is shown as text, or as a link he can press.
  */
 import { html, raw, esc, chip, demoBadge, tz, dialog } from '../ui.js';
-import { ICONS, dayNumber, zoneWords } from '../shell.js';
+import { ICONS, dayNumber, zoneWords, scopeNote } from '../shell.js';
 import { PLATFORMS, PLATFORM_NAMES } from '../contracts.js';
 import { PLAN } from '../plan-data.js';
 import * as MD from '../money-data.js';
@@ -485,11 +485,12 @@ const acctFilled = (doc) => {
 function accountCard(doc) {
   const a = doc.money?.tiktokAccount || '', T = MD.ACCOUNT_TYPES || {}, filled = acctFilled(doc);
   const col = (v) => { const c = T[v] || { name: ucFirst(v), points: [] };
-    return html`<label class="pn-acct${a === v ? ' is-on' : ''}"><span class="pn-acct-h"><input type="radio" name="pn-acct" value="${v}" data-acct data-k="acct-${v}" ${raw(a === v ? 'checked' : '')}><strong>${c.name} account</strong></span><ul>${(c.points || []).map(x => raw(html`<li>${x}</li>`))}</ul></label>`; };
+    return html`<label class="pn-acct${a === v ? ' is-on' : ''}"><span class="pn-acct-h"><input type="radio" name="pn-acct" value="${v}" data-acct data-k="acct-${v}" ${raw(a === v ? 'checked' : '')}><strong>${c.name}</strong></span><ul>${(c.points || []).map(x => raw(html`<li>${x}</li>`))}</ul></label>`; };
   const lines = Array.isArray(T.lines) ? T.lines : [];
   return html`<div class="pn-acct-card" role="group" aria-labelledby="pn-acct-h">
-    <h4 id="pn-acct-h">Your TikTok account type</h4>
-    <p class="small muted">Your choice, set out side by side: Tubeline does not recommend one. ${a ? (filled ? `Filled in for the made-up channel: ${a} (demo). Change it, or clear it and pick again, to give your own answer.` : `Your answer: ${a}.`) : 'Not chosen yet.'}${raw(filled ? ' ' + demoBadge() : '')}</p>
+    <h4 id="pn-acct-h">TikTok account type (in TikTok’s settings)</h4>
+    <p class="small">TikTok calls its two types Personal and Business. This is the setting on your brand’s TikTok account, not your own personal TikTok, which Tubeline never uses.</p>
+    <p class="small muted">Your choice, set out side by side: Tubeline does not recommend one. ${a ? (filled ? `Filled in for the made-up channel: ${ucFirst(a)} (demo). Change it, or clear it and pick again, to give your own answer.` : `Your answer: ${ucFirst(a)}.`) : 'Not chosen yet.'}${raw(filled ? ' ' + demoBadge() : '')}</p>
     <div class="pn-acct-cols">${raw(col('personal'))}${raw(col('business'))}</div>
     ${lines.map(l => raw(ruleHtml(l, { links: false })))}
     ${raw(srcLinks(lines.flatMap(keysOf)))}
@@ -758,7 +759,7 @@ function paintNow() {
   forgetStaleStart(doc);
   const page = html`<section class="page pn-page" aria-labelledby="pn-title">
     <div class="page-head"><div><div class="eyebrow">Plan</div><h1 id="pn-title">${tab === 'money' ? 'Where your money link goes' : 'Your 10 weeks of Shorts'}</h1>
-      <p class="muted">${tab === 'money' ? 'Your one money link, the places viewers can tap it, and what to say. Tubeline never signs in, applies or changes a setting for you: it says what to do and where, and you tick it.' : planWords(doc).sub}</p></div>
+      <p class="muted">${tab === 'money' ? 'Your one money link, the places viewers can tap it, and what to say. Tubeline never signs in, applies or changes a setting for you: it says what to do and where, and you tick it.' : planWords(doc).sub}</p><p class="small muted" data-scope>${scopeNote(doc)}</p></div>
       ${raw(doc.mode === 'demo' ? demoBadge() : '')}</div>
     <nav class="pn-tabs" aria-label="Plan sections">
       <a href="#/plan" data-k="t-weeks" ${raw(tab === 'weeks' ? 'aria-current="page"' : '')}>Your 10 weeks</a>

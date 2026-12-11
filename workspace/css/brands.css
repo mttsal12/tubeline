@@ -1,0 +1,251 @@
+/* Tubeline workspace: brands and accounts (Wave 8). Sections by builder; keep each section's selectors to itself.
+ * White and red Bento Glass tokens only (tokens.css). Brand colours appear only on the logo tile and the chip's stripe, never as
+ * text colour. Dark is the default token set; light hangs on :root[data-theme=light] in tokens.css, so nothing here needs a
+ * media query for it. Glass stays on bars and buttons; never a backdrop-filter on the bar at phone width (CLAUDE.md). */
+
+/* ======================= section: chip and switcher (builder "shell") ======================= */
+
+/* ---------- brand logo tile (shell.js brandTile): initials on the brand's colour ---------- */
+.bt{flex:none;width:28px;height:28px;display:inline-grid;place-items:center;color:#fff;background:var(--bc,#4A4A52);
+  font:700 11px/1 var(--display);letter-spacing:.02em;border-radius:7px;user-select:none}
+.bt::before{content:attr(data-i)}
+.bt-round{border-radius:50%}
+.bt-cut{border-radius:3px;clip-path:polygon(0 0,72% 0,100% 28%,100% 100%,0 100%)}
+.bt-sm{width:22px;height:22px;font-size:9.5px;border-radius:6px}
+.bt-xs{width:18px;height:18px;font-size:8px;border-radius:5px}
+.bt-lg{width:44px;height:44px;font-size:16px;border-radius:11px}
+.bt-round.bt-sm,.bt-round.bt-xs,.bt-round.bt-lg{border-radius:50%}
+.bt-cut.bt-sm,.bt-cut.bt-xs,.bt-cut.bt-lg{border-radius:3px}
+.bt-all{background:var(--s3);color:var(--ink-2);border:1px solid var(--line-2);font-family:var(--body);font-weight:700;letter-spacing:0}
+.bt-all.bt-sm{font-size:8.5px}
+
+/* ---------- platform tag (YT, TT, IG) on a neutral chip; never a platform logo ---------- */
+.pf-tag{display:inline-flex;align-items:center;height:18px;padding:0 6px;border-radius:5px;background:var(--s3);border:1px solid var(--line);
+  color:var(--ink-2);font:700 10.5px/1 var(--body);letter-spacing:.04em;flex:none;white-space:nowrap}
+
+/* ---------- health dot + word (shell.js healthDot); the word always carries the meaning ---------- */
+.hdot{width:8px;height:8px;border-radius:50%;flex:none;display:inline-block;background:var(--ink-3)}
+.hdot-ok{background:var(--green)}.hdot-warn{background:var(--amber)}.hdot-bad{background:var(--red)}
+.hword{font-weight:600}
+.hword-ok{color:var(--green)}.hword-warn{color:var(--amber)}.hword-bad{color:var(--red)}
+
+/* ---------- "You are in" chip (top bar, where the channel chip was) ---------- */
+.tb-place{position:relative;display:inline-flex;align-items:center;gap:var(--sp-2);min-width:0;max-width:min(520px,46vw);height:40px;
+  padding:0 var(--sp-3) 0 calc(var(--sp-2) + 4px);border:1px solid var(--line-2);border-radius:var(--r-pill);background:var(--s1);color:var(--ink);
+  font:600 var(--fs-sm)/1 var(--body);cursor:pointer;overflow:hidden;text-align:left;flex:0 1 auto;
+  -webkit-backdrop-filter:blur(var(--blur)) saturate(var(--sat));backdrop-filter:blur(var(--blur)) saturate(var(--sat));
+  transition:border-color var(--t-fast) var(--ease),background-color var(--t-fast) var(--ease)}
+.tb-place:hover{border-color:var(--line-hi);background:var(--s2)}
+.tb-place::before{content:"";position:absolute;left:0;top:0;bottom:0;width:4px;background:var(--bc,transparent)}
+.tb-place:not(.tp-on)::before{background:var(--line-2)}
+/* the key hint is drawn, not written, so the chip's words stay exactly placeOf()'s */
+.tb-place::after{content:"/";flex:none;margin-left:var(--sp-1);min-width:18px;height:20px;display:grid;place-items:center;border:1px solid var(--line-2);
+  border-radius:6px;color:var(--ink-3);font:600 11px/1 var(--body)}
+.tp-words{display:flex;align-items:center;min-width:0;white-space:nowrap;overflow:hidden}
+.tp-w{min-width:0;overflow:hidden;text-overflow:ellipsis}
+.tp-brand{flex:0 1 auto}
+.tp-pf{flex:0 100 auto}                 /* the middle part gives way first */
+.tp-handle{flex:0 0 auto}               /* never the handle */
+.tp-all{flex:0 1 auto}
+.tp-sep{flex:none;white-space:pre;color:var(--ink-3)}
+/* glass falls back to solid (tokens.css sets --s1 solid there); no blur where it is unwanted */
+@media (prefers-reduced-transparency:reduce),(prefers-contrast:more){.tb-place{-webkit-backdrop-filter:none;backdrop-filter:none}}
+@media (min-width:1024px){.tb-place{flex-shrink:1}}
+@media (max-width:1279px) and (min-width:1024px){.tb-place{max-width:420px}}
+@media (max-width:1023px){
+  /* the chip fills the top row; never a backdrop-filter on the bar here (the chip is a button in it, so it stays solid too) */
+  .tb-place{flex:1 1 0;max-width:none;-webkit-backdrop-filter:none;backdrop-filter:none;background:var(--solid-1)}
+  /* R72: on a tablet the chip is as wide as its words (up to 480px), not a pill across the whole row */
+  @media (min-width:481px){.tb-place{flex:0 1 auto;max-width:min(480px,100%)}}
+  .tb-place::after{display:none}
+}
+/* where the chip is short of room (laptops 1024 to 1279px beside the connection chips, phones), the platform becomes its short tag
+ * (YT, TT, IG), drawn by CSS so the words stay placeOf()'s; then the brand name gives way, never the handle */
+@media (max-width:1279px) and (min-width:1024px),(max-width:480px){
+  .tp-pf{flex:none}
+  .tp-pf>span{display:none}
+  .tp-pf::after{content:attr(data-short)}
+}
+@media (max-width:480px){.tb-place{gap:6px;padding-right:var(--sp-2)}}
+
+/* ---------- the switcher dialog ---------- */
+.sw-dlg{width:min(1000px,calc(100vw - 32px));max-height:calc(100dvh - 48px);overflow:auto;overscroll-behavior:contain}
+.sw-in{padding:var(--sp-6);display:grid;grid-template-columns:minmax(0,1fr);gap:var(--sp-4)}
+.sw-head{display:flex;align-items:center;justify-content:space-between;gap:var(--sp-3)}
+.sw-head h2{font-size:var(--fs-xl);margin:0}
+.sw-q input[type=search]{font-size:var(--fs-md)}
+.sw-filters{display:flex;flex-wrap:wrap;gap:6px}
+.sw-f{height:32px;padding:0 var(--sp-3);border-radius:var(--r-pill);border:1px solid var(--line-2);background:transparent;color:var(--ink-2);
+  font:600 var(--fs-sm)/1 var(--body);cursor:pointer;transition:background-color var(--t-fast) var(--ease),color var(--t-fast) var(--ease)}
+.sw-f:hover{background:var(--s2);color:var(--ink)}
+.sw-f[aria-pressed=true]{background:var(--ink);border-color:var(--ink);color:var(--page)}
+.sw-recent{display:flex;flex-wrap:wrap;align-items:center;gap:var(--sp-2)}
+.sw-recent>.small{font-weight:600}
+.sw-rchips{display:flex;flex-wrap:wrap;gap:6px;min-width:0}
+.sw-rchip{position:relative;display:inline-flex;align-items:center;gap:6px;max-width:100%;min-height:32px;padding:0 var(--sp-3) 0 6px;border-radius:var(--r-pill);
+  border:1px solid var(--line-2);background:var(--s0);color:var(--ink);text-decoration:none;font-size:var(--fs-sm);font-weight:600}
+.sw-rchip span:last-child{min-width:0;overflow-wrap:anywhere;padding:5px 0;line-height:1.3}   /* wraps, so the handle is never cut */
+.sw-rchip:hover{background:var(--s2)}
+.sw-grid{display:grid;gap:6px}
+.sw-rows{display:grid;gap:6px}
+.sw-hd,.sw-row{display:grid;grid-template-columns:minmax(170px,1fr) repeat(3,minmax(0,1.1fr));gap:6px}
+.sw-hd span{font-size:var(--fs-xs);font-weight:600;color:var(--ink-3);padding:0 var(--sp-1)}
+.sw-bn{display:flex;flex-wrap:wrap;align-items:center;gap:6px var(--sp-2);padding:6px var(--sp-2);border-left:4px solid var(--bc,var(--line-2));border-radius:4px;min-width:0}
+.sw-bname{font-weight:700;font-size:var(--fs-sm);color:var(--ink);text-decoration:none;border-radius:4px;min-width:0;overflow-wrap:anywhere}
+.sw-bname:hover{text-decoration:underline;text-underline-offset:3px}
+.sw-need{height:20px;padding:0 8px;font-size:11px}
+.sw-lastw{font-size:var(--fs-xs)}
+.sw-last .sw-bn{background:var(--s2)}
+.sw-cell{display:grid;grid-template-columns:auto minmax(0,1fr);align-items:center;gap:4px 6px;min-height:56px;padding:var(--sp-2) 10px;
+  border:1px solid var(--line);border-radius:var(--r-md);background:var(--s0);color:var(--ink);text-decoration:none;font-size:var(--fs-xs);min-width:0}
+a.sw-cell:hover{background:var(--s2);border-color:var(--line-2)}
+.sw-h{font-weight:600;font-size:var(--fs-sm);overflow-wrap:anywhere;min-width:0}   /* a handle is never cut: it wraps */
+.sw-st{grid-column:1/-1;display:flex;align-items:center;gap:6px;flex-wrap:wrap;color:var(--ink-2)}
+.sw-today{color:var(--ink-2)}
+.sw-none{border-style:dashed;background:transparent;color:var(--ink-3)}
+.sw-none .sw-h{font-weight:500;color:var(--ink-3)}
+.sw-dim{opacity:.42}
+/* R71: the top pick of a search (Enter opens it; ArrowDown goes to it): a red outline (focus adds its own ring) */
+.sw-pick{outline:2px solid var(--red);outline-offset:1px}
+.sw-pick:focus-visible{outline-offset:2px}
+.sw-empty{margin:0;color:var(--ink-2)}
+/* the keyboard hint only where there is a keyboard and a mouse */
+.sw-keys{flex:1 1 auto}
+@media (hover:none),(pointer:coarse){.sw-keys{display:none}}
+.sw-foot{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:var(--sp-2) var(--sp-4);padding-top:var(--sp-3);border-top:1px solid var(--line)}
+.sw-all{font-weight:600;color:var(--red)}
+@media (max-width:759px){
+  /* a full-height sheet on phones; the rows stack (each cell carries its platform tag) */
+  .sw-dlg{margin:0;width:100%;max-width:100%;height:100dvh;max-height:100dvh;border-radius:0;border-width:0}
+  .sw-in{padding:max(var(--sp-4),env(safe-area-inset-top)) var(--sp-4) calc(var(--sp-6) + env(safe-area-inset-bottom))}
+  .sw-hd{display:none}
+  .sw-row{grid-template-columns:minmax(0,1fr);gap:6px;margin-top:var(--sp-2)}
+  .sw-cell{min-height:48px}
+  /* a search for a platform ("tt") on a phone: only the accounts it asked for, so the list stays short */
+  .sw-narrow .sw-dim{display:none}
+}
+
+/* ---------- the tab bar's Approve count (phones and tablets) ---------- */
+@media (max-width:1023px){
+  .tab{position:relative}
+  .tab-n{position:absolute;top:4px;left:calc(50% + 6px);min-width:17px;height:17px;padding:0 4px;border-radius:var(--r-pill);background:var(--amber);color:var(--page);
+    font:700 10px/17px var(--body);text-align:center}
+}
+/* ======================= end of section: chip and switcher ======================= */
+
+/* ======================= section: Brands home, brand page, account page (builder "brands", views/brands.js) =======================
+ * Solid cells on the page (glass stays on buttons and bars), a 12-column bento, brand colour only on the logo tile (.bt above).
+ * Every class here starts br- so nothing touches another screen. Motion: transform and opacity, once, none under reduced motion. */
+.br-root{gap:var(--sp-6)}
+.br-bento{display:grid;grid-template-columns:repeat(12,minmax(0,1fr));gap:var(--sp-4)}
+.br-bento>*{grid-column:span 12}
+.br-cell{min-width:0;background:var(--solid-1);border:1px solid var(--line);border-radius:var(--r-lg);padding:var(--sp-5);box-shadow:var(--shadow-1);display:grid;gap:var(--sp-3);align-content:start}
+.br-cell>*{margin:0}
+.br-cell>.btn{justify-self:start}
+.br-bento>.br-c4{grid-column:span 4}.br-bento>.br-c6{grid-column:span 6}.br-bento>.br-c8{grid-column:span 8}
+.br-h1{font-size:var(--fs-3xl);margin:0}
+.br-h2{font-size:var(--fs-xl);margin:0}
+.br-h3{font-size:var(--fs-lg);margin:0}
+.br-h4{font-size:var(--fs-md);margin:var(--sp-2) 0 0}
+.br-h3 a,.br-ngroup-h a{color:inherit;text-decoration:none}
+.br-h3 a:hover,.br-ngroup-h a:hover{text-decoration:underline}
+.br-tag{vertical-align:middle;margin-left:var(--sp-1)}
+.br-big{font:800 var(--fs-2xl)/1 var(--display);letter-spacing:-.02em}
+.br-big-of{font-size:var(--fs-lg);font-weight:700;color:var(--ink-2)}
+.br-facts{list-style:none;margin:0;padding:0;display:grid;gap:var(--sp-1)}
+.br-amber{color:var(--amber);font-weight:600}
+.br-empty{justify-items:start}
+.br-back{margin:0;font-size:var(--fs-sm);color:var(--ink-3)}
+.br-back a{color:var(--ink-2)}
+.br-pfn{font-size:var(--fs-sm);font-weight:600;color:var(--ink-2)}
+.br-health{display:inline-flex;align-items:center;gap:5px;font-size:var(--fs-xs)}
+.br-pips{display:inline-flex;gap:3px;margin-left:var(--sp-2);vertical-align:middle}
+.br-pips i{width:9px;height:9px;border-radius:50%;border:1.5px solid var(--ink-3)}
+.br-pips i.is-posted{background:var(--ink-2);border-color:var(--ink-2)}
+.br-pips i.is-due{border-color:var(--amber);background:var(--amber-soft)}
+.br-pips i.is-failed{border-color:var(--red);background:var(--red-soft)}
+.br-pips i.is-held{border-style:dashed;opacity:.55}
+.br-pips i.is-free{border-style:dashed}
+
+/* brand cards */
+.br-cards{display:grid;gap:var(--sp-4)}
+.br-card-head{display:flex;gap:var(--sp-3);align-items:flex-start;min-width:0}
+.br-card-head .bt{margin-top:2px}
+.br-card-id{min-width:0;display:grid;gap:2px}
+.br-card-id>*{margin:0}
+.br-accts{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:var(--sp-3)}
+.br-acct{display:grid;gap:var(--sp-1);align-content:start;min-width:0;padding:var(--sp-3);border-radius:var(--r-md);border:1px solid var(--line);background:var(--s2);color:inherit;text-decoration:none;
+  transition:border-color var(--t-fast) var(--ease),transform var(--t-fast) var(--ease)}
+a.br-acct:hover{border-color:var(--line-hi);transform:translateY(-1px)}
+a.br-acct:focus-visible{box-shadow:var(--focus)}
+.br-acct.is-none{border-style:dashed;background:transparent;justify-items:start}
+.br-acct-top{display:flex;align-items:center;gap:var(--sp-2);flex-wrap:wrap;min-width:0}
+.br-acct-top .br-health{margin-left:auto}
+.br-handle{font-weight:700;font-size:var(--fs-md);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.br-handle-h{overflow-wrap:anywhere}
+.br-today{display:flex;align-items:center;flex-wrap:wrap}
+.br-acct-nums{display:flex;flex-wrap:wrap;gap:2px var(--sp-3);color:var(--ink-2)}
+.br-ww{display:grid;gap:var(--sp-2);border-top:1px solid var(--line);padding-top:var(--sp-3)}
+.br-ww>*,.br-ww-line{margin:0}
+.br-weak{margin:0;color:var(--amber);font-weight:600}
+.br-bars{list-style:none;margin:0;padding:0;display:grid;gap:6px;max-width:460px}
+.br-bars li{display:grid;grid-template-columns:minmax(72px,auto) minmax(0,1fr) auto;gap:var(--sp-2);align-items:center;font-size:var(--fs-xs)}
+.br-bar-l{color:var(--ink-2);font-weight:600}
+.br-bar{height:10px;border-radius:99px;background:var(--s3);overflow:hidden}
+.br-bar i{display:block;height:100%;border-radius:99px;background:var(--ink-3)}
+.br-bars li:first-child .br-bar i{background:var(--red-mark)}
+.br-bar-v{font-weight:700}
+
+/* lists: Not assigned, Needs you, waiting, planned posts, today */
+.br-list{list-style:none;margin:0;padding:0;display:grid}
+.br-li{display:grid;grid-template-columns:auto minmax(0,1fr) auto;gap:var(--sp-3);align-items:center;padding:var(--sp-2) 0;border-top:1px solid var(--line)}
+.br-li:first-child{border-top:0}
+.br-li-main{display:grid;gap:2px;min-width:0}
+.br-li-t{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.br-when{font-weight:700;font-size:var(--fs-sm);white-space:nowrap}
+.br-tray{border-color:color-mix(in srgb,var(--amber) 45%,var(--line))}
+.br-ngroup{display:grid;gap:var(--sp-1)}
+.br-ngroup+.br-ngroup{border-top:1px solid var(--line);padding-top:var(--sp-3)}
+.br-ngroup-h{display:flex;align-items:center;gap:var(--sp-2);margin:0;font-weight:700}
+.br-needs{list-style:none;margin:0;padding:0;display:grid;gap:var(--sp-1)}
+.br-needs li{display:grid;grid-template-columns:104px minmax(0,1fr);gap:var(--sp-2);align-items:baseline;font-size:var(--fs-sm)}
+.br-needs a{color:var(--ink)}
+.br-kind{color:var(--ink-3);font-weight:700}
+.br-cover{flex:none;display:grid;place-items:center;aspect-ratio:9/16;width:44px;border-radius:6px;padding:3px;overflow:hidden;
+  background:linear-gradient(160deg,hsl(var(--h) 45% 34%),hsl(var(--h) 55% 18%));color:#fff;font:800 8px/1.05 var(--display);text-align:center;overflow-wrap:anywhere}
+.br-cover.is-none{background:var(--s3);color:var(--ink-3);font-weight:600}
+.br-kv{margin:0}
+.br-notaff{margin:0;color:var(--ink-2)}
+.br-nums{display:grid;grid-template-columns:repeat(auto-fit,minmax(92px,1fr));gap:var(--sp-2)}
+.br-spark{width:100%;height:40px;color:var(--ink-2)}
+.br-banner{margin:0;padding:var(--sp-3) var(--sp-4);border-radius:var(--r-md);font-size:var(--fs-sm)}
+.br-banner.is-bad{background:var(--red-soft);border:1px solid color-mix(in srgb,var(--red) 30%,transparent)}
+.br-said:empty,.br-err:empty{display:none}
+.br-said{margin:0;color:var(--red);font-weight:600}
+.br-err{color:var(--red);font-weight:600;margin:var(--sp-2) 0 0}
+.br-form{display:grid;gap:var(--sp-3);margin-top:var(--sp-3)}
+.br-slots{list-style:none;margin:var(--sp-2) 0;padding:0;display:flex;flex-wrap:wrap;gap:var(--sp-2)}
+.br-slots li{display:flex;align-items:center;gap:var(--sp-1)}
+.br-slot-in{width:auto;min-width:7.5em;min-height:40px;font-variant-numeric:tabular-nums}
+
+/* reveal once */
+.br-js .br-rv{opacity:0;transform:translateY(8px);transition:opacity var(--t-med) var(--ease),transform var(--t-med) var(--ease)}
+.br-js .br-rv.is-in{opacity:1;transform:none}
+@media (prefers-reduced-motion:reduce){.br-js .br-rv{opacity:1;transform:none;transition:none}a.br-acct{transition:none}a.br-acct:hover{transform:none}}
+
+@media (max-width:1180px){.br-bento>.br-c4{grid-column:span 6}.br-bento>.br-c8{grid-column:span 12}}
+/* R72: the Brands summary keeps its three cells in one row down to tablet width, so "Needs you" never sits alone beside an empty half */
+@media (max-width:1180px) and (min-width:761px){.br-sum>.br-c4{grid-column:span 4}.br-sum .br-cell,.br-sum>.br-cell{padding:var(--sp-4)}}
+@media (max-width:760px){
+  .br-bento>.br-c4,.br-bento>.br-c6,.br-bento>.br-c8{grid-column:span 12}
+  .br-accts{grid-template-columns:minmax(0,1fr)}
+  .br-cell{padding:var(--sp-4)}
+  .br-li{grid-template-columns:auto minmax(0,1fr)}
+  .br-li>.btn,.br-li>.xs{grid-column:2;justify-self:start}
+  .br-needs li{grid-template-columns:minmax(0,1fr);gap:0}
+  .br-h1{font-size:var(--fs-xl)}
+  .br-card-head .bt-lg{width:36px;height:36px;font-size:13px}
+}
+/* ======================= end of section: Brands home, brand page, account page ======================= */
+/* R73: the note after approving (what was approved, from the saved approval) */
+.br-banner.is-ok{background:var(--green-soft);border:1px solid color-mix(in srgb,var(--green) 30%,transparent);margin-bottom:var(--sp-4)}

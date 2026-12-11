@@ -174,7 +174,7 @@ export const PLACES = Object.freeze([
   /* ---- TikTok ---- */
   { id: 'tt-bio', platform: 'tiktok', name: 'Website link in your bio', where: 'The TikTok app: Edit profile.',
     tap: 'Yes, once you qualify', tapKind: 'later',
-    who: 'Personal account: at least 1,000 followers. Verified business account: no follower minimum, but business accounts get only TikTok\'s Commercial Music Library, not the general music library. The link opens in TikTok\'s own browser; TikTok recommends a direct link.',
+    who: 'TikTok’s Personal type: at least 1,000 followers. A verified Business type: no follower minimum, but business accounts get only TikTok\'s Commercial Music Library, not the general music library. The link opens in TikTok\'s own browser; TikTok recommends a direct link.',
     todo: 'Once you qualify, add your link page to your bio and tap it on a phone.',
     say: 'The link is in my bio. (Only once the bio link is on.)', status: C, sources: ['tt-bio', 'tt-accounts'], notes: [],
     short: 'TikTok turns it on at 1,000 followers, or for a verified business account.',
@@ -198,7 +198,7 @@ export const PLACES = Object.freeze([
     tap: 'No: it pays for views, it holds no link', tapKind: 'no',
     /* TikTok's own rules only (the Checked label covers these words). His gaps are worked out from his answers by money.js
      * rewardsFor(doc), never written here: his length is a setup answer (15 s to 3 minutes), not a fixed range. */
-    who: 'A personal account (TikTok says business accounts are not eligible), 18 or over, at least 10,000 followers, at least 100,000 video views in the last 30 days, and videos at least one minute long.',
+    who: 'An account of TikTok’s Personal type (TikTok says Business accounts are not eligible), 18 or over, at least 10,000 followers, at least 100,000 video views in the last 30 days, and videos at least one minute long.',
     todo: 'Nothing: this plan earns from your link, not from views.', say: '', status: C, sources: ['tt-rewards'], notes: [],
     mark: 'why-not', markWords: 'View pay, not yet: it needs 10,000 followers and 100,000 video views in the last 30 days.', secondary: true, step: '', needs: 'tt-followers' }
 ]);

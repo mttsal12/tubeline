@@ -4,7 +4,8 @@
  * - Live mode hands saving to an adapter (js/live.js) that talks to Supabase under row-level security.
  * - All changes go through ACTIONS. RICHARD may only call actions, and consequential ones need a confirmed proposal.
  */
-import { migrate, workspace, auditEvent, channelProfile, providerConnection, CONN, MODE, SETUP_FIELDS, research as researchRec, idea as ideaRec, ideaBatch, video as videoRec, variant as variantRec, stageState, scene as sceneRec, claim as claimRec, costLine, preflightFinding, feedback as feedbackRec, STAGES, DEPENDS, JOB, SEVERITY, publishJob as publishJobRec, reviewItem as reviewItemRec, automation as automationRec, analyticsSnapshot as snapRec, experiment as experimentRec, liveState as liveRec, metaEdit as metaEditRec, LIVE_PROBLEMS, PUB_OPEN, PUB_MOVING, PUB_ACTIONS, PLATFORMS, PLATFORM_NAMES, shortsPlan as shortsPlanRec, money as moneyRec, moneyCheck as moneyCheckRec, videoMoney, MONEY_KINDS, SHORTS_STEP_ID, setDemoExperimentRule, applyDemoExperimentRule, fileMade, FILE_SOUND, takeSound, soundOfFile, canSaveFile, DEMO_FILE_WORDS } from './contracts.js';
+import { migrate, workspace, auditEvent, channelProfile, providerConnection, CONN, MODE, SETUP_FIELDS, research as researchRec, idea as ideaRec, ideaBatch, video as videoRec, variant as variantRec, stageState, scene as sceneRec, claim as claimRec, costLine, preflightFinding, feedback as feedbackRec, STAGES, DEPENDS, JOB, SEVERITY, publishJob as publishJobRec, reviewItem as reviewItemRec, automation as automationRec, analyticsSnapshot as snapRec, experiment as experimentRec, liveState as liveRec, metaEdit as metaEditRec, LIVE_PROBLEMS, PUB_OPEN, PUB_MOVING, PUB_ACTIONS, PLATFORMS, PLATFORM_NAMES, shortsPlan as shortsPlanRec, money as moneyRec, moneyCheck as moneyCheckRec, videoMoney, MONEY_KINDS, SHORTS_STEP_ID, setDemoExperimentRule, applyDemoExperimentRule, fileMade, FILE_SOUND, takeSound, soundOfFile, canSaveFile, DEMO_FILE_WORDS, brand as brandRec, account as accountRec, personalAccount as personalRec, approval as approvalRec, brandPost as postRec, captionSet, ACCOUNT_PLATFORMS, normHandle, handleProblem, hhmm, YOU_MARKED, aAn } from './contracts.js';
+import * as B from './brands.js';
 import { demoWorkspace } from './fixtures.js';
 
 const KEY = 'tl-workspace-v1', LEGACY = 'autopilot-v1';
@@ -452,7 +453,7 @@ export const ACTIONS = {
       ...('offer' in p ? { offer: { ...was.offer, ...(p.offer || {}) } } : {}), hub: was.hub, checks: was.checks, demo: was.demo });
     const lines = [];
     if (JSON.stringify(next.link) !== JSON.stringify(was.link)) lines.push(['money.link', 'Your money link: ' + linkWords(next.link)]);
-    if (next.tiktokAccount !== was.tiktokAccount) lines.push(['money.tiktok_account', (next.tiktokAccount ? `Your TikTok account type: ${next.tiktokAccount === 'business' ? 'business' : 'personal'}` : 'Your TikTok account type: not chosen')
+    if (next.tiktokAccount !== was.tiktokAccount) lines.push(['money.tiktok_account', (next.tiktokAccount ? `TikTok account type: ${next.tiktokAccount === 'business' ? 'business' : 'personal'}` : 'Your TikTok account type: not chosen')
       + (was.tiktokVerified && !next.tiktokVerified ? '. Your answer that TikTok verified your business was cleared' : '')]);
     else if (next.tiktokVerified !== was.tiktokVerified) lines.push(['money.tiktok_verified', next.tiktokVerified ? 'Your answer: TikTok has verified your business' : 'Your answer: TikTok has not verified your business yet']);
     if (JSON.stringify(next.offer) !== JSON.stringify(was.offer)) lines.push(['money.offer', `Your own small offer: ${next.offer.name ? `"${next.offer.name}"` : 'no name yet'}${next.offer.price ? `, ${next.offer.price}` : ''}`]);
@@ -675,8 +676,151 @@ export const ACTIONS = {
     if (val === undefined) return 'That is not one of the answers.';
     if (t.file.soundAi === val) return '';
     t.file.soundAi = val; commit('studio'); return '';
+  },
+
+  /* ---- Wave 8 (docs/WAVE8-BRIEF.md): brands and accounts. Each returns '' or one plain sentence saying why not (nothing changes
+   * then). brands.js decides every fact these check. Demo: nothing connects or posts; every activity line ends "(demo)". ---- */
+  /** Add a brand: {name, niche, audience, language, timeZone, rules, googleGroup}. */
+  addBrand(x = {}, actor = 'owner') {
+    const b = brandRec({ ...x, id: undefined, ownerId: doc.ownerId, createdAt: undefined, demo: doc.mode === MODE.DEMO, example: false, whatWorks: null });
+    if (!b.name.trim()) return 'Give the brand a name.';
+    if (doc.brands.some(o => o.slug === b.slug || o.name.toLowerCase() === b.name.toLowerCase())) return `There is already a brand called ${b.name}.`;
+    if (!validTz(b.timeZone)) return 'That time zone is not one Tubeline knows. Pick one from the list.';
+    doc.brands.push(b); bAudit(actor, 'brand.add', b.id, `Added the brand ${b.name}`, `#/b/${b.slug}`); commit('brands'); return '';
+  },
+  /** Add an account to a brand: {brandId, platform, handle, platformId}. Refused for a personal handle, a second account of the same
+   *  platform in one brand, or a handle another brand already uses. Starts its 2-week ramp today with suggested times (not fixed). */
+  addAccount(x = {}, actor = 'owner') {
+    const b = B.brandById(doc, x.brandId); if (!b) return 'That brand is no longer in the workspace.';
+    if (!ACCOUNT_PLATFORMS.includes(x.platform)) return 'Pick YouTube, TikTok or Instagram.';
+    const hp = handleProblem(x.handle); if (hp) return hp === 'empty' ? 'Type the account’s handle, for example @yourbrand.' : hp;
+    const h = normHandle(x.handle);
+    const pers = B.personalBlocked(doc, x.platform, h); if (pers) return pers;
+    const same = B.accountOn(doc, b.id, x.platform); if (same) return `${b.name} already has ${aAn(B.ACCOUNT_NAME[x.platform])} account (${B.shownHandle(doc, same)}). One brand has one account on each platform.`;
+    const used = doc.accounts.find(a => a.platform === x.platform && a.handle === h); if (used) return `${h} is already ${B.brandById(doc, used.brandId)?.name || 'another brand'}’s ${B.ACCOUNT_NAME[x.platform]} account.`;
+    const today = new Date().toISOString().slice(0, 10);
+    const a = accountRec({ ownerId: doc.ownerId, brandId: b.id, platform: x.platform, handle: h, platformId: x.platformId, route: 'by-hand', capPerDay: 2, ramp: { startedAt: today },
+      slots: { times: B.SLOT_SUGGESTIONS[x.platform].slice(0, 2), suggestedAt: today, lockedAt: null }, connection: { status: CONN.NONE, demo: doc.mode === MODE.DEMO }, demo: doc.mode === MODE.DEMO });
+    doc.accounts.push(a); bAudit(actor, 'account.add', a.id, `Added ${B.handleWords(a)} to ${b.name}. Nothing was connected`, `#/b/${b.slug}/${a.platform}`); commit('brands'); return '';
+  },
+  /** Pause ONE account (a warning, a limit or his choice); the brand's other accounts keep going. */
+  pauseAccount(id, why = '', actor = 'owner') {
+    const a = B.accountById(doc, id); if (!a) return 'That account is no longer in the workspace.';
+    if (a.paused) return '';
+    a.paused = { at: new Date().toISOString(), why: String(why || 'Paused by you').slice(0, 240) };
+    bAudit(actor, 'account.pause', a.id, `Paused ${B.handleWords(a)}: ${a.paused.why}. Its brand’s other accounts keep going`, link(a)); commit('brands'); return '';
+  },
+  resumeAccount(id, actor = 'owner') {
+    const a = B.accountById(doc, id); if (!a) return 'That account is no longer in the workspace.';
+    if (!a.paused) return '';
+    if (B.isPersonalClash(doc, a)) return B.PERSONAL_RESUME;
+    a.paused = null; bAudit(actor, 'account.resume', a.id, `Started ${B.handleWords(a)} again`, link(a)); commit('brands'); return '';
+  },
+  /** Put a handle on the never-use list. If a brand account has that handle, it is paused at once. */
+  markPersonal(x = {}, actor = 'owner') {
+    if (!ACCOUNT_PLATFORMS.includes(x.platform)) return 'Pick TikTok, Instagram or YouTube.';
+    const hp = handleProblem(x.handle); if (hp) return hp === 'empty' ? 'Type your personal account’s handle, for example @yourname.' : hp;
+    const h = normHandle(x.handle);
+    if (doc.personalAccounts.some(p => p.handle === h)) return `${h} is already on your personal list.`;
+    const pr = personalRec({ ownerId: doc.ownerId, platform: x.platform, handle: h, demo: doc.mode === MODE.DEMO }); doc.personalAccounts.push(pr);
+    /* R73: the handle is shown only in Settings > Your personal accounts, never in the activity (its target is the list entry's id) */
+    bAudit(actor, 'personal.add', pr.id, B.personalAuditWords('add', x.platform), '#/settings/accounts');
+    for (const a of doc.accounts) if (a.handle === h && !a.paused) { a.paused = { at: new Date().toISOString(), why: YOU_MARKED }; bAudit('system', 'account.pause', a.id, `Paused the ${B.ACCOUNT_NAME[a.platform]} account of ${B.brandById(doc, a.brandId)?.name || 'a brand'}: you put its handle on your personal list`, link(a)); }
+    commit('brands'); return '';
+  },
+  unmarkPersonal(id, actor = 'owner') {
+    const i = doc.personalAccounts.findIndex(p => p.id === id); if (i < 0) return 'That handle is no longer on your personal list.';
+    const p = doc.personalAccounts.splice(i, 1)[0]; bAudit(actor, 'personal.remove', p.id, B.personalAuditWords('remove', p.platform), '#/settings/accounts'); commit('brands'); return '';
+  },
+  /** R73: remove a brand account added by mistake (a typo, the wrong account). Its post times go with it; its planned posts are
+   *  cancelled only when cancelPlanned is true (the dialog says so first, brands.removeWords), else it refuses and nothing changes.
+   *  Posted ones stay in the history. An account made from a Wave 1-7 connection changes only in Settings > Connections. Nothing on
+   *  the platform is touched. */
+  removeAccount(id, { cancelPlanned = false } = {}, actor = 'owner') {
+    const a = B.accountById(doc, id); if (!a) return 'That account is no longer in the workspace.';
+    const w = B.removeWords(doc, a); if (w.refuse) return w.refuse;
+    const planned = B.plannedPostsOf(doc, a), n = planned.length;
+    if (n && !cancelPlanned) return `${B.accountLabel(doc, a)} has ${n === 1 ? 'a planned post' : `${n} planned posts`}. Removing it cancels ${n === 1 ? 'it' : 'them'} too: confirm that first.`;
+    const b = B.brandById(doc, a.brandId), gone = new Set(planned.map(p => p.id));
+    for (let i = doc.posts.length - 1; i >= 0; i--) if (gone.has(doc.posts[i].id)) doc.posts.splice(i, 1);
+    doc.accounts.splice(doc.accounts.indexOf(a), 1);
+    bAudit(actor, 'account.remove', a.id, w.done.replace(/\.$/, ''), b ? `#/b/${b.slug}` : '#/brands'); commit('brands'); return '';
+  },
+  /** Accept (fix) an account's post times. Once fixed they stay (owner, 11 Dec 2026). */
+  lockSlots(id, times, actor = 'owner') {
+    const a = B.accountById(doc, id); if (!a) return 'That account is no longer in the workspace.';
+    if (a.slots.lockedAt) return 'These times are already fixed.';
+    const t = times == null ? B.slotsOf(a).times : times, why = B.slotsProblem(a, t); if (why) return why;
+    const today = new Date().toISOString().slice(0, 10);
+    a.slots = { times: [...new Set(t.map(hhmm))].sort(), suggestedAt: a.slots.suggestedAt || today, lockedAt: today };
+    bAudit(actor, 'account.slots', a.id, `Fixed the post times of ${B.handleWords(a)}: ${a.slots.times.join(', ')} (${B.tzWords(B.brandById(doc, a.brandId)?.timeZone)})`, link(a)); commit('brands'); return '';
+  },
+  /** Give a finished video with no brand its brand (once). */
+  assignBrand(finishedId, brandId, actor = 'owner') {
+    const f = fin(finishedId); if (!f) return 'That video is no longer waiting.';
+    if (f.brandId) return 'This video already has its brand. A brand is set once and never changed.';
+    const b = B.brandById(doc, brandId); if (!b) return 'Pick one of your brands.';
+    f.brandId = b.id; bAudit(actor, 'finished.assign', f.id, `Gave “${f.title}” the brand ${b.name}`, `#/approve/${f.id}`); commit('brands'); return '';
+  },
+  /** Stamp a Studio video with its brand (once). */
+  stampVideoBrand(videoId, brandId, actor = 'owner') {
+    const v = vid(videoId); if (!v) return 'That video is no longer in the workspace.';
+    if (v.brandId) return v.brandId === brandId ? '' : 'This video already has its brand. A brand is set once and never changed.';
+    const b = B.brandById(doc, brandId); if (!b) return 'Pick one of your brands.';
+    v.brandId = b.id; bAudit(actor, 'video.brand', v.id, `“${v.title}” belongs to ${b.name}`, `#/studio/${v.id}`); commit('brands'); return '';
+  },
+  /** Edit the captions of a finished video before approval: patch {youtube:{title,description}, tiktok, instagram} (any part). */
+  setCaptions(finishedId, patch = {}) {
+    const f = fin(finishedId); if (!f) return 'That video is no longer waiting.';
+    if (f.state !== 'waiting') return 'This video is approved. Its captions are saved with your approval.';
+    const c = captionSet({ youtube: { ...f.captions.youtube, ...(patch.youtube || {}) }, tiktok: 'tiktok' in patch ? patch.tiktok : f.captions.tiktok, instagram: 'instagram' in patch ? patch.instagram : f.captions.instagram });
+    if (JSON.stringify(c) === JSON.stringify(f.captions)) return '';
+    f.captions = c; f.draftedBy = 'owner'; commit('captions'); return '';
+  },
+  /** Tick or untick a safety-check line only he can tick. */
+  tickCheck(finishedId, lineId, on) {
+    const f = fin(finishedId); if (!f) return 'That video is no longer waiting.';
+    if (f.state !== 'waiting') return 'This video is approved.';
+    if (!/^[a-z0-9-]{1,30}$/.test(String(lineId))) return 'There is no such check.';
+    if (on) f.ticks[lineId] = new Date().toISOString(); else delete f.ticks[lineId];
+    commit('captions'); return '';
+  },
+  /** Reject a finished video: it is removed (not sent back), as he decided. */
+  rejectFinished(finishedId, actor = 'owner') {
+    const i = doc.finished.findIndex(x => x.id === finishedId); if (i < 0) return 'That video is no longer waiting.';
+    const f = doc.finished[i]; if (f.state !== 'waiting') return 'This video is approved, so it can’t be rejected here.';
+    doc.finished.splice(i, 1); bAudit(actor, 'finished.reject', f.id, `Rejected and removed “${f.title}”`, '#/brands'); commit('brands'); return '';
+  },
+  /** Approve a finished video for its brand's accounts. {accountIds, text}: text must be the confirmation's exact words
+   *  (brands.approvalWords). Refuses an account of another brand, a personal or paused account, a failing safety check. Plans one
+   *  post per account at its next free slot (he posts them by hand; nothing is sent). */
+  approveForBrand(finishedId, { accountIds = [], text = '' } = {}, actor = 'owner') {
+    const f = fin(finishedId); if (!f) return 'That video is no longer waiting.';
+    if (f.state !== 'waiting') return 'This video is already approved.';
+    const b = B.brandById(doc, f.brandId); if (!b) return 'Pick this video’s brand first.';
+    const ids = [...new Set(accountIds)]; if (!ids.length) return 'Choose at least one account.';
+    for (const id of ids) {
+      const a = B.accountById(doc, id); if (!a) return 'One of the accounts is no longer in the workspace.';
+      if (a.brandId !== b.id) return `${B.accountLabel(doc, a)} belongs to ${B.brandById(doc, a.brandId)?.name || 'another brand'}. A video goes only to its own brand’s accounts.`;
+      if (B.isPersonalClash(doc, a)) return `${B.accountLabel(doc, a)}: paused and never posted to. ${B.PERSONAL_RESUME}`;
+      if (a.paused) return `${B.handleWords(a)} is paused. Untick it or start it again first.`;
+    }
+    const check = B.safetyCheck(b, f, f.captions, { doc, accountIds: ids });
+    if (!check.ok) return 'The safety check has not passed yet: ' + (check.lines.find(l => !l.ok)?.words || '') + '.';
+    const targets = B.approveTargets(doc, f).filter(t => t.account && ids.includes(t.account.id));
+    if (targets.some(t => t.state !== 'ready')) return `${B.handleWords(targets.find(t => t.state !== 'ready').account)} has no free time in the next 3 days.`;
+    const words = B.approvalWords(doc, f, targets); if (!text || text !== words) return 'The times changed. Look at the confirmation again.';
+    const ap = approvalRec({ ownerId: doc.ownerId, videoId: f.id, brandId: b.id, accountIds: ids, captions: f.captions, when: targets.map(t => ({ accountId: t.account.id, at: t.at })), text: words, checks: check.lines.map(l => ({ id: l.id, ok: l.ok })), actor: 'owner', demo: doc.mode === MODE.DEMO });
+    doc.approvals.push(ap); f.state = 'approved'; f.approvalId = ap.id;
+    for (const t of targets) doc.posts.push(postRec({ ownerId: doc.ownerId, accountId: t.account.id, brandId: b.id, finishedId: f.id, title: f.title, at: t.at, state: 'planned', demo: doc.mode === MODE.DEMO }));
+    bAudit(actor, 'finished.approve', f.id, words, `#/b/${b.slug}`); commit('brands'); return '';
   }
 };
+const fin = (id) => doc.finished.find(x => x.id === id);
+const link = (a) => { const b = B.brandById(doc, a.brandId); return b ? `#/b/${b.slug}/${a.platform}` : '#/brands'; };
+function bAudit(actor, action, target, detail, href) { audit(actor, action, target, detail + (doc.mode === MODE.DEMO ? ' (demo)' : ''), href); }
+function validTz(tz) { try { new Intl.DateTimeFormat('en', { timeZone: tz }); return true; } catch { return false; } }
+
 
 /* ---- Wave 7 words (the activity lines above) ---- */
 const FILE_SOUND_WORDS = { none: 'no voice', voice: 'your own voice', file: 'your audio file' };
@@ -797,7 +941,7 @@ export async function selfCheck() {
     const C = await import('./contracts.js'), F = await import('./fixtures.js');
     /* demo data: no file records anywhere (a "File made" with no file behind it would be untrue) */
     const demo = C.migrate(F.demoWorkspace());
-    ok(demo.schema === C.SCHEMA && C.SCHEMA === 13 && demo.videos.every(v => v.variants.every(t => t.file === null && t.sound === null)) && !JSON.stringify(F.demoWorkspace()).includes('"file":{'), 'Wave 7 / R61: fresh demo data is schema 13 and has no file record and no chosen sound');
+    ok(demo.schema === C.SCHEMA && C.SCHEMA >= 13 && demo.videos.every(v => v.variants.every(t => t.file === null && t.sound === null)) && !JSON.stringify(F.demoWorkspace()).includes('"file":{'), 'Wave 7 / R61: fresh demo data is schema 13 and has no file record and no chosen sound');
     /* fileMade: null when empty, kept and bounded otherwise */
     const fm = C.fileMade({ name: 'x-take-a-v2-demo.mp4', version: 2, sec: 49, bytes: 31.2e6, sound: 'voice', soundAi: 'maybe', savedAt: 'nonsense', picture: '0123456789abcdef0123', demo: true });
     ok(C.fileMade(null) === null && C.fileMade({}) === null && C.fileMade({ name: '' }) === null && fm && fm.version === 2 && fm.sound === 'voice' && fm.soundAi === null && fm.savedAt === null
@@ -806,14 +950,14 @@ export async function selfCheck() {
     const t11 = C.variant({ id: 'var_m1', label: 'A', version: 3, scenes: [{ id: 'sc1', text: 'One.', dur: 4 }] }), v11 = C.video({ id: 'vid_m1', title: 'Migration check', variants: [t11], demo: false });
     const d11 = JSON.parse(JSON.stringify({ ...C.workspace({ videos: [v11] }), schema: 11 })); for (const v of d11.videos) for (const t of v.variants) delete t.file;
     const d12 = C.migrate(JSON.parse(JSON.stringify(d11))), strip = (d) => { const c = JSON.parse(JSON.stringify(d)); delete c.schema; for (const v of c.videos) for (const t of v.variants) delete t.file; return JSON.stringify(c); };
-    const strip13 = (d) => { const c = JSON.parse(strip(d)); for (const v of c.videos) for (const t of v.variants) delete t.sound; return JSON.stringify(c); };
+    const strip13 = (d) => { const c = JSON.parse(strip(d)); for (const v of c.videos) { delete v.brandId; delete v.source; for (const t of v.variants) delete t.sound; } for (const k of ['ownerId', 'brands', 'accounts', 'personalAccounts', 'finished', 'approvals', 'posts']) delete c[k]; return JSON.stringify(c); };   // Wave 8 adds brands (schema 14)
     ok(d12.schema === C.SCHEMA && d12.videos[0].variants[0].file === null && d12.videos[0].variants[0].sound === null && strip13(d12) === strip13(d11), 'Wave 7: migration 11 -> 12 (-> 13) adds file: null (and sound: null) to every take and changes nothing else');
     /* R61: migration 12 -> 13: a take with a file gets the sound that file was made with (it matches as before); others get null */
     const fileRec = { at: '2026-12-10T10:00:00.000Z', version: 3, picture: 'abcdef0123456789', engine: 'w7-1', name: 'migration-check-take-a-v3.mp4', bytes: 1e6, sec: 10, sound: 'file', soundKey: '0123456789abcdef' };
     const d12b = JSON.parse(JSON.stringify({ ...C.workspace({ videos: [C.video({ id: 'vid_m2', title: 'Migration check 2', variants: [C.variant({ id: 'var_m2', label: 'A', version: 3, file: fileRec }), C.variant({ id: 'var_m3', label: 'B' })], demo: false })] }), schema: 12 }));
     for (const v of d12b.videos) for (const t of v.variants) delete t.sound;
     const d13 = C.migrate(JSON.parse(JSON.stringify(d12b))), [m2, m3] = d13.videos[0].variants;
-    ok(d13.schema === 13 && m2.sound?.kind === 'file' && m2.sound.key === fileRec.soundKey && m2.sound.at === fileRec.at && m3.sound === null && JSON.stringify(m2.file) === JSON.stringify(d12b.videos[0].variants[0].file),
+    ok(d13.schema === C.SCHEMA && m2.sound?.kind === 'file' && m2.sound.key === fileRec.soundKey && m2.sound.at === fileRec.at && m3.sound === null && JSON.stringify(m2.file) === JSON.stringify(d12b.videos[0].variants[0].file),
       'R61: migration 12 -> 13 gives a take with a file the sound it was made with, and every other take no chosen sound');
     ok(C.takeSound(null) === null && C.takeSound({ kind: 'music' }) === null && C.takeSound({ kind: 'none', key: 'ffffffffffffffff' }).key === '' && C.takeSound({ kind: 'voice', key: '0123456789abcdef0123' }).key.length === 16, 'R61: takeSound is null when empty or unknown and bounds the key');
     /* the two actions, on a scratch store */
@@ -860,6 +1004,84 @@ export async function selfCheck() {
         && S.get().audit.length === n7 + 1 && T().version === ver7 && V().approvedVariantId === 'var_f1'
         && A.markFileMade('vid_f1', 'var_f1', { ...rec, version: ver7, sound: 'none' }) === '' && A.setFileSoundAi('vid_f1', 'var_f1', 'yes') !== '' && T().file.soundAi === null,
         'R63: setFileSoundAi keeps his answer on a file made with an audio file (Yes, No, Not sure), with no activity line or new version; refused for a file with no audio file'); }
+    /* ---- Wave 8 lead checks: schema 14, migration 13 -> 14 losing nothing, the brand actions and their refusals ---- */
+    {
+      const d13 = JSON.parse(JSON.stringify(C.migrate(F.demoWorkspace()))); d13.schema = 13;
+      for (const k of ['ownerId', 'brands', 'accounts', 'personalAccounts', 'finished', 'approvals', 'posts']) delete d13[k];
+      for (const v of d13.videos) { delete v.brandId; delete v.source; }
+      const d14 = C.migrate(JSON.parse(JSON.stringify(d13)));
+      /* every field of the schema-13 document is still there with the same value */
+      const lost = []; const walk = (a, b, p) => { if (a && typeof a === 'object') { for (const k of Object.keys(a)) walk(a[k], b?.[k], p + '.' + k); } else if (a !== b) lost.push(p); };
+      const { schema: _s, updatedAt: _u, ...keep13 } = d13; walk(keep13, d14, 'doc');
+      const pp = d14.brands.find(b => b.name === 'Pocket Physics (demo)');
+      ok(d14.schema === 14 && !lost.length && pp && d14.accounts.filter(a => a.brandId === pp.id).map(a => a.platform + ':' + a.fromConnection).join() === 'youtube:youtube,tiktok:tiktok' && d14.videos.every(v => v.brandId === pp.id)
+        && d14.brands.length === 3 && d14.accounts.length === 8 && d14.personalAccounts.length === 2 && d14.finished.length === 4,
+        `Wave 8: migration 13 -> 14 keeps every field (${lost.slice(0, 3).join(', ') || 'none lost'}), makes Pocket Physics (demo) from the connections, stamps every video, adds the example brands`);
+      const live13 = JSON.parse(JSON.stringify({ ...C.workspace({ mode: 'live', connections: { youtube: { status: 'connected', account: 'My Channel', channelId: 'UCmine' } }, videos: [C.video({ id: 'vid_l1', title: 'Mine' })] }), schema: 13 }));
+      for (const k of ['brands', 'accounts', 'personalAccounts', 'finished', 'approvals', 'posts', 'ownerId']) delete live13[k];
+      const live14 = C.migrate(live13), noConn = C.migrate({ ...JSON.parse(JSON.stringify(live13)), connections: {} });
+      ok(live14.brands.length === 1 && live14.brands[0].name === 'My Channel' && live14.accounts.length === 1 && live14.accounts[0].platformId === 'UCmine' && live14.videos[0].brandId === live14.brands[0].id
+        && !live14.finished.length && !live14.personalAccounts.length && noConn.brands.length === 0, 'Wave 8: his own workspace gets one brand from his connection (none when nothing is connected) and no example data');
+      ok(C.migrate(JSON.parse(JSON.stringify(d14))).brands.length === 3, 'Wave 8: migrating again adds nothing');
+    }
+    {
+      const S8 = await import('./store.js?brands-selfcheck'), base8 = C.migrate(F.demoWorkspace());
+      await S8.load({ mode: 'live', liveAdapter: { load: async () => JSON.parse(JSON.stringify(base8)), save: async () => {} } }); S8.get().mode = 'demo';
+      const A = S8.ACTIONS, D = () => S8.get(), Bm = await import('./brands.js'), ug = Bm.brandBySlug(D(), 'untold-games'), hf = Bm.brandBySlug(D(), 'home-fit');
+      const n0 = D().audit.length, nb = D().brands.length;
+      ok(A.addBrand({ name: '' }) !== '' && A.addBrand({ name: 'untold games (EXAMPLE)' }) !== '' && A.addBrand({ name: 'Space Bites', timeZone: 'Mars/Olympus' }) !== '' && D().brands.length === nb && D().audit.length === n0, 'Wave 8: addBrand refuses no name, a name in use, an unknown time zone');
+      ok(A.addBrand({ name: 'Space Bites', niche: 'Space facts', timeZone: 'Europe/London', rules: 'general' }) === '' && D().brands.length === nb + 1 && D().audit.at(-1).detail === 'Added the brand Space Bites (demo)', 'Wave 8: addBrand adds a brand');
+      const sb = Bm.brandBySlug(D(), 'space-bites'), na = D().accounts.length;
+      ok(A.addAccount({ brandId: sb.id, platform: 'tiktok', handle: '@Your.Personal.TT' }) === '@your.personal.tt is your personal TikTok account. Tubeline never uses it.'
+        && A.addAccount({ brandId: sb.id, platform: 'instagram', handle: 'your.personal.tt' }) !== '' && A.addAccount({ brandId: ug.id, platform: 'tiktok', handle: '@another.ug' }).includes('already has a TikTok account')
+        && A.addAccount({ brandId: sb.id, platform: 'tiktok', handle: '@untoldgames.ex' }).includes('already') && A.addAccount({ brandId: sb.id, platform: 'facebook', handle: '@x' }) !== '' && A.addAccount({ brandId: sb.id, platform: 'tiktok', handle: ' ' }) !== ''
+        && A.addAccount({ brandId: 'brand_nope', platform: 'tiktok', handle: '@x' }) !== '' && D().accounts.length === na, 'Wave 8: addAccount refuses a personal handle (any platform), a second account of one platform, a handle in use, an unknown platform or brand, no handle');
+      { const ph = 'is your personal', na0 = D().accounts.length;
+        ok(A.addAccount({ brandId: sb.id, platform: 'instagram', handle: 'https://www.instagram.com/your.personal.ig/' }).includes(ph) && A.addAccount({ brandId: sb.id, platform: 'instagram', handle: 'instagram.com/Your.Personal.IG?igsh=x' }).includes(ph)
+          && A.addAccount({ brandId: sb.id, platform: 'tiktok', handle: 'https://www.tiktok.com/@your.personal.tt?lang=en' }).includes(ph) && A.addAccount({ brandId: sb.id, platform: 'instagram', handle: '@your.personal.ig?igsh=x' }) === C.HANDLE_ONLY
+          && A.addAccount({ brandId: sb.id, platform: 'tiktok', handle: 'm.tiktok.com/@your.personal.tt/' }).includes(ph) && D().accounts.length === na0, 'R71: a personal handle pasted as a profile link (any form) is refused with the same sentence');
+        ok(['https://evil.example/x', 'a@b', 'youtube.com/channel/UC123', 'name:x', '@a/b'].every(h => A.addAccount({ brandId: sb.id, platform: 'instagram', handle: h }) === 'Type the handle only, like @name.')
+          && A.markPersonal({ platform: 'tiktok', handle: 'a/b' }) === 'Type the handle only, like @name.' && D().accounts.length === na0, 'R71: anything that is not a handle once cleaned is refused with one plain sentence');
+        ok(A.markPersonal({ platform: 'instagram', handle: 'https://www.instagram.com/your.personal.ig/' }).includes('already on your personal list'), 'R71: Mark as personal cleans a link the same way'); }
+      ok(A.addAccount({ brandId: sb.id, platform: 'tiktok', handle: 'SpaceBites' }) === '' && D().accounts.length === na + 1, 'Wave 8: addAccount adds one');
+      const sa = Bm.accountOn(D(), sb.id, 'tiktok');
+      ok(sa.handle === '@spacebites' && sa.personal === false && sa.ramp.startedAt && Bm.capToday(sa).cap === 1 && !sa.slots.lockedAt && sa.slots.times.length && sa.connection.status === 'not_connected', 'Wave 8: a new account starts its ramp (1 a day), has suggested times not yet fixed, and is not connected');
+      ok(A.lockSlots(sa.id, ['08:00', '12:00']) !== '' && A.lockSlots(sa.id, ['12:00', '13:00']) !== '' && A.lockSlots(sa.id, ['12:00', '18:00']) === '' && Bm.accountOn(D(), sb.id, 'tiktok').slots.lockedAt && A.lockSlots(sa.id, ['13:00']) !== '', 'Wave 8: lockSlots refuses quiet hours and short gaps, then fixes the times for good');
+      const ugtt = Bm.accountOn(D(), ug.id, 'tiktok'), ugyt = Bm.accountOn(D(), ug.id, 'youtube');
+      ok(A.pauseAccount(ugtt.id, 'A warning from TikTok (demo)') === '' && Bm.accountOn(D(), ug.id, 'tiktok').paused && !Bm.accountOn(D(), ug.id, 'youtube').paused && Bm.capToday(Bm.accountOn(D(), ug.id, 'tiktok')).cap === 0, 'Wave 8: pauseAccount pauses only that account');
+      ok(A.resumeAccount(ugtt.id) === '' && !Bm.accountOn(D(), ug.id, 'tiktok').paused, 'Wave 8: resumeAccount');
+      ok(A.markPersonal({ platform: 'tiktok', handle: '' }) !== '' && A.markPersonal({ platform: 'tiktok', handle: '@your.personal.tt' }) !== '' && A.markPersonal({ platform: 'youtube', handle: ugyt.handle }) === ''
+        && Bm.accountOn(D(), ug.id, 'youtube').paused && A.resumeAccount(ugyt.id).includes('personal'), 'Wave 8: markPersonal refuses empty or listed handles; a brand account with that handle is paused and can’t start again');
+      const pid = D().personalAccounts.find(p => p.handle === ugyt.handle).id;
+      ok(A.unmarkPersonal(pid) === '' && A.resumeAccount(ugyt.id) === '' && !Bm.accountOn(D(), ug.id, 'youtube').paused, 'Wave 8: unmarkPersonal, then the account can start again');
+      const f = D().finished.find(x => x.id === 'fin_ug_43'), tt0 = f.captions.tiktok, un = D().finished.find(x => x.id === 'fin_none_1402');
+      ok(A.assignBrand(f.id, hf.id) !== '' && A.assignBrand(un.id, 'brand_nope') !== '' && A.assignBrand(un.id, hf.id) === '' && D().finished.find(x => x.id === un.id).brandId === hf.id && A.assignBrand(un.id, ug.id) !== '', 'Wave 8: assignBrand only once, only a real brand');
+      ok(A.stampVideoBrand('vid_d6', ug.id) !== '' && D().videos.find(v => v.id === 'vid_d6').brandId !== ug.id, 'Wave 8: a stamped video keeps its brand');
+      const igs = Bm.accountsOf(D(), ug.id).map(a => a.id), tg = () => Bm.approveTargets(D(), D().finished.find(x => x.id === f.id)), words = () => Bm.approvalWords(D(), D().finished.find(x => x.id === f.id), tg());
+      ok(A.approveForBrand(f.id, { accountIds: igs, text: words() }).startsWith('The safety check has not passed yet') && D().finished.find(x => x.id === f.id).state === 'waiting', 'Wave 8: approveForBrand refuses until the ticks are given');
+      for (const l of Bm.safetyCheck(ug, f, f.captions).lines.filter(l => l.tick)) A.tickCheck(f.id, l.id, true);
+      ok(A.approveForBrand(f.id, { accountIds: [...igs, Bm.accountOn(D(), hf.id, 'youtube').id], text: words() }).includes('belongs to Home Fit Basics (example)') && A.approveForBrand(f.id, { accountIds: igs, text: 'Approve' }) !== '' && A.approveForBrand(f.id, { accountIds: [] }) !== '', 'Wave 8: approveForBrand refuses another brand’s account, wrong confirmation words, no accounts');
+      ok(A.setCaptions(f.id, { tiktok: 'The 43rd Games for kids (fan-made). Not affiliated.' }) === '' && A.approveForBrand(f.id, { accountIds: igs, text: words() }).includes('for kids') && A.setCaptions(f.id, { tiktok: tt0 }) === '', 'Wave 8: editing a caption re-runs the check live (kid words stop it)');
+      A.pauseAccount(igs[2], 'test'); ok(A.approveForBrand(f.id, { accountIds: igs, text: words() }).includes('paused'), 'Wave 8: approveForBrand refuses a paused account'); A.resumeAccount(igs[2]);
+      const np = D().posts.length, r = A.approveForBrand(f.id, { accountIds: igs, text: words() }), ap = D().approvals.at(-1);
+      ok(r === '' && D().finished.find(x => x.id === f.id).state === 'approved' && ap.accountIds.length === 3 && ap.text.includes('@untoldgames.ex') && ap.text.includes('@untold.games.ex') && D().posts.length === np + 3 && D().audit.at(-1).detail.endsWith('(demo)')
+        && A.setCaptions(f.id, { tiktok: 'x' }) !== '' && A.rejectFinished(f.id) !== '', `Wave 8: approveForBrand saves the approval with its exact words, plans 3 posts, locks the captions (${r || 'ok'})`);
+      const nf = D().finished.length; ok(A.rejectFinished('fin_hf_bed') === '' && D().finished.length === nf - 1, 'Wave 8: rejectFinished removes the video');
+      /* R73: the handle check, the activity lines of his personal list, removing an account added by mistake */
+      { const na1 = D().accounts.length, np1 = D().personalAccounts.length;
+        ok(A.markPersonal({ platform: 'instagram', handle: '@your..personal.ig' }) === C.HANDLE_DOTS && A.addAccount({ brandId: sb.id, platform: 'instagram', handle: 'your.personal.ig?x' }) === C.HANDLE_ONLY
+          && A.addAccount({ brandId: sb.id, platform: 'instagram', handle: 'name#1' }) === C.HANDLE_ONLY && D().accounts.length === na1 && D().personalAccounts.length === np1, 'R73: two full stops in a row, and ? or # in plain text, are refused by the actions');
+        const pl = D().audit.filter(e => e.action === 'personal.add' || e.action === 'personal.remove');
+        ok(pl.length >= 2 && pl.every(e => !/@/.test(e.detail + e.target)) && pl.some(e => e.detail === 'Marked a YouTube handle as personal: never used (demo)') && pl.some(e => e.detail === 'Took a YouTube handle off your personal list (demo)'), 'R73: the activity never names a handle on his personal list');
+        ok(A.addAccount({ brandId: ug.id, platform: 'instagram', handle: '@x.ig' }) === `Untold Games (example) already has an Instagram account (${Bm.accountOn(D(), ug.id, 'instagram').handle}). One brand has one account on each platform.`, 'R73: “an Instagram account”');
+        const sa2 = Bm.accountOn(D(), sb.id, 'tiktok'), ppyt = Bm.accountOn(D(), Bm.brandBySlug(D(), 'pocket-physics').id, 'youtube');
+        D().posts.push(C.brandPost({ accountId: sa2.id, brandId: sb.id, title: 'x', at: new Date(Date.now() + 864e5).toISOString(), state: 'planned' }));
+        const n2 = D().accounts.length, a0 = D().audit.length;
+        ok(A.removeAccount('acct_nope') !== '' && A.removeAccount(ppyt.id).includes('Settings > Connections') && A.removeAccount(sa2.id).includes('a planned post') && D().accounts.length === n2 && D().audit.length === a0, 'R73: removeAccount refuses an unknown or connection account, and planned posts unless they are cancelled too');
+        ok(A.removeAccount(sa2.id, { cancelPlanned: true }) === '' && D().accounts.length === n2 - 1 && !Bm.accountById(D(), sa2.id) && !D().posts.some(p => p.accountId === sa2.id && p.state === 'planned')
+          && D().audit.at(-1).action === 'account.remove' && D().audit.at(-1).detail === 'Removed TikTok @spacebites from Space Bites and cancelled its planned post. Nothing on TikTok was touched (demo)', 'R73: removeAccount removes it and cancels its planned posts in the same press');
+        ok(A.addAccount({ brandId: sb.id, platform: 'tiktok', handle: '@spacebites' }) === '', 'R73: after removing it, the right account can be added'); }
+    }
   } catch (e) { fail.push('Wave 7 lead self check stopped: ' + (e?.message || e)); }
   return { ok: !fail.length, pass, fail };
 }

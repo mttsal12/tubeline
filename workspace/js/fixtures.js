@@ -13,7 +13,7 @@
  * hook and over 60 seconds, yet the most viewed). Dates are calendar days in local time (never UTC slices, which put an evening
  * post on the next day).
  */
-import { workspace, video, publishJob, analyticsSnapshot, auditEvent, idea, liveState, experiment, CONN } from './contracts.js';
+import { workspace, video, publishJob, analyticsSnapshot, auditEvent, idea, liveState, experiment, CONN, ymdIn, zonedIso, addBrands } from './contracts.js';
 
 const DAY = 864e5, HOUR = 36e5;
 
@@ -273,7 +273,8 @@ export function demoWorkspace() {
     auditEvent({ at: ago(3.2), actor: 'system', action: 'analytics.refresh', target: 'channel', detail: 'Channel numbers refreshed for the last 28 days (demo)', link: '#/live?range=28d' })
   ];
   demoVideoMoney(videos, publishJobs);
-  return workspace({
+  /* Wave 8: the brands (Pocket Physics from the connections above, the two example brands), as migration 13 -> 14 gives them */
+  return addBrands(workspace({
     mode: 'demo',
     shortsPlan: demoShortsPlan(ref), money: demoMoney(ref),
     profile: { name: '', niche: 'Everyday science explained', subtopics: ['physics', 'biology', 'space'], audience: 'Curious adults, English', format: 'short', platforms: ['youtube', 'tiktok'], lengthSec: 45, cadencePerWeek: 2, budgetPerVideo: 5, budgetPerMonth: 40 },
@@ -285,5 +286,90 @@ export function demoWorkspace() {
     },
     plan: { start: localYmd(ref - 24 * DAYMS), ticks: { w1a: 1, w1b: 1, w1c: 1, w1d: 1, n1: 1, w2a: 1, w2b: 1, w2c: 1, w2d: 1, w3a: 1, w5b: 1, w3c: 1, s2: 1, w3b: 1, v4: 1 } },
     ideas, videos, publishJobs, analytics: H.analytics, audit, experiments: H.experiments, metaEdits: [], live: liveState(H.live)
-  });
+  }));
+}
+
+/* ---------- Wave 8 (docs/WAVE8-BRIEF.md "Example data"): brands and accounts ----------
+ * The demo's own channel becomes the brand "Pocket Physics (demo)" (its YouTube channel and TikTok account, no Instagram yet), and
+ * two made-up example brands show a network of accounts: "Untold Games (example)" (fan lore, fan-made, never canon) and "Home Fit
+ * Basics (example)" (beginner home fitness, strict health-claim checks), 3 accounts each. Every handle, id and number is MADE UP
+ * and labelled. No hashtags in any caption (the owner: "lets try and get on the feed first"). Posts are today's, in each brand's own
+ * time zone; they are relative to the moment the demo data is made. Called by contracts.js (migration 13 -> 14 and
+ * brandsFromConnections) with the workspace document being built. */
+export const DEMO_BRAND_IDS = Object.freeze({ pp: 'brand_pocket_physics', ug: 'brand_untold_games', hf: 'brand_home_fit' });
+export const EXAMPLE_WORDS = 'Example: a made-up brand. Nothing here is real or sent anywhere.';
+export function demoBrandsSeed(w = {}, ref = Date.now()) {
+  const owner = w.ownerId || 'owner_demo', dayAgo = (d) => localYmd(ref - d * DAY), { pp, ug, hf } = DEMO_BRAND_IDS;
+  const an = Array.isArray(w.analytics) ? w.analytics : [], ch = an.find(a => a.id === 'an_ch28')?.metrics || {}, tk = an.find(a => a.id === 'an_tk_acct')?.metrics || {};
+  const tkViews = an.filter(a => a.platform === 'tiktok' && a.scope === 'video' && a.metrics?.views != null).reduce((m, a) => (m[a.videoId] = Math.max(m[a.videoId] || 0, a.metrics.views), m), {});
+  const asOf = an.find(a => a.id === 'an_ch28')?.fetchedAt || new Date(ref).toISOString();
+  const ptz = w.profile?.timezone || tz();
+  const legacy = { id: pp, ownerId: owner, name: 'Pocket Physics (demo)', slug: 'pocket-physics', logo: { initials: 'PP', colour: '#C70028', shape: 'round' }, niche: w.profile?.niche || 'Everyday science explained',
+    audience: 'Curious adults (demo)', language: 'English', timeZone: ptz, rules: 'general', googleGroup: 'Google login 1', createdAt: new Date(ref - 60 * DAY).toISOString(),
+    fingerprint: { voice: 'This browser’s own voice (demo)', music: 'None', look: 'Bold captions over simple diagrams', scriptShape: 'Question, three steps, answer' },
+    whatWorks: { line: 'Question openings and evening posts tended to do better (demo numbers, 12 Shorts).', n: 12, source: 'demo', chart: [{ label: 'Question', value: 1640 }, { label: 'Statement', value: 1120 }] }, demo: true };
+  const legacyNumbers = {
+    youtube: { source: 'demo', asOf, followers: (ch.subscribersGained || 0) + (ch.subscribersPrev || 0), followers28: ch.subscribersGained ?? null, viewsToday: null, views7: null, views28: ch.views ?? null, viewsStart: (ch.views || 0) + (ch.viewsPrev || 0) || null },
+    tiktok: { source: 'demo', asOf, followers: tk.followers ?? null, followers28: null, viewsToday: null, views7: null, views28: null, viewsStart: Object.values(tkViews).reduce((a, b) => a + b, 0) || null } };
+  const B = (x) => ({ ownerId: owner, demo: true, example: true, createdAt: new Date(ref - 40 * DAY).toISOString(), ...x });
+  const brands = [
+    B({ id: ug, name: 'Untold Games (example)', slug: 'untold-games', logo: { initials: 'UG', colour: '#8B3F99', shape: 'cut' }, niche: 'Fan lore: the untold Hunger Games years. Fan-made, for fans.',
+      audience: 'Fans of the books and films. Never “for kids” or “for everyone”. Made for kids: No.', language: 'English', timeZone: 'America/New_York', rules: 'fan-lore', googleGroup: 'Google login 1',
+      fingerprint: { voice: 'One AI narrator voice, labelled AI (example)', music: 'Own orchestral bed (example)', look: 'Blocky game-style 3D, own characters, no Roblox logo', scriptShape: 'Year, arena, twist, fan-made ending' },
+      notAffiliated: 'Fan-made. Not affiliated with or endorsed by Lionsgate, Suzanne Collins, Scholastic or Roblox.',
+      whatWorks: { line: 'Videos that name the Games year in the first line kept more viewers past 3 seconds (example numbers, 9 videos).', n: 9, chart: [{ label: 'Year first', value: 71 }, { label: 'Other', value: 58 }] } }),
+    B({ id: hf, name: 'Home Fit Basics (example)', slug: 'home-fit', logo: { initials: 'HF', colour: '#0F7B7D', shape: 'round' }, niche: 'Beginner workouts at home, with diet basics',
+      audience: 'Adult beginners and people trying to lose weight. Every claim has a source; no fast weight-loss promises.', language: 'English', timeZone: 'America/Chicago', rules: 'health', googleGroup: 'Google login 1',
+      fingerprint: { voice: 'Bright coach narrator (example)', music: 'Light beat bed (example)', look: 'An animated figure shows each move', scriptShape: 'Move, why it works, source' },
+      whatWorks: { line: 'Morning posts on TikTok got about twice the views of evening posts (example numbers, 14 videos).', n: 14, chart: [{ label: 'Morning', value: 3900 }, { label: 'Evening', value: 1900 }] } })
+  ];
+  /* spark: views per day for the last 14 days (made up) */
+  const sp = (start, step, wob = 0) => Array.from({ length: 14 }, (_, i) => Math.max(0, Math.round(start + step * i + (i % 3 === 0 ? -wob : wob))));
+  const A = (x) => ({ ownerId: owner, demo: true, example: true, connection: { status: 'connected', demo: true }, createdAt: new Date(ref - 40 * DAY).toISOString(), ...x, numbers: { source: 'example', asOf: new Date(ref - 2 * HOUR).toISOString(), ...x.numbers } });
+  const accounts = [
+    A({ id: 'acct_ug_yt', brandId: ug, platform: 'youtube', handle: '@untoldgames.example', platformId: 'UCexample0000000000000001', capPerDay: 2, ramp: { startedAt: dayAgo(16) }, slots: { times: ['09:30', '15:00'], suggestedAt: dayAgo(16), lockedAt: dayAgo(15) },
+      numbers: { followers: 212, followers28: 168, viewsToday: 4100, views7: 23800, views28: 61000, viewsStart: 64800, spark: sp(1200, 230, 150) } }),
+    A({ id: 'acct_ug_tt', brandId: ug, platform: 'tiktok', handle: '@untoldgames.ex', platformId: 'example-open-id-ug', capPerDay: 2, ramp: { startedAt: dayAgo(16) }, slots: { times: ['12:30', '18:00'], suggestedAt: dayAgo(16), lockedAt: dayAgo(15) },
+      numbers: { followers: 1480, followers28: 1190, viewsToday: 9600, views7: 51200, views28: 132000, viewsStart: 141500, spark: sp(3000, 480, 300) } }),
+    A({ id: 'acct_ug_ig', brandId: ug, platform: 'instagram', handle: '@untold.games.ex', platformId: 'example-ig-user-ug', capPerDay: 2, ramp: { startedAt: dayAgo(3) }, slots: { times: ['19:00'], suggestedAt: dayAgo(3), lockedAt: null },
+      numbers: { followers: 96, followers28: 96, viewsToday: 700, views7: 3100, views28: 3100, viewsStart: 3100, spark: [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 600, 900, 700] } }),
+    A({ id: 'acct_hf_yt', brandId: hf, platform: 'youtube', handle: '@homefitbasics.example', platformId: 'UCexample0000000000000002', capPerDay: 3, ramp: { startedAt: dayAgo(38) }, slots: { times: ['09:00', '13:30', '18:00'], suggestedAt: dayAgo(38), lockedAt: dayAgo(37) },
+      numbers: { followers: 318, followers28: 141, viewsToday: 5200, views7: 30400, views28: 118000, viewsStart: 162000, spark: sp(3600, 120, 400) } }),
+    A({ id: 'acct_hf_tt', brandId: hf, platform: 'tiktok', handle: '@homefitbasics.ex', platformId: 'example-open-id-hf', capPerDay: 2, ramp: { startedAt: dayAgo(38) }, slots: { times: ['11:00', '16:30'], suggestedAt: dayAgo(38), lockedAt: dayAgo(37) },
+      numbers: { followers: 2210, followers28: 820, viewsToday: 7400, views7: 44900, views28: 171000, viewsStart: 233000, spark: sp(5400, 160, 500) } }),
+    A({ id: 'acct_hf_ig', brandId: hf, platform: 'instagram', handle: '@home.fit.basics.ex', platformId: 'example-ig-user-hf', capPerDay: 2, ramp: { startedAt: dayAgo(38) }, slots: { times: ['12:00', '20:00'], suggestedAt: dayAgo(38), lockedAt: dayAgo(37) },
+      health: { state: 'check', why: 'The weekly Account Status check in the Instagram app is due (example).', at: new Date(ref - 5 * HOUR).toISOString() },
+      numbers: { followers: 540, followers28: 210, viewsToday: 1900, views7: 9800, views28: 37000, viewsStart: 52000, spark: sp(1100, 60, 200) } })
+  ];
+  /* today's posts, in each brand's own time zone: a slot that has passed is 'posted', except the first one still to come within the hour */
+  const posts = [], plan = { acct_ug_yt: ['The 43rd Games: the flooded arena (fan-made)', 'The 22nd Games: the glass desert (fan-made)'], acct_ug_tt: ['The 43rd Games: the flooded arena (fan-made)', 'The 22nd Games: the glass desert (fan-made)'],
+    acct_ug_ig: ['The 43rd Games: the flooded arena (fan-made)'], acct_hf_yt: ['Wall push-ups, step by step', 'How much water? What the sources say', 'A 5-minute stretch before bed'],
+    acct_hf_tt: ['Wall push-ups, step by step', 'How much water? What the sources say'], acct_hf_ig: ['Wall push-ups, step by step', 'How much water? What the sources say'] };
+  for (const a of accounts) {
+    const b = brands.find(x => x.id === a.brandId), day = ymdIn(b.timeZone, ref);
+    a.slots.times.forEach((t, i) => { const at = zonedIso(day, t, b.timeZone); if (!plan[a.id][i]) return;
+      posts.push({ id: `post_${a.id}_${i}`, ownerId: owner, accountId: a.id, brandId: a.brandId, title: plan[a.id][i], at, state: Date.parse(at) < ref - HOUR ? 'posted' : 'planned', demo: true, example: true }); });
+  }
+  const F = (x) => ({ ownerId: owner, demo: true, example: true, draftedBy: 'demo', ...x });
+  const finished = [
+    F({ id: 'fin_ug_43', brandId: ug, source: 'folder', fileName: 'untold-43rd-flooded-city.mp4', title: 'What happened in the 43rd Hunger Games? (fan-made)', lengthSec: 72, year: 43, aiVoice: true, aiVisuals: true,
+      series: { name: 'The 43rd Games', part: 1, of: 2 }, cover: { text: 'THE 43RD GAMES', hue: 285 }, madeAt: new Date(ref - 50 * 60e3).toISOString(),
+      facts: [{ text: 'Tributes are chosen at the reaping, one boy and one girl from each district.', kind: 'official', source: 'The Hunger Games (novel), chapter 1' }, { text: 'The 43rd arena was a flooded city.', kind: 'fan-made' }, { text: 'The victor was Mara of District 7.', kind: 'fan-made' }],
+      captions: { youtube: { title: 'What happened in the 43rd Hunger Games? Part 1 (fan-made)', description: 'A fan-made story of the 43rd Games: the flooded city arena. The arena and the victor are invented by fans; official facts are stated as facts. Fan-made. Not affiliated with or endorsed by Lionsgate, Suzanne Collins, Scholastic or Roblox.' },
+        tiktok: 'The 43rd Hunger Games nobody told you about, part 1. A fan-made story: invented events, labelled in the video. Not affiliated with Lionsgate, Suzanne Collins or Scholastic.',
+        instagram: 'The 43rd Games, fan-made: a flooded city arena and the tribute who learned to swim in the dark. Invented events, clearly labelled. Not affiliated with Lionsgate, Suzanne Collins or Scholastic.' } }),
+    F({ id: 'fin_hf_bed', brandId: hf, source: 'folder', fileName: 'homefit-3-moves-bed.mp4', title: '3 beginner moves you can do next to your bed', lengthSec: 64, aiVoice: true, aiVisuals: true, cover: { text: '3 MOVES BY YOUR BED', hue: 178 }, madeAt: new Date(ref - 2.4 * HOUR).toISOString(),
+      facts: [{ text: 'Adults need at least 150 minutes of moderate activity a week.', kind: 'claim', source: 'CDC physical activity guidelines (example source)' }, { text: 'Muscle-strengthening work twice a week is recommended.', kind: 'claim', source: 'WHO guidelines on physical activity (example source)' }],
+      captions: { youtube: { title: '3 beginner moves you can do next to your bed', description: 'Start small: three moves, no equipment. Sources: CDC and WHO activity guidelines. Talk to your doctor before starting if you have a health condition.' },
+        tiktok: 'No gym, no gear: 3 moves next to your bed. Sources in the video.', instagram: 'Three beginner moves you can do next to your bed. Sources shown in the video (CDC, WHO).' } }),
+    F({ id: 'fin_hf_band', brandId: hf, source: 'folder', fileName: 'homefit-band-small-room.mp4', title: 'A resistance band workout for small rooms', lengthSec: 69, paid: true, aiVoice: true, aiVisuals: true, cover: { text: 'ONE BAND, SMALL ROOM', hue: 190 }, madeAt: new Date(ref - 26 * HOUR).toISOString(),
+      facts: [{ text: 'Resistance bands can be used for muscle-strengthening exercise.', kind: 'claim', source: 'NHS strength exercises page (example source)' }, { text: 'Burn fat in 7 days with this band.', kind: 'claim' }],
+      captions: { youtube: { title: 'A resistance band workout for small rooms', description: 'Ad: I earn from the band link on my profile. A 6-move band workout for a small room. Source: NHS strength exercises.' },
+        tiktok: 'Ad: I earn from the band link in my profile. 6 moves, one band, a small room. Burn fat in 7 days!', instagram: 'Six moves, one band, a small room. Link in bio.' } }),
+    F({ id: 'fin_none_1402', brandId: '', source: 'folder', fileName: 'export_1402.mp4', title: 'export_1402.mp4', lengthSec: 63, cover: { text: '', hue: 0 }, madeAt: new Date(ref - 9 * 60e3).toISOString(), draftedBy: '' })
+  ];
+  const personal = [{ id: 'pers_demo_tt', ownerId: owner, platform: 'tiktok', handle: '@your.personal.tt', demo: true }, { id: 'pers_demo_ig', ownerId: owner, platform: 'instagram', handle: '@your.personal.ig', demo: true }];
+  return { legacy, legacyHandles: { youtube: DEMO_CHANNEL.handle }, legacyStart: dayAgo(60), legacyNumbers,
+    legacySlots: { youtube: { times: ['17:00'], suggestedAt: dayAgo(60), lockedAt: dayAgo(59) }, tiktok: { times: ['18:30'], suggestedAt: dayAgo(60), lockedAt: dayAgo(59) } },
+    brands, accounts, personal, finished, posts };
 }

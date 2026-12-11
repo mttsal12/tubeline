@@ -10,7 +10,7 @@ import { ICONS, videoCover, coverWords, videoFormat, videoTarget, answerWords, p
   nextUploads, automationState, AUTO_STOPPED, autoWaiting, pausedLeft, jobFor, jobStateWords, windowWords, PUB_WORDS, PROVIDER_WORDS,
   jobIsCurrent, prevPeriod, jobTake, jobVersionWords, jobCover, jobCoverWords, jobOnWord, jobOnWordHtml, jobsOut, earlierOut, placeLines, stillGoing, approvedTake,
   plainZones, snapChannel, liveFreshness, sendTargets, autoConnFix, isAutoJob, autoStatusHtml, titleShared, uploadName, approvalGoneWords, approvedPlaceStates, placeProblemNext, autoNext, jobTakeWords, capWeekWords } from '../shell.js';
-import { PLATFORM_NAMES } from '../contracts.js';
+import { PLATFORM_NAMES, TIKTOK_NOT_SCHEDULED } from '../contracts.js';
 import { STAGES, VIDEO_STAGE, SETUP_FIELDS, CONN } from '../contracts.js';
 import { demoWorkspace } from '../fixtures.js';
 import { seedFor, estimate as productionEstimate, requestState, requestParts, takeStatusWords } from '../production-demo.js';
@@ -22,6 +22,8 @@ import { PLAN } from '../plan-data.js';
 /* Wave 7: whether an approved take's video file is up to date is export.js fileState's answer, and its words export.js fileWords',
  * through publish-demo.js (fileJudge, fileWordsOf): the same as Studio's Video file card and Publishing. */
 import * as PUB from '../publish-demo.js';
+/* Wave 8: brands and accounts (brands.js decides every fact; this card only points to the Brands home) */
+import * as BR from '../brands.js';
 
 const DAY = 864e5;
 /** Two titles that read the same (case, quotes and spaces aside). */
@@ -213,6 +215,20 @@ function bandHtml(doc, na) {
     <div class="actions"><a class="btn btn-lg btn-onred" href="${na.href}" data-focus="next">${na.cta}${raw(ICONS.chev)}</a></div>
   </section>`;
 }
+/** R71: Needs your attention's rows for the brands, from brands.needsYou (the one list): one row per brand with something waiting
+ *  (best growing first), naming its first items, and one row for finished videos with no brand yet. Read only. */
+function brandAttention(doc) {
+  let ny; try { ny = BR.needsYou(doc); } catch (e) { console.warn('brands.needsYou', e); return []; }
+  const rows = [];
+  if (ny.unassigned.length) { const k = ny.unassigned.length;
+    rows.push({ key: 'brand-assign', title: `${k === 1 ? 'A finished video has' : `${k} finished videos have`} no brand yet`, detail: `${ny.unassigned.map(i => i.text).join(' · ')}. Nothing can happen to ${k === 1 ? 'it' : 'them'} until you pick one; a brand is set once and never changed.`, link: ny.unassigned[0].link, kind: 'warn', icon: 'alert', label: 'Pick its brand' }); }
+  for (const b of BR.growthOrder(doc)) {
+    const list = ny.byBrand.get(b.id) || [], n = list.length; if (!n) continue;
+    const bad = list.some(i => i.kind === 'personal' || i.kind === 'post');
+    rows.push({ key: 'brand', about: 'brand:' + b.id, title: `${b.name}: ${n} ${n === 1 ? 'thing needs' : 'things need'} you`, detail: list.slice(0, 3).map(i => i.text).join(' · ') + (n > 3 ? ` · and ${n - 3} more on its page` : ''), link: `#/b/${b.slug}`, kind: bad ? 'bad' : 'warn', icon: 'alert', label: 'Open the brand' });
+  }
+  return rows;
+}
 /** R24: the thing "Your next step" shows is not listed here again (it repeated the red box word for word): matched by what
  *  it is about (shell.js attention() `about`, nextAction `about`), and the count says how many OTHER things need him. */
 function attentionHtml(doc, na) {
@@ -220,15 +236,22 @@ function attentionHtml(doc, na) {
    * problem) is not a setup step, so it is listed even then: it stops the numbers and the uploads now */
   const all = attention(doc).filter(i => !firstSetupOpen(doc) || i.icon !== 'plug' || (i.key === 'connect' && i.kind === 'bad'));
   /* Wave 7: a TikTok post waiting for his phone whose file is not up to date says to make it first, as the next step does */
-  const items = (na?.about ? all.filter(i => i.about !== na.about) : all).map(i => { if (i.key !== 'phone') return i; const w = phoneFileWords(doc, i.about); return w ? { ...i, detail: `${w} ${i.detail || ''}`.trim() } : i; }), shown = items.length < all.length;
-  const n = items.length, sub = n ? `${n}${shown ? ' more' : ''} ${n === 1 ? 'thing' : 'things'}${shown ? ' after your next step above' : ''}${n > 1 ? ', most urgent first' : ''}`
+  const items0 = (na?.about ? all.filter(i => i.about !== na.about) : all).map(i => { if (i.key !== 'phone') return i; const w = phoneFileWords(doc, i.about); return w ? { ...i, detail: `${w} ${i.detail || ''}`.trim() } : i; }), shown = items0.length < all.length;
+  /* R71: what the brands need (brands.needsYou, the list the Brands home, the switcher and the Approve badge read) is listed here
+   * too, one row per brand: "Nothing else needs you" sat beside "Approve: 3 waiting" and brands that each needed him */
+  const items = [...items0, ...brandAttention(doc)];
+  /* R72: the count is of THINGS, not rows: a brand's row holds all its things, so its share is brands.needsYou's count (the number
+   * the Brands home and RICHARD say), and the sub line says how many of them are in the brands */
+  let ny = null; try { ny = BR.needsYou(doc); } catch { ny = null; }
+  const nb = ny ? ny.count : 0, n = items0.length + nb;
+  const sub = n ? `${n}${shown ? ' more' : ''} ${n === 1 ? 'thing' : 'things'}${shown ? ' after your next step above' : ''}${nb ? ` (${BR.needsShareWords(ny)}, listed by brand)` : ''}${n > 1 ? ', most urgent first' : ''}`
     : shown ? 'Nothing else besides your next step above' : 'All clear';
   return html`<section class="sec" aria-labelledby="ov-att">
     <div class="sec-h"><div><h2 id="ov-att">Needs your attention</h2><div class="sub">${sub}</div></div>${raw(doc.mode === 'demo' && items.length ? demoBadge() : '')}</div>
     ${raw(items.length ? html`<div class="rows">${items.map(i => raw(html`<a class="row noimg" href="${i.link}"><span class="ic ${i.kind}">${raw(ICONS[i.icon] || ICONS.alert)}</span>
       <span><span class="row-t">${i.title}</span><span class="row-s" style="display:block">${i.detail}</span></span>
       <span class="row-end"><span class="small" style="color:var(--red);font-weight:600">${i.label}</span>${raw(ICONS.chev.replace('<svg', '<svg class="chev"'))}</span></a>`))}</div>`
-      : html`<div class="card row-flex"><span class="ic ok" style="width:36px;height:36px;border-radius:12px;display:grid;place-items:center;background:var(--green-soft);color:var(--green)">${raw(ICONS.check)}</span><p class="muted">${shown ? 'Nothing else needs you right now.' : 'Nothing needs you right now.'} Tubeline lists stopped steps, takes to review, final checks, your change requests and connection problems here.</p></div>`)}
+      : html`<div class="card row-flex"><span class="ic ok" style="width:36px;height:36px;border-radius:12px;display:grid;place-items:center;background:var(--green-soft);color:var(--green)">${raw(ICONS.check)}</span><p class="muted">${shown ? 'Nothing else needs you right now.' : 'Nothing needs you right now.'} Tubeline lists stopped steps, takes to review, final checks, your change requests, connection problems and what your brands need here.</p></div>`)}
   </section>`;
 }
 /* ---------- the next upload on each platform (Wave 4) ----------
@@ -271,10 +294,10 @@ function upFacts(doc, u) {
     return { chip: [`${w}${D}`, k], when: j.status === 'uncertain' ? 'Checking your channel before anything else' : 'Being sent now', vis: j.action === 'schedule' && j.publishAt ? `Private, then public at ${when(j.publishAt, doc)}` : VIS_WORDS[j.visibility] || '',
       note: demo ? 'Simulated: nothing leaves this browser. It moves on only while this page is open.' : 'It moves on only while your PC is on.' }; }
   if (u.kind === 'phone') return { chip: ['Waiting for you to post it from your phone', 'warn'], when: u.at ? `Your reminder: ${at}` : 'No reminder time set',
-    vis: 'You pick who can see it in the TikTok app.', note: 'TikTok has no scheduling: Tubeline prepared it, and nothing was sent to TikTok.' };
+    vis: 'You pick who can see it in the TikTok app.', note: `${TIKTOK_NOT_SCHEDULED}: Tubeline prepared it, and nothing was sent to TikTok.` };
   if (u.kind === 'planned') { const [w, k] = PUB_WORDS[j.status] || [j.status, 'idle'];
     return { chip: u.hold ? [`On hold: ${inSentence(u.hold)}`.replace(/[.\s]+$/, ''), 'warn'] : [w, k], when: `Planned for ${at}`, vis: 'Not sent yet: nothing happens until you confirm it on Publishing.',
-      note: u.p === 'tiktok' ? 'TikTok has no scheduling: a TikTok time is a reminder for you.' : '' }; }
+      note: u.p === 'tiktok' ? `${TIKTOK_NOT_SCHEDULED}: a TikTok time is a reminder for you.` : '' }; }
   return null;
 }
 /** R34: approved takes meant for this place whose upload there is not sent yet: [{video, take, state}] (state in Publishing's words,
@@ -315,7 +338,7 @@ function uploadHtml(doc) {
           wait.length ? chip(wait.length === 1 ? 'Approved, not sent yet' : `${wait.length} approved, not sent yet`, 'warn') : ''].join('');
         const notes = [!mine.length ? '' : todo.length === mine.length ? (mine.length === 1 ? 'It is not sent there until you confirm it on Publishing.' : 'None of them is sent there until you confirm it on Publishing.')
           : `${mine.length === 1 ? 'The take to review and send is' : `The ${mine.length} takes to review and send are`} not sent there until you confirm ${mine.length === 1 ? 'it' : 'them'} on Publishing.`,
-          u.p === 'tiktok' ? 'TikTok has no scheduling: a time you set there is a reminder to post it from your phone.' : ''].filter(Boolean).join(' ');
+          u.p === 'tiktok' ? `${TIKTOK_NOT_SCHEDULED}: a time you set there is a reminder to post it from your phone.` : ''].filter(Boolean).join(' ');
         return html`<li class="ov-up"><div class="ov-up-p"><strong>${u.name}</strong>${raw(chips)}</div>
         <ul class="ov-up-takes" aria-label="${u.name}: approved takes">${[...bad, ...wait].map(x => raw(html`<li>
           <strong class="ov-up-t">“${head(x)}”</strong><span class="xs faint">${what(x)}</span><span class="small">${state(x)}</span>
@@ -323,7 +346,7 @@ function uploadHtml(doc) {
         ${raw(notes ? html`<p class="xs faint">${notes}</p>` : '')}</li>`;
       }
       return html`<li class="ov-up"><div class="ov-up-p"><strong>${u.name}</strong></div>
-      <p class="small muted">${u.p === 'tiktok' ? 'Nothing waiting for TikTok. TikTok has no scheduling: a time you set there is a reminder to post it from your phone.' : 'Nothing scheduled for YouTube Shorts. Approve a take in Studio, then review and send it on Publishing.'}</p></li>`;
+      <p class="small muted">${u.p === 'tiktok' ? `Nothing waiting for TikTok. ${TIKTOK_NOT_SCHEDULED}: a time you set there is a reminder to post it from your phone.` : 'Nothing scheduled for YouTube Shorts. Approve a take in Studio, then review and send it on Publishing.'}</p></li>`;
     }
     const v = u.video, j = u.job, link = `#/publishing/${v.id}?p=${u.p}`;
     /* R32: the card describes THIS upload: its own take and version, title, cover and the lines on his word, never the take
@@ -357,10 +380,36 @@ function uploadHtml(doc) {
   };
   return html`<section class="card up" aria-labelledby="ov-up">
     <div class="sec-h"><h2 id="ov-up" style="font-size:var(--fs-lg)">Next upload</h2>${raw(demo ? demoBadge() : '')}</div>
-    <p class="xs faint">One line for each place you post · times in ${zoneWords(doc)} time</p>
+    <p class="xs faint">${upHeadWords(doc)} · times in ${zoneWords(doc)} time</p>
     <ul class="ov-ups">${rows.map(u => raw(one(u)))}</ul>
+    ${raw(brandUpHtml(doc))}
     <a class="small" href="#/publishing">Open Publishing</a>
   </section>`;
+}
+/** R71: what the Wave 4 lines above are: the Shorts of the channel from setup (its brand, brands.homeBrand), one line for each of
+ *  its platforms. Every brand account's next post is listed under them (brandUpHtml), so no place he posts to is left out. */
+const upHeadWords = (doc) => { const hb = BR.homeBrand(doc); return `${hb ? `${hb.name}: its` : 'Your'} Shorts from Publishing, one line for each platform you post on`; };
+/** R71: the next post on a brand account: one due now (or held) today first, else the soonest still to come; with its state from
+ *  brands.postStateIn (through todayOf and upcomingOf), so a paused or personal account's post reads Held, never Planned. null
+ *  when none. */
+function nextBrandPost(doc, a, now) {
+  const t = BR.todayOf(doc, a, now).list.find(p => (p.now === 'due' || p.now === 'held') && Date.parse(p.at) <= now);
+  return t || BR.upcomingOf(doc, a.brandId, now).find(p => p.accountId === a.id) || null;
+}
+/** R71: one line for EVERY brand account (YouTube, TikTok and Instagram, every brand, best growing first): its next post, in the
+ *  brand's time zone, in brands.POST_WORDS. A personal-list account is named by brands.accountLabel (never its handle). */
+function brandUpHtml(doc) {
+  const brands = BR.growthOrder(doc); if (!brands.length) return '';
+  const now = Date.now(), held = [];
+  const li = brands.map(b => BR.accountsOf(doc, b.id).map(a => {
+    const p = nextBrandPost(doc, a, now); if (p) held.push(p);
+    return html`<li class="ov-up"><div class="ov-up-p"><strong>${b.name} · ${BR.accountLabel(doc, a)}</strong>${raw(p ? chip(BR.POST_WORDS[p.now] || p.now, p.now === 'due' ? 'warn' : p.now === 'held' ? 'bad' : 'idle') : '')}</div>
+      <p class="small ${p ? '' : 'muted'}">${p ? `${BR.whenWords(p.at, b.timeZone)} (${BR.tzWords(b.timeZone)}): “${p.title}”` : a.paused ? 'Nothing planned: this account is paused, so no post is planned for it.' : 'Nothing planned. Approve a video for this brand to plan its posts.'} <a href="#/b/${b.slug}/${a.platform}">Open the account<span class="sr-only">: ${b.name}, ${BR.accountLabel(doc, a)}</span></a></p></li>`;
+  }).join('')).join('');
+  const hw = BR.heldWords(held, doc);
+  return html`<h3 class="small" style="margin:var(--sp-3) 0 0">Brand accounts: next post on each</h3>
+    <p class="xs faint">Planned from your approvals, in each brand's time zone. Today you post each one by hand when it is due; nothing is sent.${doc.mode === 'demo' ? ' Example posts, made up.' : ''}</p>
+    <ul class="ov-ups">${raw(li)}</ul>${raw(hw ? html`<p class="xs faint">${hw}</p>` : '')}`;
 }
 /* R44: a demo release scheduled on the simulated YouTube happens only while this page is open (the Schedule dialog's words) */
 const SIM_RELEASE = 'Demo: the simulated YouTube makes it public only while this page is open';
@@ -374,12 +423,32 @@ function upCompactHtml(doc) {
   const line = (u) => { const f = upFacts(doc, u); if (!f) return `${u.name}: ${none(u)}`;
     return `${u.name}: ${named(u)} · ${f.when || f.chip[0]} · ${f.chip[0]}${simRelease(u) ? `. ${SIM_RELEASE}` : ''}`; };
   const demo = rows.some(u => u.job?.demo || u.video?.demo);
-  const words = rows.map(line);
+  /* R71: the brand accounts' day too (brands.todayAll, the Brands home's sums): YouTube, TikTok and Instagram of every brand */
+  const ta = (doc.accounts || []).length ? BR.todayAll(doc) : null, bt = ta ? `${ta.due} due now, ${ta.planned} planned, ${ta.posted} posted` : '';
+  const words = [...rows.map(line), ...(bt ? [`Brand accounts today: ${bt}`] : [])];
   return html`<a class="card up-mini" href="${first ? `#/publishing/${first.video.id}?p=${first.p}` : '#/publishing'}" aria-label="Next upload. ${words.join('. ')}. Times in ${zoneWords(doc)} time.">
     <span class="k">Next upload${raw(demo ? ' · <span class="chip chip-demo"><i aria-hidden="true"></i>Demo data</span>' : '')}</span>
-    ${raw(rows.map(u => { const f = upFacts(doc, u); return html`<span class="s"><strong>${u.name}:</strong> ${f ? `${named(u)} · ${f.when || ''}${f.when ? ' · ' : ''}${f.chip[0]}${simRelease(u) ? `. ${SIM_RELEASE}` : ''}` : none(u)}</span>`; }).join(''))}</a>`;
+    ${raw(rows.map(u => { const f = upFacts(doc, u); return html`<span class="s"><strong>${u.name}:</strong> ${f ? `${named(u)} · ${f.when || ''}${f.when ? ' · ' : ''}${f.chip[0]}${simRelease(u) ? `. ${SIM_RELEASE}` : ''}` : none(u)}</span>`; }).join(''))}${raw(bt ? html`<span class="s"><strong>Brand accounts today:</strong> ${bt}</span>` : '')}</a>`;
 }
 /* ---------- automation at a glance (Wave 4): off, on with its next posting window, or paused ---------- */
+/** Wave 8: "Your brands": each brand (best growing first, brands.growthOrder) with its accounts and what needs him there
+ *  (brands.needsYou), the personal-account guard's line (brands.guardState, red while a brand account clashes), and the way to the
+ *  Brands home and the Approve list. Read only. */
+const BR_TILE = (b) => `<span aria-hidden="true" style="display:inline-grid;place-items:center;flex:none;width:26px;height:26px;border-radius:${b.logo?.shape === 'round' ? '50%' : '7px'};background:${esc(b.logo?.colour || '#4A4A52')};color:#fff;font:700 11px/1 var(--display)">${esc(b.logo?.initials || '?')}</span>`;
+function brandsHtml(doc) {
+  const list = BR.growthOrder(doc); if (!list.length) return '';
+  const ny = BR.needsYou(doc), g = BR.guardState(doc), wait = BR.approvalCounts(doc).total;
+  const rows = list.map(b => { const n = (ny.byBrand.get(b.id) || []).length, ac = BR.accountsOf(doc, b.id);
+    return html`<li><div style="display:flex;gap:var(--sp-2);align-items:center;min-width:0">${raw(BR_TILE(b))}<div style="min-width:0"><a href="#/b/${b.slug}" style="color:inherit"><strong>${b.name}</strong></a>
+      <span class="au-by small muted">${ac.map(a => BR.accountLabel(doc, a)).join(' · ') || 'No accounts yet'}</span></div></div>${raw(n ? chip(`Needs you: ${n}`, 'warn') : chip('Nothing waiting', 'ok'))}</li>`; });
+  return html`<section class="card stack ov-auto" aria-labelledby="ov-brands-h" data-slot="brands">
+    <div class="sec-h"><h2 id="ov-brands-h" style="font-size:var(--fs-lg)">Your brands</h2>${raw(doc.mode === 'demo' ? demoBadge() : '')}</div>
+    <p class="small muted">${list.length} ${list.length === 1 ? 'brand' : 'brands'} · ${BR.accountCounts(doc).words}. ${BR.GROWTH_WORDS}${doc.mode === 'demo' ? ' Example brands and numbers are made up.' : ''}</p>
+    <ul class="au-list">${rows.map(r => raw(r))}</ul>
+    <p class="small" style="color:${g.clash.length ? 'var(--red)' : 'var(--ink-2)'}"><strong>Personal-account guard:</strong> ${g.words}</p>
+    ${raw(ny.unassigned.length ? html`<p class="small">${ny.unassigned.length === 1 ? 'A finished video has' : `${ny.unassigned.length} finished videos have`} no brand yet. Nothing can happen to ${ny.unassigned.length === 1 ? 'it' : 'them'} until you pick one.</p>` : '')}
+    <div class="row-flex"><a class="btn btn-primary btn-sm" href="#/brands">Open Brands</a><a class="btn btn-ghost btn-sm" href="#/approve">${wait ? `Approve: ${wait} waiting` : 'Approve'}</a></div></section>`;
+}
 function autoHtml(doc) {
   /* R36: the same block Publishing and Settings show (shell.js autoStatusHtml, from publish-demo.js automationStatus) */
   const s = automationState(doc);
@@ -555,7 +624,7 @@ function queueHtml(doc) {
      * job is held by the connection as before (shell.js uploadHold with the video reads its job) */
     /* R32: where it stands on each place, from its uploads (shell.js placeLines): "YouTube Shorts: scheduled for …, private until
      * then · TikTok: waiting for you to post it from your phone". One sentence for both places said TikTok was scheduled and
-     * private, though TikTok has no scheduling and his post there is Everyone. Earlier versions still out are listed there too. */
+     * private, though Tubeline does not schedule TikTok and his post there is Everyone. Earlier versions still out are listed there too. */
     const hasJobs = (doc.publishJobs || []).some(j => j.videoId === v.id);
     if (hasJobs && ['scheduled', 'published'].includes(v.stage) && !approvedTake(v)) return `${f} · ${placeLines(doc, v).map(x => x.words).join(' · ')}`;
     if (v.stage === 'scheduled' && !hasJobs) { const h = uploadHold(doc, v);
@@ -745,7 +814,8 @@ export function eventWords(e, doc) {
     return e.detail.replace(/^((?:Take|Retried take) \w+)(: )(\w+)/, (m, a, c, k) => a + of + c + (STAGE_WORDS[k] ? STAGE_WORDS[k].toLowerCase() : k)); }
   /* R63: lines saved before R63 said "You pressed Save ...", which read "You: You pressed Save ..." beside its author */
   if (e.action === 'studio.file_saved' && e.detail) return String(e.detail).replace(/^You pressed Save\b/, 'Pressed Save');
-  if (e.detail) return e.detail;
+  /* R72: a line about a brand account whose handle is now on his personal list never shows that handle (brands.auditDetail) */
+  if (e.detail) return BR.auditDetail(doc, e);
   if (e.action === 'profile.update') return `Updated your ${e.target.split(', ').map(f => FIELD_WORDS[f] || f).join(', ')}`;
   return ({ analytics: 'Refreshed channel numbers', studio: 'Studio updated a video', publish: 'Publishing updated a video', idea: 'Updated an idea' })[ns] || 'Workspace updated';
 }
@@ -1184,7 +1254,7 @@ function paint(root, ctx) {
   const m = html`<div class="page ov-page">
     <div class="hero">
       <div class="stack" style="gap:var(--sp-6)">${raw(bandHtml(doc, na))}${raw(attentionHtml(doc, na))}${raw(upCompactHtml(doc))}</div>
-      <div class="stack side" style="gap:var(--sp-4);align-content:start">${raw(uploadHtml(doc))}${raw(autoHtml(doc))}${raw(weekHtml(doc))}${raw(planHtml(doc))}</div>
+      <div class="stack side" style="gap:var(--sp-4);align-content:start">${raw(brandsHtml(doc))}${raw(uploadHtml(doc))}${raw(autoHtml(doc))}${raw(weekHtml(doc))}${raw(planHtml(doc))}</div>
     </div>
     ${raw(queueHtml(doc))}
     ${raw(liveHtml(doc))}

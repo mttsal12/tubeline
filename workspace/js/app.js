@@ -13,8 +13,15 @@
  * RICHARD module (js/richard.js, builder B) exports mountRichard(el, ctx) and returns { open(topic), close(), propose(change) }.
  */
 import * as store from './store.js';
+import { placeOf, withRecent } from './brands.js';
 
 export const ROUTES = {
+  /* Wave 8 (docs/WAVE8-BRIEF.md B1): #/brands (All brands), #/b/<slug> (a brand), #/b/<slug>/<platform> (one account: youtube,
+   * tiktok or instagram), #/approve (videos waiting) and #/approve/<finishedId> (one video). The landing page after setup stays
+   * #/overview. */
+  brands:     { label: 'Brands',     nav: true },
+  approve:    { label: 'Approve',    nav: true },
+  b:          { label: 'Brands' },
   overview:   { label: 'Overview',   nav: true },
   research:   { label: 'Research',   nav: true },
   studio:     { label: 'Studio',     nav: true },
@@ -59,7 +66,7 @@ function ctxFor(r, navTop = false) { return { doc: store.get(), params: r.params
  * bar's "Numbers refreshed" link) opens the TOP of that page. Its remembered scroll (sessionStorage 'scroll:' + hash, which can
  * be from another screen width) is dropped, and the view is told (ctx.navTop) so it does not move to a remembered place either.
  * Back, Forward and a page's own links ("Back to the comparison") keep restoring the place he left. */
-const MAIN_NAV = '#nav a[href^="#/"], #tabbar a[href^="#/"], dialog .sheet-list a[href^="#/"], a.brand[href^="#/"], a.tb-ref[href^="#/"]';
+const MAIN_NAV = '#nav a[href^="#/"], #tabbar a[href^="#/"], dialog .sheet-list a[href^="#/"], a.brand[href^="#/"], a.tb-ref[href^="#/"], dialog.sw-dlg a[href^="#/"]';   // Wave 8: the switcher's links too
 let navTop = '';
 document.addEventListener('click', (e) => {
   if (e.button || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
@@ -81,12 +88,27 @@ async function route() {
   /* R46: a view may have put a remembered place into the address (Research's Research link): the top of it, too */
   if (top) try { sessionStorage.removeItem('scroll:' + location.hash); sessionStorage.removeItem(scrollKey); } catch { /* storage off */ }
   shell?.paintShell(store.get(), r);
+  remember();   // after the page is open: a store change before it would shut the page being drawn (shell.js R27)
   /* R29: shell.js already put the page at y in this same task. In a tab that is not being drawn this frame comes much later, so
    * it skips when the page was scrolled since (an Edit opened, a deep link shown): only a restore the page could not reach yet
    * (it was still shorter than y) is done again here. */
   const y = top ? 0 : Number(sessionStorage.getItem(scrollKey) || 0), y0 = scrollY; requestAnimationFrame(() => { if (Math.abs(scrollY - y0) <= 1) scrollTo(0, y); });
   if (document.activeElement === document.body || !document.activeElement) main.focus({ preventScroll: true });
   watchFocus();
+}
+
+/* Wave 8: a brand place that opened (a brand, an account, a video on Approve) goes to the top of the Recent row (the workspace's
+ * own list, doc.ui.recentPlaces, through store.ACTIONS.setUi, only when withRecent says it changed), and its brand is this
+ * device's last brand (localStorage, views/switcher.js). Here in the router, never in a render. */
+function remember() {
+  try {
+    /* R71: only brands and accounts (the places the switcher switches to): an Approve page's place reads like its brand's, so the
+     * Recent row showed "Untold Games (example)" twice, one chip opening Approve */
+    const doc = store.get(), h = location.hash, next = /^#\/b\//.test(h) ? withRecent(doc, h) : null;
+    if (next) store.ACTIONS.setUi({ recentPlaces: next });
+    const b = placeOf(doc, h).brand;
+    if (b) import('./views/switcher.js').then(m => m.rememberBrand(b.slug)).catch(() => {});
+  } catch (e) { console.warn('the place could not be remembered', e); }
 }
 
 /* R17: after a page opens (a reload included), keyboard focus must be where the owner can see it. The router puts the page

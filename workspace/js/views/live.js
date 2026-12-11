@@ -18,7 +18,7 @@
  * them). Every number and every judgement is the engine's (live-demo.js); this file lays them out.
  */
 import { html, raw, chip, demoBadge, when, num, esc, dialog } from '../ui.js';
-import { ICONS, videoCover, relTime, relSpan, outTitle, titleOnYouTube, zoneWords, draftTarget } from '../shell.js';
+import { scopeNote, ICONS, videoCover, relTime, relSpan, outTitle, titleOnYouTube, zoneWords, draftTarget } from '../shell.js';
 import * as E from '../live-demo.js';
 
 /* ---------- words ---------- */
@@ -194,7 +194,7 @@ function headHtml(doc, F, pf, q = {}) {
   const L = saidOf(doc);
   return html`<header class="page-head lv-head">
     <div><div class="eyebrow">Live</div><h1>${H1[pf]}</h1>
-      <p class="muted">Your ${many(pf)} compared at the same age, RICHARD's reading of why, and the experiments you run.${doc.mode === 'demo' ? ' In the live workspace, Tubeline reads your numbers from YouTube and TikTok; here every number is made up for the sample channel.' : ''}</p></div>
+      <p class="muted">Your ${many(pf)} compared at the same age, RICHARD's reading of why, and the experiments you run.${doc.mode === 'demo' ? ' In the live workspace, Tubeline reads your numbers from YouTube and TikTok; here every number is made up for the sample channel.' : ''}</p><p class="small muted" data-scope>${scopeNote(doc)}</p></div>
     <div class="lv-head-r">
       <div class="lv-head-chips">${raw(F.demo ? demoBadge() : '')}<span data-fresh-chip>${raw(freshChip(F))}</span></div>
       <div class="lv-refresh"><button type="button" class="btn btn-ghost" data-act="refresh" data-k="refresh"${raw(UI.busy ? ' aria-disabled="true" aria-busy="true"' : '')}>${raw(ICONS.clock)}<span data-busy-label>${UI.busy ? 'Refreshing…' : 'Refresh now'}</span></button>

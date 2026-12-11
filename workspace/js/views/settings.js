@@ -1,17 +1,19 @@
-/* Settings (#/settings, #/settings/answers, #/settings/answer/<question>, #/settings/connections, #/settings/voice,
+/* Settings (#/settings, #/settings/answers, #/settings/answer/<question>, #/settings/connections, #/settings/accounts, #/settings/voice,
  * #/settings/learning (also /learned), #/settings/workspace). Builder B, Wave 3 parts builder E.
  * Edit every setup answer with the same inputs as setup, manage connections, choose the demo narration voice, see and reset
  * what RICHARD learned from feedback, reset the demo, sign out.
  */
-import { html, raw, esc, dialog, $, when, demoBadge } from '../ui.js';
-import { SETUP_FIELDS, MODE } from '../contracts.js';
+import { html, raw, esc, dialog, $, when, demoBadge, chip } from '../ui.js';
+import { SETUP_FIELDS, MODE, normHandle, andList, aAn } from '../contracts.js';
 import { learnedPreferences, suggestFirst, goodVoices } from '../production-demo.js';
 import { fieldValue, profileDetail, missingFields, whyFor, finishedBefore, answerHtml } from '../richard.js';
-import { connWhen, unconfirmedWhy, ytConfirmed, automationState, AUTO_STOPPED, autoWaiting, pausedLeft, windowWords, hourWords, DAY_NAMES, zoneWords, relTime, cadenceOwn, TIKTOK_APP_RULE, ytConfirmedBy, autoConnFix, autoStatusHtml, jobTakeWords, capWeekWords } from '../shell.js';
+import { onlyHereWords, connWhen, unconfirmedWhy, ytConfirmed, automationState, AUTO_STOPPED, autoWaiting, pausedLeft, windowWords, hourWords, DAY_NAMES, zoneWords, relTime, cadenceOwn, TIKTOK_APP_RULE, ytConfirmedBy, autoConnFix, autoStatusHtml, jobTakeWords, capWeekWords } from '../shell.js';
 import * as PUB from '../publish-demo.js';
 /* R64 (the owner's rule): in the demo no video file is saved to his computer (publish-demo.js canSaveFileOf: export.js canSaveFile) */
 const VF_UNTOUCHED = (doc) => (typeof PUB.canSaveFileOf === 'function' ? PUB.canSaveFileOf(doc, null) : doc?.mode !== MODE.DEMO) ? 'Video files you saved are not touched.' : 'Video files are not touched (in the demo they are for watching only and are never saved to your computer).';
 import * as LE from '../live-demo.js';
+/* Wave 8: brands and accounts (brands.js decides every fact; changes only through store.ACTIONS, whose sentence is shown as is) */
+import * as BR from '../brands.js';
 import { fieldInputs, wireField, readField, focusIn, connectionBlock, wireConnections, usedInHtml, hasRealDraft, liveDraft, putDraft, wireDraft, snapVals, restoreForm, isDraftWrite, changedPart, disconnect } from './setup.js';
 
 let editing = '';            // the field being edited inline, kept across store repaints
@@ -23,7 +25,7 @@ let deepSeq = 0;
  * editor at once (R27: Studio's "Change your length answer" opened Settings with the row in view but closed, so the owner had
  * to press Edit as well), with the answer's first choice focused; #/settings/answer/<question key>/<part> focuses one part of
  * a two-part answer instead (format/length or format/where, budget/month, goals/uploads; or a part's own key). */
-const SECTION = { answers: 'answers', answer: 'answers', connections: 'connections', automation: 'automation', voice: 'voice', learning: 'learning', learned: 'learning', workspace: 'workspace' };
+const SECTION = { answers: 'answers', answer: 'answers', connections: 'connections', accounts: 'accounts', automation: 'automation', voice: 'voice', learning: 'learning', learned: 'learning', workspace: 'workspace' };
 const PART = { length: 'lengthSec', where: 'platforms', platforms: 'platforms', lengthSec: 'lengthSec', month: 'budgetPerMonth', video: 'budgetPerVideo',
   budgetPerMonth: 'budgetPerMonth', budgetPerVideo: 'budgetPerVideo', uploads: 'cadencePerWeek', cadencePerWeek: 'cadencePerWeek', goal: 'goal', language: 'language', audience: 'audience', tone: 'tone' };
 /** The answer a deep link opens ('' for none): #/settings/answer/<question key>. */
@@ -84,13 +86,13 @@ const WHEN_LINE = /(<p class="rs-small" aria-live="polite">)Last working [^<]*(<
 const CHECKED = /<p class="rs-msg rs-ok"><strong>Checked:<\/strong>[^<]*<\/p>/;
 function confirmedBox(d) {
   const c = ytConfirmedBy(d);
-  if (c.by === 'owner') return `<p class="rs-msg rs-ok"><strong>Confirmed by you</strong> ${esc(relTime(c.at, d))}: this is the channel Tubeline will upload to. Every upload checks it again.</p>`;
-  if (c.by !== 'example') return '<p class="rs-msg rs-ok"><strong>Confirmed:</strong> this is the channel Tubeline will upload to. Every upload checks it again.</p>';
-  return `<div class="rs-msg rs-warn" role="group" aria-label="Confirm the channel"><p><strong>Marked as the right channel in the demo's example data, not by you.</strong> Tubeline will only ever upload here. Is it your channel?</p><div class="rs-row"><button type="button" class="btn btn-primary rs-sm" data-verify="yes" data-k="verify-yes">Yes, this is my channel</button><button type="button" class="btn btn-ghost rs-sm" data-verify="no" data-k="verify-no">No, use another</button></div></div>`;
+  if (c.by === 'owner') return `<p class="rs-msg rs-ok"><strong>Confirmed by you</strong> ${esc(relTime(c.at, d))}: this is the channel. ${esc(onlyHereWords(d))} Every upload checks it again.</p>`;
+  if (c.by !== 'example') return `<p class="rs-msg rs-ok"><strong>Confirmed:</strong> this is the channel. ${esc(onlyHereWords(d))} Every upload checks it again.</p>`;
+  return `<div class="rs-msg rs-warn" role="group" aria-label="Confirm the channel"><p><strong>Marked as the right channel in the demo's example data, not by you.</strong> ${esc(onlyHereWords(d))} Is it your channel?</p><div class="rs-row"><button type="button" class="btn btn-primary rs-sm" data-verify="yes" data-k="verify-yes">Yes, this is my channel</button><button type="button" class="btn btn-ghost rs-sm" data-verify="no" data-k="verify-no">No, use another</button></div></div>`;
 }
 /* R48: after a reconnect the channel must be confirmed again (setup.js clears it on purpose): the box says why, in shell.js
  * unconfirmedWhy's words, the same reason the top bar and Overview give */
-const ASK_CHANNEL = /(<p><strong>Is this the right channel\?<\/strong> Tubeline will only ever upload here\.)(<\/p>)/;
+const ASK_CHANNEL = /(<p><strong>Is this the right channel\?<\/strong> [^<]*)(<\/p>)/;   // R71: the sentence is shell.js onlyHereWords
 function connCard(d, provider) {
   const un = provider === 'youtube' ? unconfirmedWhy(d) : null;
   const card = nameConnButtons(connectionBlock(d, provider)).replace(WHEN_LINE, (m, a, b) => a + connWhen({ provider, ...d.connections[provider] }, d) + b).replace(provider === 'youtube' ? CHECKED : /$^/, () => confirmedBox(d))
@@ -874,6 +876,198 @@ async function voRefresh(root) {
   voFill(root);
 }
 
+/* ---------- Wave 8: Brands and accounts, and the personal-account guard (docs/WAVE8-BRIEF.md B7) ----------
+ * His personal TikTok and Instagram (and any handle he marks) are never connected, posted to or shown in the switcher. The list
+ * keeps handles only, never a password. Brand accounts are added, paused and started again here; every refusal is the action's own
+ * sentence. In the demo nothing connects: adding an account only writes its handle in this browser. */
+const ACCT_NAME = { youtube: 'YouTube', tiktok: 'TikTok', instagram: 'Instagram' };
+let acctMsg = null;   // {kind: 'err'|'ok', text}: the answer to the last Mark as personal, kept across repaints
+let acctDraft = { platform: 'tiktok', handle: '' };   // what he typed in the Mark as personal form, kept across repaints
+/** The brand's logo tile: its initials on its colour (until Wave 13 designs real logos). Colour only here, never as text colour. */
+export const logoTile = (b, px = 30) => `<span aria-hidden="true" style="display:inline-grid;place-items:center;flex:none;width:${px}px;height:${px}px;border-radius:${b?.logo?.shape === 'round' ? '50%' : '8px'};background:${esc(b?.logo?.colour || '#4A4A52')};color:#fff;font:700 ${Math.round(px * 0.4)}px/1 var(--display)">${esc(b?.logo?.initials || '?')}</span>`;
+/** The guard's line (brands.guardState, the one judge), for Connections and the Accounts section: red while a brand account clashes. */
+export function guardLineHtml(d, { link = true } = {}) {
+  const g = BR.guardState(d);
+  return `<p class="rs-msg ${g.clash.length ? 'rs-bad' : g.on ? 'rs-ok' : 'rs-warn'}" data-guard-line><strong>Personal-account guard:</strong> ${esc(g.words)}${link ? ' <a href="#/settings/accounts">Your personal accounts</a>' : ''}</p>`;
+}
+const tagOf = (x) => x?.example ? chip('Example', 'demo') : x?.demo ? chip('Demo', 'demo') : '';
+/* R71: an account's words are brands.js's: its health chip (healthOf, the one judge), its label (accountLabel: an account on his
+ * personal list is never named by its handle, as in the switcher and Publishing) and whether it is on that list (isPersonalClash).
+ * Such an account shows no connection words: nothing is sent through it, so "Connected (demo)" beside "never connected" is gone. */
+function accountRow(d, b, p, canRemove = false) {
+  const a = BR.accountOn(d, b.id, p);
+  if (!a) return `<li><div><strong>${ACCT_NAME[p]}</strong><span class="au-by rs-small">Not added</span></div><button type="button" class="btn btn-ghost rs-sm" data-acct-add data-brand="${esc(b.id)}" data-p="${p}" data-k="acct-add-${esc(b.id)}-${p}" aria-label="Add ${aAn(ACCT_NAME[p])} account to ${esc(b.name)}">Add an account</button></li>`;
+  const pers = BR.isPersonalClash(d, a), t = BR.todayOf(d, a), h = BR.healthOf(a, d), label = BR.accountLabel(d, a);
+  const word = pers ? 'On your personal list' : h.word, kind = pers ? 'bad' : h.kind;
+  const conn = pers ? 'Nothing is sent through it' : BR.accountConnection(d, a) === 'connected' ? `Connected${a.demo ? ' (demo)' : ''}` : 'Not connected';
+  const bits = [t.words, BR.rampToday(a).words, conn];
+  const why = pers ? 'Paused: nothing more is sent through it. Its handle is on your personal list; take it off that list to start it again.' : a.paused ? `Paused since ${when(a.paused.at, d)}: ${BR.pausedWhy(d, a)}` : a.health?.state !== 'ok' && a.health?.why ? a.health.why : '';
+  const held = BR.heldWords(t.list, d);
+  const btn = pers ? '' : a.paused ? `<button type="button" class="btn btn-ghost rs-sm" data-acct-resume="${esc(a.id)}" data-k="acct-resume-${esc(a.id)}" aria-label="Start ${esc(label)} of ${esc(b.name)} again">Start again</button>`
+    : `<button type="button" class="btn btn-ghost rs-sm" data-acct-pause="${esc(a.id)}" data-k="acct-pause-${esc(a.id)}" aria-label="Pause ${esc(label)} of ${esc(b.name)}">Pause</button>`;
+  /* R73: an account made from a Wave 1-7 connection changes only in Settings > Connections, so it has no Remove (brands.removeWords) */
+  const rm = canRemove && !BR.removeWords(d, a).refuse ? `<button type="button" class="btn btn-ghost rs-sm" data-acct-remove="${esc(a.id)}" data-k="acct-remove-${esc(a.id)}" aria-label="Remove ${esc(label)} from ${esc(b.name)}">Remove</button>` : '';
+  return `<li><div><a href="#/b/${esc(b.slug)}/${p}" style="color:inherit"><strong>${esc(label)}</strong></a> ${chip(word, kind)}<span class="au-by rs-small">${esc(bits.join(' · '))}</span>${why ? `<span class="au-by rs-small">${esc(why)}</span>` : ''}${held ? `<span class="au-by rs-small">${esc(held)}</span>` : ''}</div><span class="rs-row" style="margin:0">${btn}${rm}</span></li>`;
+}
+/** R71: what his personal list says about one handle, true of the brand accounts too: "never connected" only while no brand
+ *  account has that handle; otherwise which brand account it is, and that it is paused (nothing more is sent through it). R72: it may
+ *  have posted before he marked it, so it never says "never posted to". */
+function personalRowWords(d, x) {
+  const hit = (d.accounts || []).filter(a => a.handle === x.handle);
+  if (!hit.length) return 'Never connected to or posted to.';
+  return `${andList(hit.map(a => `${BR.brandById(d, a.brandId)?.name || 'A brand'}’s ${ACCT_NAME[a.platform]} account`))} ${hit.length === 1 ? 'has' : 'have'} this handle: paused, nothing more is sent through ${hit.length === 1 ? 'it' : 'them'}, and ${hit.length === 1 ? 'it is' : 'they are'} listed only as “on your personal list”.`;
+}
+function accountsHtml(d, canRemove = false) {
+  const demo = d.mode === MODE.DEMO, list = d.personalAccounts || [], groups = BR.googleGroups(d);
+  const pers = list.map(x => `<li><div><strong>${ACCT_NAME[x.platform] || x.platform} ${esc(x.handle)}</strong> ${x.demo ? chip('Demo', 'demo') : ''}<span class="au-by rs-small">${esc(personalRowWords(d, x))}</span></div><button type="button" class="btn btn-ghost rs-sm" data-unmark="${esc(x.id)}" data-k="unmark-${esc(x.id)}" aria-label="Remove ${esc(x.handle)} from your personal list">Remove</button></li>`).join('');
+  const msg = acctMsg ? `<p class="rs-msg ${acctMsg.kind === 'err' ? 'rs-warn' : 'rs-ok'}" id="rs-pers-msg" role="${acctMsg.kind === 'err' ? 'alert' : 'status'}">${esc(acctMsg.text)}</p>` : '<p class="rs-msg" id="rs-pers-msg" role="status" hidden></p>';
+  const opt = (v, l, cur) => `<option value="${v}"${v === cur ? ' selected' : ''}>${l}</option>`;
+  const brands = BR.growthOrder(d).map(b => {
+    const g = groups.find(x => x.name === b.googleGroup);
+    return `<div class="rs-conn" data-brand-card="${esc(b.id)}"><div class="rs-conn-head">${logoTile(b)}<h3><a href="#/b/${esc(b.slug)}" style="color:inherit">${esc(b.name)}</a></h3>${tagOf(b)}</div>
+      <p class="rs-small">${esc([b.niche, b.language, BR.tzWords(b.timeZone), `Google login: ${b.googleGroup}`].filter(Boolean).join(' · '))}${g?.over ? '' : ''}</p>
+      ${g?.over ? `<p class="rs-msg rs-warn">${esc(g.words)}</p>` : ''}
+      <ul class="au-list">${['youtube', 'tiktok', 'instagram'].map(p => accountRow(d, b, p, canRemove)).join('')}</ul></div>`;
+  }).join('');
+  return `${demo ? '<p class="rs-small">Demo: brands, handles and numbers are made up. Adding a brand or an account only writes it in this browser; nothing is connected and nothing is posted.</p>' : ''}
+    <div class="rs-conns rs-conns-1"><div class="rs-conn" id="rs-personal"><div class="rs-conn-head"><h3>Your personal accounts (never used)</h3>${chip(BR.guardState(d).chip, BR.guardState(d).clash.length ? 'bad' : BR.guardState(d).on ? 'ok' : 'warn')}</div>
+      <p class="rs-small">Tubeline never connects to or posts to these, and shows them only here. Adding one as a brand account is refused. Handles only: never a password.</p>
+      ${guardLineHtml(d, { link: false })}
+      ${list.length ? `<ul class="au-list">${pers}</ul>` : '<p class="rs-small">None yet. Add your personal TikTok and Instagram handles so Tubeline can refuse them.</p>'}
+      <form class="rs-form" data-personal-form novalidate aria-label="Mark a handle as personal">
+        <div class="au-two"><div><label for="rs-pers-p">Platform</label><select id="rs-pers-p" name="platform">${opt('tiktok', 'TikTok', acctDraft.platform)}${opt('instagram', 'Instagram', acctDraft.platform)}${opt('youtube', 'YouTube', acctDraft.platform)}</select></div>
+        <div><label for="rs-pers-h">Handle</label><input id="rs-pers-h" name="handle" autocomplete="off" spellcheck="false" placeholder="@yourname" value="${esc(acctDraft.handle)}" aria-describedby="rs-pers-msg"></div></div>
+        ${msg}
+        <div class="rs-row"><button type="submit" class="btn btn-primary rs-sm" data-k="mark-personal">Mark as personal</button></div>
+      </form></div></div>
+    <h3 class="rs-h4" id="rs-brand-accts">Brand accounts</h3>
+    <p class="rs-small">Each brand has one YouTube channel, one TikTok account and one Instagram account. A video goes only to its own brand's accounts. Pausing stops only that one account; the brand's other accounts keep going.</p>
+    <div class="rs-conns">${brands || '<p class="rs-small">No brands yet.</p>'}</div>
+    <div class="rs-row"><button type="button" class="btn btn-ghost rs-sm" data-brand-add data-k="brand-add">Add a brand</button><button type="button" class="btn btn-ghost rs-sm" data-acct-add data-k="acct-add">Add an account</button><a class="btn btn-ghost rs-sm" href="#/brands">Open Brands</a></div>`;
+}
+/** A dialog with a form whose main button runs `act` first: on a refusal the dialog stays open and shows the action's sentence;
+ *  on '' it closes and `done` runs. Enter in a text field presses the main button (the form's first button is Cancel, the safe
+ *  choice Escape runs). Cancel comes first. */
+function formDialog({ title, body, okLabel, act, done }) {
+  const d = confirmDialog({ title, body, actions: [{ label: 'Cancel' }, { label: okLabel, primary: true, run: () => done?.() }] });
+  if (!d) return d;
+  const err = d.querySelector('[data-dlg-err]'), okBtn = d.querySelector('.dlg-actions button[value="1"]');
+  d.addEventListener('submit', (e) => {
+    if (e.submitter !== okBtn) return;
+    const why = act(d);
+    if (!why) return;
+    e.preventDefault(); e.stopImmediatePropagation();
+    if (err) { err.textContent = why; err.hidden = false; }
+    (d.querySelector('[aria-invalid="true"]') || d.querySelector('input, select'))?.focus();
+  }, true);
+  d.addEventListener('keydown', (e) => { if (e.key === 'Enter' && e.target.matches('input:not([type=checkbox]):not([type=radio])')) { e.preventDefault(); okBtn?.click(); } });
+  return d;
+}
+const zonesList = () => { try { return Intl.supportedValuesOf('timeZone'); } catch { return ['UTC', 'Europe/London', 'America/New_York', 'America/Chicago', 'America/Denver', 'America/Los_Angeles']; } };
+const nowIn = (z) => { try { return new Intl.DateTimeFormat('en-GB', { timeZone: z, weekday: 'short', hour: '2-digit', minute: '2-digit', hourCycle: 'h23' }).format(new Date()); } catch { return ''; } };
+function addBrandDialog(ctx) {
+  const d0 = ctx.store.get(), groups = BR.googleGroups(d0), z0 = d0.profile?.timezone || Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC';
+  const zones = zonesList(); if (!zones.includes(z0)) zones.unshift(z0);
+  const newG = `Google login ${groups.length + 1}`;
+  const body = `<div class="rs-form" style="margin:0">
+    <label for="ab-name">Name</label><input id="ab-name" name="name" maxlength="60" autocomplete="off">
+    <label for="ab-niche">Niche</label><input id="ab-niche" name="niche" maxlength="120" autocomplete="off" placeholder="For example: beginner home workouts">
+    <label for="ab-lang">Language</label><input id="ab-lang" name="language" maxlength="30" value="English" autocomplete="off">
+    <label for="ab-tz">Time zone</label><select id="ab-tz" name="timeZone" aria-describedby="ab-tz-now">${zones.map(z => `<option value="${esc(z)}"${z === z0 ? ' selected' : ''}>${esc(z.replace(/_/g, ' '))}</option>`).join('')}</select>
+    <p class="rs-small" id="ab-tz-now" aria-live="polite" style="margin:0">Local time there now: ${esc(nowIn(z0))}</p>
+    <label for="ab-rules">Rules</label><select id="ab-rules" name="rules">${Object.entries(BR.RULE_NAMES).map(([k, v]) => `<option value="${k}"${k === 'general' ? ' selected' : ''}>${esc(v)}</option>`).join('')}</select>
+    <label for="ab-g">Google login</label><select id="ab-g" name="googleGroup" aria-describedby="ab-g-words">${groups.map(g => `<option value="${esc(g.name)}">${esc(g.name)} (${esc(g.words)})</option>`).join('')}<option value="${esc(newG)}">A new Google login</option></select>
+    <p class="rs-small" id="ab-g-words" style="margin:0">One Google login holds 3 or 4 brands' YouTube channels, so one lost login can't take every channel.</p>
+    <p class="rs-msg rs-warn" data-dlg-err role="alert" hidden></p></div>`;
+  let made = '';
+  const dlg = formDialog({ title: 'Add a brand', body, okLabel: 'Add brand',
+    act: (d) => { const v = (n) => d.querySelector(`[name="${n}"]`)?.value || ''; const name = v('name').trim();
+      const why = ctx.store.ACTIONS.addBrand({ name, niche: v('niche'), language: v('language'), timeZone: v('timeZone'), rules: v('rules'), googleGroup: v('googleGroup') });
+      if (why) d.querySelector('#ab-name')?.setAttribute('aria-invalid', String(/name/i.test(why))); else made = name; return why; },
+    done: () => { ctx.toast(`Added the brand ${made}${ctx.store.get().mode === MODE.DEMO ? ' (demo)' : ''}. Add its accounts below.`, { kind: 'ok' }); } });
+  const tzS = dlg?.querySelector('#ab-tz'), tzP = dlg?.querySelector('#ab-tz-now');
+  tzS?.addEventListener('change', () => { tzP.textContent = `Local time there now: ${nowIn(tzS.value)}`; });
+  dlg?.querySelector('#ab-name')?.focus();
+}
+function addAccountDialog(ctx, { brandId = '', platform = '' } = {}) {
+  const d0 = ctx.store.get(), brands = BR.growthOrder(d0);
+  if (!brands.length) { ctx.toast('Add a brand first.', { kind: 'warn' }); return; }
+  /* R72: opened from a "Not added" row it starts on that brand and platform; opened from the general button it starts on the first
+   * brand that still lacks an account, on that platform, never on a full brand (where any add is refused) */
+  const PFS = ['youtube', 'tiktok', 'instagram'], open = brands.find(b => PFS.some(p => !BR.accountOn(d0, b.id, p)));
+  const b0 = (brandId && brands.some(b => b.id === brandId)) ? brandId : (open || brands[0]).id, p0 = PFS.includes(platform) ? platform :(['youtube', 'tiktok', 'instagram'].find(p => !BR.accountOn(d0, b0, p)) || 'youtube');
+  const body = `<div class="rs-form" style="margin:0">
+    <p class="rs-small" style="margin:0">Each brand gets one YouTube channel, one TikTok account and one Instagram account. Your personal accounts are refused.${d0.mode === MODE.DEMO ? ' Demo: only the handle is written in this browser; nothing is connected.' : ' Nothing is connected yet: connecting comes once the platform approves Tubeline.'}</p>
+    <label for="aa-b">Brand</label><select id="aa-b" name="brandId">${brands.map(b => `<option value="${esc(b.id)}"${b.id === b0 ? ' selected' : ''}>${esc(b.name)}</option>`).join('')}</select>
+    <label for="aa-p">Platform</label><select id="aa-p" name="platform">${['youtube', 'tiktok', 'instagram'].map(p => `<option value="${p}"${p === p0 ? ' selected' : ''}>${ACCT_NAME[p]}</option>`).join('')}</select>
+    <label for="aa-h">Handle</label><input id="aa-h" name="handle" autocomplete="off" spellcheck="false" placeholder="@yourbrand" aria-describedby="aa-err">
+    <p class="rs-msg rs-warn" id="aa-err" data-dlg-err role="alert" hidden></p></div>`;
+  let made = '';
+  const dlg = formDialog({ title: 'Add an account', body, okLabel: 'Add account',
+    act: (d) => { const v = (n) => d.querySelector(`[name="${n}"]`)?.value || '';
+      const why = ctx.store.ACTIONS.addAccount({ brandId: v('brandId'), platform: v('platform'), handle: v('handle') });
+      d.querySelector('#aa-h')?.setAttribute('aria-invalid', String(!!why));
+      if (!why) { const b = BR.brandById(ctx.store.get(), v('brandId')); made = `${ACCT_NAME[v('platform')]} ${BR.accountOn(ctx.store.get(), b?.id, v('platform'))?.handle || ''} to ${b?.name || 'the brand'}`; }
+      return why; },
+    done: () => ctx.toast(`Added ${made}. Nothing was connected.`, { kind: 'ok' }) });
+  dlg?.querySelector('#aa-h')?.focus();
+}
+function pauseDialog(ctx, id) {
+  const d0 = ctx.store.get(), a = BR.accountById(d0, id); if (!a) return;
+  const b = BR.brandById(d0, a.brandId);
+  const body = `<p>Only this account stops. ${esc(b?.name || 'The brand')}'s other accounts keep going.</p>
+    <div class="rs-form" style="margin:0"><label for="pa-why">Why? For example: a warning from TikTok</label><input id="pa-why" name="why" maxlength="240" autocomplete="off"></div>
+    <p class="rs-msg rs-warn" data-dlg-err role="alert" hidden></p>`;
+  const dlg = formDialog({ title: `Pause ${BR.handleWords(a)}?`, body, okLabel: 'Pause',
+    act: (d) => ctx.store.ACTIONS.pauseAccount(id, (d.querySelector('#pa-why')?.value || '').trim() || 'Paused by you'),
+    done: () => { ctx.toast(`Paused ${BR.handleWords(a)}. ${b?.name || 'The brand'}'s other accounts keep going.`, { kind: 'ok' }); setTimeout(() => document.querySelector(`[data-k="acct-resume-${CSS.escape(id)}"]`)?.focus({ preventScroll: true }), 0); } });
+  dlg?.querySelector('#pa-why')?.focus();
+}
+/** Wave 8 presses in the Accounts section. true when handled. */
+function accountsClick(b, el, ctx) {
+  const A = ctx.store.ACTIONS;
+  if (b.matches('[data-brand-add]')) { addBrandDialog(ctx); return true; }
+  if (b.matches('[data-acct-add]')) { addAccountDialog(ctx, { brandId: b.dataset.brand || '', platform: b.dataset.p || '' }); return true; }
+  if (b.dataset.acctPause) { pauseDialog(ctx, b.dataset.acctPause); return true; }
+  if (b.dataset.acctRemove && typeof A.removeAccount === 'function') { const id = b.dataset.acctRemove, d0 = ctx.store.get(), a = BR.accountById(d0, id); if (!a) return true;
+    /* R73: the same words as the Account page (brands.removeWords); planned posts are cancelled in the same press, as it says */
+    const w = BR.removeWords(d0, a); if (w.refuse) { ctx.toast(w.refuse, { kind: 'warn' }); return true; }
+    confirmDialog({ title: w.title, body: html`<p>${w.body}</p>`,
+      actions: [{ label: w.keep }, { label: w.ok, primary: true, run: () => { const why = A.removeAccount(id, { cancelPlanned: w.planned > 0 });
+        ctx.toast(why || w.done, { kind: why ? 'warn' : 'ok' });
+        if (!why) setTimeout(() => el.querySelector(`[data-brand-card="${CSS.escape(a.brandId)}"] [data-acct-add]`)?.focus({ preventScroll: true }), 0); } }] });
+    return true; }
+  if (b.dataset.acctResume) { const id = b.dataset.acctResume, a = BR.accountById(ctx.store.get(), id), why = A.resumeAccount(id);
+    ctx.toast(why || `Started ${BR.handleWords(a)} again.`, { kind: why ? 'warn' : 'ok' });
+    if (!why) setTimeout(() => el.querySelector(`[data-k="acct-pause-${CSS.escape(id)}"]`)?.focus({ preventScroll: true }), 0);
+    return true; }
+  if (b.dataset.unmark) { const id = b.dataset.unmark, x = (ctx.store.get().personalAccounts || []).find(p => p.id === id); if (!x) return true;
+    const clash = (ctx.store.get().accounts || []).filter(a => a.handle === x.handle && a.paused);
+    confirmDialog({ title: `Take ${x.handle} off your personal list?`, body: html`<p>Tubeline would no longer refuse ${x.handle}. Only do this if it is not your personal account.</p>${raw(clash.length ? html`<p>${andList(clash.map(a => `The ${BR.ACCOUNT_NAME[a.platform]} account of ${BR.brandById(ctx.store.get(), a.brandId)?.name || 'a brand'}`))} ${clash.length === 1 ? 'stays' : 'stay'} paused until you start ${clash.length === 1 ? 'it' : 'them'} again.</p>` : '')}`,
+      actions: [{ label: 'Keep it' }, { label: 'Remove it', primary: true, run: () => { const why = A.unmarkPersonal(id); acctMsg = null;
+        ctx.toast(why || `Took ${x.handle} off your personal list.`, { kind: why ? 'warn' : 'ok' }); setTimeout(() => el.querySelector('#rs-pers-h')?.focus({ preventScroll: true }), 0); } }] });
+    return true; }
+  return false;
+}
+function wireAccounts(sec, ctx) {
+  const f = sec.querySelector('[data-personal-form]'); if (!f) return;
+  f.addEventListener('input', () => { acctDraft = { platform: f.elements.platform.value, handle: f.elements.handle.value }; });
+  f.addEventListener('change', () => { acctDraft = { platform: f.elements.platform.value, handle: f.elements.handle.value }; });
+  f.addEventListener('submit', (e) => {
+    e.preventDefault();
+    const platform = f.elements.platform.value, handle = f.elements.handle.value, d0 = ctx.store.get();
+    const hit = (d0.accounts || []).filter(a => a.handle === normHandle(handle) && !a.paused);
+    const why = ctx.store.ACTIONS.markPersonal({ platform, handle });
+    if (why) { acctMsg = { kind: 'err', text: why }; acctDraft = { platform, handle }; }
+    else { const h = (ctx.store.get().personalAccounts || []).at(-1)?.handle || handle; acctDraft = { platform, handle: '' };
+            /* R72: the brand account is named by brand and platform, never by its handle (it is on his personal list now) */
+      acctMsg = { kind: 'ok', text: `${h} is on your personal list: never used.${hit.length ? ` ${hit.map(a => `${BR.brandById(ctx.store.get(), a.brandId)?.name || 'A brand'}’s ${ACCT_NAME[a.platform]} account`).join(' and ')} ${hit.length === 1 ? 'is' : 'are'} paused now: nothing more is sent through ${hit.length === 1 ? 'it' : 'them'}.` : ''}` }; }
+    ctx.view?.update?.(ctx.el, { ...ctx, doc: ctx.store.get() }, 'accounts');
+    /* the answer is read out (role alert or status); focus stays in the handle field, ready for the next one */
+    sec.ownerDocument.getElementById('rs-pers-h')?.focus({ preventScroll: true });
+  });
+}
+
 function render(el, ctx) {
   const { store, params, toast, go } = ctx, d = store.get(), A = store.ACTIONS, p = d.profile, demo = d.mode === MODE.DEMO;
   const missing = new Set(missingFields(store, d).map(f => f.k));
@@ -893,7 +1087,7 @@ function render(el, ctx) {
     <div class="page-head"><div><div class="eyebrow">Settings</div><h1 id="rs-settings-h">Your workspace settings</h1>
       <p class="muted">${demo ? 'Demo workspace: everything here stays in this browser.' : 'Private beta: saved to your account.'} <a href="#/privacy">Privacy</a></p></div>${raw(demo ? demoBadge() : '')}</div>
 
-    <nav class="rs-toc" aria-label="On this page"><a href="#/settings/answers">Your answers</a><a href="#/settings/connections">Connections</a><a href="#/settings/automation">Automation</a><a href="#/settings/voice">Voice</a><a href="#/settings/learning">What RICHARD learned</a><a href="#/settings/workspace">Workspace</a></nav>
+    <nav class="rs-toc" aria-label="On this page"><a href="#/settings/answers">Your answers</a><a href="#/settings/connections">Connections</a><a href="#/settings/accounts">Brands and accounts</a><a href="#/settings/automation">Automation</a><a href="#/settings/voice">Voice</a><a href="#/settings/learning">What RICHARD learned</a><a href="#/settings/workspace">Workspace</a></nav>
 
     <h2 id="rs-answers" tabindex="-1">Your answers</h2>
     <p class="rs-small">${d.setup.done ? 'Setup is finished.' : finishedBefore(d) ? 'You started setup again and have not finished it. Your answers below are kept and still used.' : 'Setup is not finished yet.'} <a href="#/setup">${d.setup.done ? 'See the setup summary' : 'Continue setup'}</a></p>
@@ -901,7 +1095,11 @@ function render(el, ctx) {
 
     <h2 id="rs-connections" tabindex="-1">Connections</h2>
     ${raw(demo ? '<p class="rs-small">Demo: connecting only pretends. No account is touched and nothing leaves this browser.</p>' : '')}
+    ${raw(guardLineHtml(d))}
     <div class="rs-conns">${raw(connCard(d, 'youtube'))}${raw(connCard(d, 'tiktok'))}${raw(connCard(d, 'elevenlabs'))}</div>
+
+    <h2 id="rs-accounts" tabindex="-1">Brands and accounts</h2>
+    ${raw(accountsHtml(d, typeof A.removeAccount === 'function'))}
 
     <h2 id="rs-automation" tabindex="-1">Automation</h2>
     <p class="rs-small">Hands-off publishing for YouTube Shorts. It is off unless you turn it on, it asks before it starts, and you can pause it at any time.</p>
@@ -971,6 +1169,7 @@ function render(el, ctx) {
   }, true);
   wireConnections(sec, { store, toast });
   wireAutomation(sec, { store, toast });
+  wireAccounts(sec, { ...ctx, el, view });
   if (!demo) import('../auth.js').then(m => m.getAdapter()?.email()).then(e => { const n = $('#rs-acct', sec); if (e && n) n.textContent = 'Signed in as ' + e + '.'; }).catch(() => {});
 
   sec.addEventListener('keydown', () => { deepSeq++; });
@@ -983,6 +1182,7 @@ function render(el, ctx) {
     if (b.matches('[data-discard]')) { const k = editing; if (form) form.dataset.done = '1'; putDraft(store, k, null); render(el, { ...ctx, _painted: true }); keepPlace(el, k, before, firstChoice(el)); toast('Discarded. The saved answer is back.'); return; }
     if (b.matches('[data-cancel]')) { const k = editing; editing = ''; fieldErr = null; if (form) form.dataset.done = '1'; putDraft(store, k, null); leaveDeep(k); render(el, { ...ctx, _painted: true }); keepPlace(el, k, before, $(`[data-k="edit-${k}"]`, el)); return; }
     if (automationClick(b, el, ctx)) return;
+    if (accountsClick(b, el, ctx)) return;
     if (b.matches('[data-sample]')) { speakSample(sec, store.get()); return; }
     if (b.matches('[data-apply-voice]')) {
       const d0 = store.get(), want = uiVoice(d0), list = takesToMatch(d0, want), appr = list.filter(({ v, t }) => v.approvedVariantId === t.id);
@@ -1082,7 +1282,7 @@ const view = {
   render(el, ctx) {
     mounted = { el, ctx };
     /* a new visit: no answer open, except the one a deep link (#/settings/answer/<question>) asks to change (R27) */
-    editing = deepAnswer(ctx.params); fieldErr = null; auErr = '';
+    editing = deepAnswer(ctx.params); fieldErr = null; auErr = ''; acctMsg = null;
     /* Wave 5: ?window=<day>-<hour> (Live's "Use this window") fills in the window being added; nothing is saved */
     const pw = ctx.params?.[0] === 'automation' ? parseWindowParam(ctx.query?.window) : null;
     const pf = String(ctx.query?.platform || 'youtube'), ref = pw && pf !== 'youtube' ? LE.windowFromLive(ctx.store.get(), { ...pw, platform: pf }) : null;

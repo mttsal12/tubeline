@@ -1,0 +1,139 @@
+/* Approve (Wave 8): #/approve and #/approve/<id>. The workspace's own tokens and components (card, sec, kv, chip, btn, input);
+ * white and red Bento Glass. Brand colour only on the logo tile; the cover hue only on the 9:16 preview and cover tiles.
+ * Status always has words (OK, Stop, Tick), never colour alone. No motion here beyond the shared button press. */
+.ap-page{gap:var(--sp-6)}
+.ap-page .eyebrow a{color:inherit}
+.ap-for{display:flex;align-items:center;gap:var(--sp-2);margin-top:var(--sp-2);color:var(--ink-2)}
+
+/* brand logo tile: initials on the brand's colour (until Wave 13 designs real logos) */
+.ap-logo{display:inline-grid;place-items:center;flex:none;width:28px;height:28px;border-radius:8px;background:var(--bc);color:#fff;
+  font:800 11px/1 var(--display);letter-spacing:.02em}
+.ap-logo-round{border-radius:50%}
+.ap-logo-cut{border-radius:10px 2px 10px 2px}
+.ap-logo-sm{width:22px;height:22px;font-size:9px}
+
+/* cover tiles and the 9:16 preview: big cover text on its hue */
+.ap-cover,.ap-frame{background:linear-gradient(160deg,hsl(var(--h) 52% 34%),hsl(var(--h) 60% 14%));color:#fff}
+.ap-cover{aspect-ratio:9/16;width:54px;border-radius:var(--r-sm);display:grid;place-items:center;padding:4px;text-align:center;overflow:hidden;flex:none}
+.ap-cover span{font:800 9px/1.1 var(--display);text-transform:uppercase;word-break:break-word}
+.ap-frame{aspect-ratio:9/16;width:100%;max-width:260px;margin:0 auto;border-radius:var(--r-xl);display:flex;flex-direction:column;justify-content:space-between;
+  padding:var(--sp-4);box-shadow:var(--shadow-1)}
+.ap-frame-tag{align-self:flex-start;background:rgba(0,0,0,.4);border-radius:var(--r-pill);padding:3px 10px;font-size:11px;font-weight:700;letter-spacing:.02em}
+.ap-frame-t{font:800 clamp(22px,2.2vw,30px)/1.05 var(--display);letter-spacing:-.01em;text-transform:uppercase;text-wrap:balance;overflow-wrap:anywhere;text-shadow:0 2px 10px rgba(0,0,0,.35)}
+.ap-frame-len{align-self:flex-end;background:rgba(0,0,0,.45);border-radius:6px;padding:2px 7px;font-size:12px;font-weight:600;font-variant-numeric:tabular-nums}
+.ap-center{text-align:center}
+
+/* the list */
+.ap-group{display:grid;gap:var(--sp-3)}
+.ap-group-h{display:flex;align-items:center;gap:var(--sp-3);font-size:var(--fs-lg);flex-wrap:wrap}
+.ap-group-h a{color:inherit;text-decoration:none}
+.ap-group-h a:hover{text-decoration:underline}
+.ap-rows{list-style:none;margin:0;padding:0;display:grid}
+.ap-rows li+li{border-top:1px solid var(--line)}
+.ap-row{display:flex;align-items:center;gap:var(--sp-4);padding:var(--sp-3) var(--sp-2);color:inherit;text-decoration:none;border-radius:var(--r-md)}
+.ap-row:hover{background:var(--s2)}
+.ap-row-t{display:grid;gap:2px;flex:1;min-width:0}
+.ap-row-t b{overflow-wrap:anywhere}
+.ap-gone{font-size:var(--fs-xl)}
+
+/* pick its brand */
+.ap-pick{display:flex;gap:var(--sp-5);align-items:flex-start}
+.ap-pick .stack{flex:1;max-width:440px}
+.ap-err:empty{display:none}
+.ap-err{color:var(--red)}
+
+/* one video: preview beside the work */
+.ap-grid{display:grid;grid-template-columns:300px minmax(0,1fr);gap:var(--sp-5);align-items:start}
+.ap-side{display:grid;gap:var(--sp-4)}
+.ap-work{display:grid;gap:var(--sp-5);min-width:0;container-type:inline-size}
+.ap-prev{display:grid;gap:var(--sp-2)}
+.ap-about{display:grid;gap:var(--sp-4);align-content:start;min-width:0}
+.ap-h3{font-size:var(--fs-md);display:flex;align-items:center;gap:var(--sp-2)}
+.ap-facts{list-style:none;margin:0;padding:0;display:grid;gap:var(--sp-2);font-size:var(--fs-sm)}
+.ap-kind{display:inline-block;font-size:11px;font-weight:700;border-radius:var(--r-pill);padding:1px 8px;margin-right:4px;background:var(--s3);color:var(--ink)}
+.ap-kind-official{background:var(--green-soft);color:var(--green)}
+.ap-kind-fan-made{background:var(--amber-soft);color:var(--amber)}
+.ap-pf{display:inline-grid;place-items:center;min-width:28px;height:20px;padding:0 6px;border-radius:6px;background:var(--s3);color:var(--ink-2);font:700 11px/1 var(--body);letter-spacing:.03em;flex:none}
+
+/* captions: three columns at desktop, stacked on phones */
+.ap-caps{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:var(--sp-4)}
+.ap-cap-col{display:grid;gap:var(--sp-1);align-content:start;min-width:0}
+.ap-lab{font-weight:600;margin-top:var(--sp-2)}
+.ap-ta{min-height:0;padding:var(--sp-2) var(--sp-3);line-height:1.45;resize:vertical;font-size:var(--fs-sm)}
+.ap-ta[aria-invalid=true]{border-color:var(--red)}
+.ap-count{color:var(--ink-3);font-variant-numeric:tabular-nums;text-align:right}
+.ap-count.ap-bad{color:var(--red);font-weight:600}
+
+/* safety check */
+.ap-checks{list-style:none;margin:0;padding:0;display:grid}
+.ap-line{display:flex;gap:var(--sp-3);align-items:flex-start;padding:var(--sp-2) 0;font-size:var(--fs-sm)}
+.ap-line+.ap-line{border-top:1px solid var(--line)}
+.ap-word{display:inline-block;min-width:40px;font-size:11px;font-weight:800;letter-spacing:.03em;text-transform:uppercase;padding-top:2px}
+.ap-ok{color:var(--green)}
+.ap-bad{color:var(--red)}
+.ap-todo{color:var(--amber)}
+.ap-warn{color:var(--amber)}
+.ap-fix{display:block;color:var(--red);margin-top:2px}
+.ap-tick{display:flex;gap:var(--sp-3);align-items:flex-start;cursor:pointer}
+.ap-tick input{width:20px;height:20px;margin:0 20px 0 0;flex:none;accent-color:var(--red-btn)}
+.ap-only{white-space:nowrap}
+/* R71: reminders are things only he can do when he posts by hand: neutral words, never the green OK */
+.ap-remind{color:var(--ink-2);min-width:auto}
+.is-remind .ap-only{white-space:normal;display:block}
+/* a caption a failing safety line names: the box is marked and the fix sits under it */
+.ap-fieldfix{font-weight:600;margin:0}
+.ap-fieldfix[hidden]{display:none}
+
+/* where and when */
+.ap-where{display:grid;gap:var(--sp-2)}
+.ap-where-row{display:flex;align-items:flex-start;gap:var(--sp-3);padding:var(--sp-3);border:1px solid var(--line);border-radius:var(--r-md);background:var(--s2)}
+.ap-where-row.is-off{background:transparent}
+.ap-where-row.is-off .ap-where-t{color:var(--ink-3)}
+.ap-where-t{flex:1;min-width:0;display:grid;gap:2px}
+.ap-handle{font-weight:600;overflow-wrap:anywhere}
+.ap-switch{display:inline-flex;align-items:center;gap:var(--sp-2);cursor:pointer;flex:none;min-height:32px}
+.ap-switch input{appearance:none;-webkit-appearance:none;width:40px;height:24px;border-radius:var(--r-pill);background:var(--s3);border:1px solid var(--line-2);position:relative;margin:0;cursor:pointer;
+  transition:background var(--t-fast) var(--ease)}
+.ap-switch input::after{content:"";position:absolute;top:2px;left:2px;width:18px;height:18px;border-radius:50%;background:#fff;box-shadow:0 1px 3px rgba(0,0,0,.3);transition:transform var(--t-fast) var(--ease)}
+.ap-switch input:checked{background:var(--red-btn);border-color:transparent}
+.ap-switch input:checked::after{transform:translateX(16px)}
+.ap-switch input:disabled{opacity:.45;cursor:not-allowed}
+.ap-switch input:focus-visible{outline:none;box-shadow:var(--focus)}
+
+/* approve and reject */
+.ap-go{gap:var(--sp-4)}
+.ap-go-row{display:flex;align-items:center;gap:var(--sp-4);flex-wrap:wrap}
+.ap-go-row p{flex:1;min-width:220px}
+.ap-reject{border-top:1px solid var(--line);padding-top:var(--sp-4)}
+.ap-page .btn:disabled{opacity:.5;cursor:not-allowed;box-shadow:none}
+.ap-confirm{color:var(--ink);font-weight:500;line-height:1.5;display:grid;gap:var(--sp-2)}
+.ap-confirm p{margin:0}
+.ap-confirm-list{list-style:none;margin:0;padding:0;display:grid;gap:var(--sp-1);border-left:3px solid var(--red-mark);padding-left:var(--sp-3)}
+.ap-confirm-list li{overflow-wrap:anywhere}
+
+@media (max-width:1100px){.ap-grid{grid-template-columns:240px minmax(0,1fr)}}
+@media (max-width:900px){
+  .ap-grid{grid-template-columns:1fr}
+  .ap-side{grid-template-columns:180px minmax(0,1fr);align-items:start}
+}
+@container (max-width:680px){.ap-caps{grid-template-columns:1fr}}
+@media (max-width:599px){
+  .ap-side{grid-template-columns:1fr}
+  .ap-side .ap-frame{max-width:170px}
+  .ap-frame-t{font-size:20px}
+  .ap-where-row{flex-wrap:wrap}
+  .ap-where-t{flex-basis:calc(100% - 44px)}
+  .ap-switch{margin-left:40px}
+  .ap-ta{font-size:16px}
+  .ap-pick{flex-direction:column}
+  .ap-row .btn{display:none}
+  .ap-only{white-space:normal;display:block}
+}
+@media (prefers-reduced-motion:reduce){.ap-switch input,.ap-switch input::after{transition:none}}
+.ap-cover-none{background:var(--s3);color:var(--ink-2)}
+
+/* R73: the confirmation names the accounts it is not sent to, quieter than the ones it is */
+.ap-confirm-skip{list-style:none;margin:0;padding:0 0 0 var(--sp-3);display:grid;gap:var(--sp-1);color:var(--ink-2);font-weight:400;border-left:3px solid var(--line)}
+.ap-ex{margin:0}
+/* R73: on wide screens the preview stays in view while he works down the captions and the check (as Plan's side column) */
+@media (min-width:901px){.ap-side{position:sticky;top:calc(var(--top-h) + var(--sp-4));max-height:calc(100dvh - var(--top-h) - var(--sp-8));overflow:auto;overscroll-behavior:contain}}

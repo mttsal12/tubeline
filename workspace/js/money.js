@@ -280,10 +280,10 @@ function youAt(doc, p) {
       /* R52: a business account's bio link comes once TikTok verifies the business (his answer), then he adds it (his tick) */
       if (acct === 'business') return businessVerified(doc)
         ? { state: 'not-yet', words: 'Not on yet: you said TikTok has verified your business. Add your link page to your bio, then tick the step.', number: null }
-        : { state: 'not-yet', words: `Not on yet: a business account gets the bio link only once TikTok verifies the business. When it has, tick “${VERIFIED_WORDS.label}” under Your TikTok account type${stepT ? '' : ', then add your link page to your bio and tick the step'}.`, number: null };
+        : { state: 'not-yet', words: `Not on yet: a business account gets the bio link only once TikTok verifies the business. When it has, tick “${VERIFIED_WORDS.label}” under TikTok account type${stepT ? '' : ', then add your link page to your bio and tick the step'}.`, number: null };
       if (!f) return { state: 'not-yet', words: 'Tubeline has no follower number for your TikTok account yet. Check it in the TikTok app.', number: null };
       return f.value >= 1000 ? { state: 'not-yet', words: `You have ${f.value.toLocaleString('en-US')} followers: add your link page to your bio, then tick the step.`, number: f }
-        : { state: 'not-yet', words: `Not yet: ${f.value.toLocaleString('en-US')} followers; a personal account needs 1,000.`, number: f };
+        : { state: 'not-yet', words: `Not yet: ${f.value.toLocaleString('en-US')} followers; an account of TikTok’s Personal type needs 1,000.`, number: f };
     }
     if (!f) return { state: 'not-yet', words: 'Tubeline has no follower number for your TikTok account yet. Check it in the TikTok app.', number: null };
     return f.value >= 1000 ? { state: 'check', words: `You have ${f.value.toLocaleString('en-US')} followers: read TikTok Shop's affiliate rules in the app.`, number: f }
@@ -300,7 +300,7 @@ function youAt(doc, p) {
 export function rewardsFor(doc) {
   const sec = Number(doc?.profile?.lengthSec) || 0, acct = doc?.money?.tiktokAccount || '', f = tiktokFollowers(doc), gaps = [];
   const fmt = (n) => Number(n).toLocaleString('en-US');
-  if (acct === 'business') gaps.push({ key: 'account', words: 'a personal account (TikTok says business accounts are not eligible)' });
+  if (acct === 'business') gaps.push({ key: 'account', words: 'an account of TikTok’s Personal type (TikTok says Business accounts are not eligible)' });
   /* R52: the followers are his account's, never Tubeline's; a demo number says so */
   if (!f || f.value < 10000) gaps.push({ key: 'followers', words: f ? `10,000 followers (you have ${fmt(f.value)}${f.demo ? ', demo' : ''})` : '10,000 followers' });
   gaps.push({ key: 'views', words: '100,000 video views in the last 30 days' });
@@ -314,7 +314,7 @@ export function rewardsFor(doc) {
    * more one line says TikTok's own floor; under a minute the length is already one of the gaps above */
   const floorWords = sec >= 60 ? 'TikTok counts only videos of 60 seconds or more.' : '';
   /* R52: the demo's answer is labelled the demo's until he picks or clears it himself (accountFromDemo) */
-  const acctWords = acct ? `Your account type: ${acct} (${accountFromDemo(doc) ? 'filled in for the made-up channel, demo' : 'your Money route answer'}).` : 'Your account type: not chosen yet.';
+  const acctWords = acct ? `TikTok account type: ${acct[0].toUpperCase() + acct.slice(1)} (${accountFromDemo(doc) ? 'filled in for the made-up channel, demo' : 'your Money route answer'}).` : 'TikTok account type: not chosen yet.';
   return { gaps, markWords, business, tap: PLACES.find(p => p.id === 'tt-rewards')?.tap || 'No', tapKind: 'no',
     you: { state: 'not-yet', words: [lenWords, floorWords, acctWords, f ? '' : 'Tubeline has no follower number for your TikTok account yet.', 'Views in the last 30 days: check them in the TikTok app.'].filter(Boolean).join(' '), number: f } };
 }
@@ -665,8 +665,8 @@ export async function selfCheck() {
         'R52: the demo\'s tick says "(demo)"; a tick he made himself after the demo began (or after Start over) says "You ticked"');
       const acctDoc = (audit) => ({ ...docFor(['tiktok'], { profile: { platforms: ['tiktok'], timezone: 'UTC', lengthSec: 45 } }), mode: 'demo', money: { link: {}, tiktokAccount: 'personal', demo: true }, audit });
       const aDemo = rewardsFor(acctDoc([])).you.words, aHis = rewardsFor(acctDoc([{ action: 'money.tiktok_account', actor: 'owner' }])).you.words;
-      ok(accountFromDemo(acctDoc([])) && /Your account type: personal \(filled in for the made-up channel, demo\)/.test(aDemo) && !/your Money route answer/.test(aDemo)
-        && !accountFromDemo(acctDoc([{ action: 'money.tiktok_account', actor: 'owner' }])) && /Your account type: personal \(your Money route answer\)/.test(aHis),
+      ok(accountFromDemo(acctDoc([])) && /TikTok account type: Personal \(filled in for the made-up channel, demo\)/.test(aDemo) && !/your Money route answer/.test(aDemo)
+        && !accountFromDemo(acctDoc([{ action: 'money.tiktok_account', actor: 'owner' }])) && /TikTok account type: Personal \(your Money route answer\)/.test(aHis),
         `R52: the demo's account type is labelled the demo's until he picks it himself (${aDemo})`); }
     /* R52: at a minute or more, TikTok's own floor is said once (Studio accepts a take a little shorter than his answer) */
     { const r60 = rw(60, 'personal', 286), r120 = rw(120, 'personal', 286);

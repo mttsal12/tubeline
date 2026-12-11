@@ -22,7 +22,7 @@
  * cover's random SVG ids. All changes go through store.ACTIONS. Nothing here calls the network.
  */
 import { html, raw, esc, chip, demoBadge, when, money, dialog } from '../ui.js';
-import { ICONS, decorThumb, ago, uploadHold, STAGE_WORDS, VSTAGE_WORDS, isQueued, isOpenDraft, videoBucket, draftLink } from '../shell.js';
+import { scopeNote, ICONS, decorThumb, ago, uploadHold, STAGE_WORDS, VSTAGE_WORDS, isQueued, isOpenDraft, videoBucket, draftLink } from '../shell.js';
 import { STAGES, JOB, SEVERITY, PLATFORMS, PLATFORM_NAMES } from '../contracts.js';
 import { takeReady } from '../store.js';
 import { mountPlayer, thumbnailSvg, formatTime, pictureSafety, pictureKey, sameDrawing, outOfDate } from '../player.js';
@@ -575,7 +575,7 @@ function listHtml(doc) {
     return html`<a class="row st-row" href="${href}" data-k="row-${v.id}">${R(rowThumb(v))}<span class="st-row-main"><span class="row-t">${titleNowOf(doc, v)}</span><span class="row-s" style="display:block">${sub(v)}</span></span><span class="row-end">${R(cta ? html`<span class="small row-cta">${cta}</span>` : '')}${R(chip(w, k))}${chev()}</span></a>`;
   };
   return html`<div class="page">
-    <div class="page-head"><div><div class="eyebrow">Studio</div><h1>Production</h1><p class="muted">Short vertical videos (9:16) for ${platformWords(doc)}, from chosen idea to finished take. Each video gets three different takes; you approve one.</p></div>${R(vids.some(v => v.demo) ? demoBadge() : '')}</div>
+    <div class="page-head"><div><div class="eyebrow">Studio</div><h1>Production</h1><p class="muted">Short vertical videos (9:16) for ${platformWords(doc)}, from chosen idea to finished take. Each video gets three different takes; you approve one.</p><p class="small muted" data-scope>${scopeNote(doc)}</p></div>${R(vids.some(v => v.demo) ? demoBadge() : '')}</div>
     ${R(producing ? html`<p class="note">${R(ICONS.info)}<span><strong>Takes are being made while this page is open.</strong> The example project runs a sped-up demo, one step at a time, and saves after every step. Nothing runs while the page is closed; it carries on when you come back. Nothing is charged.</span></p>` : '')}
     ${R(groups.length ? html`<div class="rows">${groups.map(g => R(html`<div class="group-h" role="heading" aria-level="2"><span>${g.l} <span class="count">· ${g.items.length}</span></span><span class="faint small st-gd">${g.d}</span></div>${g.items.map(v => R(row(v)))}`))}</div>`
       : html`<div class="card empty"><span class="em-ic">${R(ICONS.studio)}</span><h2>No videos yet</h2><p>Pick an idea in Research and press Proceed to production. Its three takes appear here.</p><a class="btn btn-primary" href="#/research">Go to Research</a></div>`)}

@@ -4,7 +4,7 @@
  * Also exports the field inputs and the demo connection simulator that Settings reuses.
  */
 import { html, raw, esc, $, $$ } from '../ui.js';
-import { SETUP_FIELDS, CONN, MODE } from '../contracts.js';
+import { SETUP_FIELDS, CONN, MODE, ALL_PLACES } from '../contracts.js';
 import { DEMO_CHANNEL, DEMO_TIKTOK } from '../fixtures.js';
 import { fieldValue, answerHtml, whyFor, missingFields, connWords, profileDetail, BUDGET_VIDEO, BUDGET_MONTH, CADENCE, finishedBefore, SHORT_SECS, SHORT_MIN_SEC, SHORT_MAX_SEC, isOfferedLength, secondsLabel, targetParts, notUsedWords, PLATFORM_WORDS, ZONE_NAMES } from '../richard.js';
 /* Studio's own length rule (production-demo.js lengthRange), for the figures under the length question (R30) */
@@ -15,7 +15,7 @@ import { lengthRange } from '../production-demo.js';
 /* R49: when a connection last worked and was tested, in the one sentence Settings shows (shell.js connWhen). Setup said "Last
  * working 3 hours ago · last tested 3 hours ago" (the example data's made-up history) while Settings said of the same connection
  * "Not tested yet: Test connection tries it (demo)". */
-import { ytConfirmedBy, confirmedChannelWords, relTime, TIKTOK_APP_RULE, connWhen } from '../shell.js';
+import { ytConfirmedBy, confirmedChannelWords, relTime, TIKTOK_APP_RULE, connWhen, onlyHereWords, scopeNote } from '../shell.js';
 const PRODUCTION_RULE = { lengthRange };
 
 const N = SETUP_FIELDS.length, YT = N + 1, EL = N + 2, SUM = N + 3, TOTAL = SUM + 1;
@@ -202,10 +202,10 @@ export function fieldInputs(k, p, { inSetup = false } = {}) {
        * R30: the figures are for the length picked (30 seconds: 27 to 33 seconds, within 10%, as Research says), and follow the
        * pick before it is saved (lengthNote); with nothing picked the line gives the rule without figures. */
       const tp = targetParts(offered ? Number(p.lengthSec) : 0, PRODUCTION_RULE), lid = 'rs-len-note-' + (++idn);
-      return choiceGroup({ g: 'platforms', legend: 'Where do you post?', multi: true, hint: 'Pick one or both', opts: PLATFORM_OPTS, value: p.platforms || [], noOther: true })
+      return choiceGroup({ g: 'platforms', legend: 'Where do you post?', multi: true, hint: 'Pick one or both for this channel', opts: PLATFORM_OPTS, value: p.platforms || [], noOther: true })
         + `<div data-plat-note id="rs-plat-note-${++idn}" role="status"></div>`
         + old + choiceGroup({ g: 'lengthSec', legend: 'How long are your videos, usually?', opts: SHORT_SECS, value: offered ? Number(p.lengthSec) : '', numeric: true, noOther: true, describedBy: lid })
-        + `<p class="rs-small" id="${lid}" data-len-note>Tubeline makes short vertical videos (9:16) for YouTube Shorts and TikTok, so there is no long-video option and no Other. ${esc(tp.rule)} <span data-len-figures aria-live="polite">${esc(tp.figures)}</span></p>`;
+        + `<p class="rs-small" id="${lid}" data-len-note>Tubeline makes short vertical videos (9:16) for ${esc(ALL_PLACES)}, so there is no long-video option and no Other. Instagram Reels is set for each brand on Brands. ${esc(tp.rule)} <span data-len-figures aria-live="polite">${esc(tp.figures)}</span></p>`;
     }
     case 'voice': return choiceGroup({ g: 'tone', legend: 'How should your videos sound?', opts: TONES, value: p.tone, otherPrompt: 'Describe the tone', placeholder: 'For example: cosy and slow', max: 60 })
       + '<p class="rs-small">Real narration would use an ElevenLabs voice you pick, once ElevenLabs is connected and you approve a paid test.</p>';
@@ -437,9 +437,9 @@ function unusedHtml(d, provider, c) {
  * optional in setup: the channel is already confirmed, so Continue stays. */
 function confirmedBox(d) {
   const c = ytConfirmedBy(d);
-  if (c.by === 'owner') return `<p class="rs-msg rs-ok"><strong>Confirmed by you</strong> ${esc(relTime(c.at, d))}: this is the channel Tubeline will upload to. Every upload checks it again.</p>`;
-  if (c.by !== 'example') return '<p class="rs-msg rs-ok"><strong>Confirmed:</strong> this is the channel Tubeline will upload to. Every upload checks it again.</p>';
-  return `<div class="rs-msg rs-warn" role="group" aria-label="Confirm the channel"><p><strong>Marked as the right channel in the demo's example data, not by you.</strong> Tubeline will only ever upload here. Is it your channel?</p><div class="rs-row"><button type="button" class="btn btn-primary rs-sm" data-verify="yes" data-k="verify-yes">Yes, this is my channel</button><button type="button" class="btn btn-ghost rs-sm" data-verify="no" data-k="verify-no">No, use another</button></div></div>`;
+  if (c.by === 'owner') return `<p class="rs-msg rs-ok"><strong>Confirmed by you</strong> ${esc(relTime(c.at, d))}: this is the channel. ${esc(onlyHereWords(d))} Every upload checks it again.</p>`;
+  if (c.by !== 'example') return `<p class="rs-msg rs-ok"><strong>Confirmed:</strong> this is the channel. ${esc(onlyHereWords(d))} Every upload checks it again.</p>`;
+  return `<div class="rs-msg rs-warn" role="group" aria-label="Confirm the channel"><p><strong>Marked as the right channel in the demo's example data, not by you.</strong> ${esc(onlyHereWords(d))} Is it your channel?</p><div class="rs-row"><button type="button" class="btn btn-primary rs-sm" data-verify="yes" data-k="verify-yes">Yes, this is my channel</button><button type="button" class="btn btn-ghost rs-sm" data-verify="no" data-k="verify-no">No, use another</button></div></div>`;
 }
 /** Connection block used in setup and in Settings > Connections. */
 export function connectionBlock(d, provider, { inSetup = false } = {}) {
@@ -453,7 +453,7 @@ export function connectionBlock(d, provider, { inSetup = false } = {}) {
     const verified = ytVerified(d);
     body = `<div class="rs-account"><span class="rs-ch" aria-hidden="true">P</span><div><strong>${esc(c.account)}</strong><br><span class="rs-small">${esc(DEMO_CHANNEL.handle)} · ${esc(c.channelId)}</span></div></div>
       ${verified ? confirmedBox(d)
-        : `<div class="rs-msg rs-warn" role="group" aria-label="Check the channel"><p><strong>Is this the right channel?</strong> Tubeline will only ever upload here.</p><div class="rs-row"><button type="button" class="btn btn-primary rs-sm" data-verify="yes">Yes, this is my channel</button><button type="button" class="btn btn-ghost rs-sm" data-verify="no">No, use another</button></div></div>`}`;
+        : `<div class="rs-msg rs-warn" role="group" aria-label="Check the channel"><p><strong>Is this the right channel?</strong> ${esc(onlyHereWords(d))}</p><div class="rs-row"><button type="button" class="btn btn-primary rs-sm" data-verify="yes">Yes, this is my channel</button><button type="button" class="btn btn-ghost rs-sm" data-verify="no">No, use another</button></div></div>`}`;
   } else if (ok && provider === 'tiktok') {
     body = `<div class="rs-account"><span class="rs-ch" aria-hidden="true">P</span><div><strong>${esc(c.account)}</strong><br><span class="rs-small">Demo connection: no TikTok account is touched.</span></div></div>`;
   } else if (ok) {
@@ -572,6 +572,7 @@ function render(el, ctx, fresh = true) {
     body = html`<h1 tabindex="-1">${resumeAt ? `Welcome back${p.name ? ', ' + p.name : ''}` : 'Hi, I am RICHARD'}</h1>
       <p class="rs-lede">${resumeAt ? `Your answers are saved. Go through the questions again one at a time, or go straight to the check of all your answers and change only what you want.${firstGap >= 0 ? ` The first question without an answer is “${SETUP_FIELDS[firstGap].label}”.` : ''}` : 'I will set up your workspace with you: one question at a time, about five minutes. You can skip anything and change every answer later.'}</p>
       <ul class="rs-facts"><li>First, ${N} short questions about your channel</li><li>Then connect ${whereWords(d)} and ElevenLabs for narration, or skip any of them for now</li><li>Then a quick check of your answers and what each one does, and you are done</li></ul>
+      <p class="rs-small" data-scope>${scopeNote(d)}</p>
       ${raw(firstGap > 0 ? `<p><button type="button" class="btn btn-ghost rs-sm" data-jump="${firstGap + 1}">Go to “${esc(SETUP_FIELDS[firstGap].label)}”</button></p>` : '')}
       ${raw(d.mode === MODE.DEMO ? `<p class="rs-small"><span class="chip chip-demo"><i aria-hidden="true"></i>Demo</span> ${demoAnswersWords(d)}</p>` : '')}`;
     /* two buttons, short enough to share one row in the phone's sticky bar */

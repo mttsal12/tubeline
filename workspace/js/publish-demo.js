@@ -71,6 +71,12 @@
  *   approvalsWhilePaused(doc)        R37: every take approved during the pause going on now, sent or not (the Resume dialog)
  *   unitsUsed(job)                   {uploads, shared, words}: a job's own share of the daily allowances (Tubeline's estimate), the
  *                                    two allowances kept apart; an upload is counted when the file was sent, whether or not it arrived
+ *   jobAccount(doc, job)             Wave 8: the brand account a job (or a video's line on a platform) belongs to: {brand,
+ *                                    account, words} ("Pocket Physics (demo) > YouTube > @pocketphysics-demo"), or null
+ *   accountBlock(job, doc)           Wave 8: '' or why nothing may go out for that account: it, or the account connected now, is
+ *                                    on his personal list (never used), or it is paused. actionBlock and confirmSend ask it first.
+ *   brandPostRows(doc, now)          Wave 8: the brand accounts' posts today (YouTube, TikTok and Instagram), per brand, for the
+ *                                    Publishing list; personal accounts are never in it
  *   selfCheck()                      async: {ok, pass, fail}, run on a scratch copy of the workspace (never the real one)
  *   Words shared with the screens: OWN_LINE (Studio's, re-exported), PREFLIGHT, PRIVATE_REFUSED, INBOX_LATER, NO_LINK,
  *   PRIVACY_WORDS, CAPTION_FILE_WORDS, SOURCES (first-party pages from docs/PROVIDERS.md section 4).
@@ -118,7 +124,7 @@
  * never a second "correction" entry). Keeping a scheduled release private also records its 50-unit video update and the time it
  * finished (store.cancelJob leaves both as they were).
  */
-import { PUB_OPEN, PUB_ACTIONS, TIKTOK_PRIVACY, REVIEW_KINDS, SEVERITY, CONN, PLATFORM_NAMES, SHORT_LIMIT_SEC, STAGES, JOB, stageState, preflightFinding } from './contracts.js';
+import { PUB_OPEN, PUB_ACTIONS, TIKTOK_PRIVACY, TIKTOK_NOT_SCHEDULED, REVIEW_KINDS, SEVERITY, CONN, PLATFORM_NAMES, SHORT_LIMIT_SEC, STAGES, JOB, stageState, preflightFinding } from './contracts.js';
 import * as PD from './production-demo.js';
 import * as TITLES from './titles.js';
 /* Wave 6: the ONE judge of link words, the money line and the bio link (money.js), shared with Studio's final checks. A namespace
@@ -131,6 +137,8 @@ import * as EX from './export.js';
 import { when, tz as tzOf } from './ui.js';
 import { ZONE_NAMES } from './richard.js';
 import { demoWorkspace, DEMO_CHANNEL, DEMO_TIKTOK } from './fixtures.js';
+/* Wave 8: brands and accounts (brands.js decides every fact about them; it imports only contracts.js) */
+import * as BR from './brands.js';
 /* R47: the Live engine, for what keeping a release private does to a planned posting-time experiment (keepPrivateXp). Loaded
  * after this module (live-demo.js imports this one), so it is only used when a dialog is drawn, never while modules load. */
 let LIVE = null;
@@ -604,7 +612,7 @@ export function reviewItems(job, docOrVideo, ...rest) {
     if (job.tiktok.aigc == null) add('tt-ai', 'platform', 'block', 'AI-generated label: not answered. TikTok asks creators to label AI-generated or significantly edited content that shows realistic-looking scenes or people.' + clearedWords(job, t, 'AI-generated label'), 'Answer it on this screen.', fieldLink(job, 'aigc'), false, SOURCES.ttAiLabel);
     actionAt = items.length;
     add('tt-route', 'platform', 'info', `${APP_ONLY_YOU} Your TikTok account is public, so posting from your phone is how others get to see it.`, 'Pick “Post from your phone” when you send.', '', false, SOURCES.ttGuidelines);
-    if (job.action === 'phone' && job.publishAt && ms(job.publishAt) <= Date.now()) add('publish-time', 'platform', 'block', `The reminder time you set, ${atWords(job.publishAt, doc)}, has passed. TikTok has no scheduling: it is only your reminder.`,
+    if (job.action === 'phone' && job.publishAt && ms(job.publishAt) <= Date.now()) add('publish-time', 'platform', 'block', `The reminder time you set, ${atWords(job.publishAt, doc)}, has passed. ${TIKTOK_NOT_SCHEDULED}: it is only your reminder.`,
       'Pick a new reminder time on this screen, or clear it.', fieldLink(job, 'publishAt'));
   }
 
@@ -1015,6 +1023,8 @@ export function actionBlock(job, action, doc) {
   if (!job) return 'No such job.';
   if (!PUB_ACTIONS[job.platform]?.includes(action)) return 'That action does not fit this platform.';
   if (action === 'inbox') return INBOX_LATER;
+  /* Wave 8: a personal or paused account never gets anything, by any route (the phone route included) */
+  { const ab = accountBlock(job, doc); if (ab) return ab; }
   if (action === 'private_post') {
     const ci = tiktokCreatorInfo(doc), c = doc?.connections?.tiktok || {};
     if (!ci.connected) return 'TikTok is not connected. Post from your phone, or sign in again in Settings, Connections.';
@@ -1031,6 +1041,44 @@ export function actionBlock(job, action, doc) {
   if (action === 'phone' && job.publishAt && !(ms(job.publishAt) > Date.now())) return `The reminder time you set, ${atWords(job.publishAt, doc)}, has passed. Pick a new one, or clear it.`;
   if (job.status !== 'ready') return 'Something still needs you in the review.';
   return '';
+}
+/* ---------- Wave 8: which brand account a job belongs to (docs/WAVE8-BRIEF.md) ---------- */
+/** The brand account a job (or {videoId, platform}) belongs to: the video's brand (brands.brandOf: its stamp, set once) and that
+ *  brand's account on the platform. {brand, account (or null: not added), words}; null when the workspace has no brand for it. */
+export function jobAccount(doc, job) {
+  if (!job) return null;
+  const b = BR.brandOf(doc, videoOf(doc, job.videoId)); if (!b) return null;
+  const a = BR.accountOn(doc, b.id, job.platform);
+  /* R71: an account on his personal list is never named by its handle (brands.accountLabel's rule) */
+  return { brand: b, account: a, words: [b.name, BR.ACCOUNT_NAME[job.platform] || job.platform, !a ? 'not added' : BR.isPersonalClash(doc, a) ? 'on your personal list' : a.handle].join(' > ') };
+}
+/** The handle of the account connected now on a platform ('' when none or not a handle): TikTok's account reads "@name (demo)". */
+const connHandle = (doc, p) => { const c = doc?.connections?.[p]; if (!c || c.status !== CONN.OK) return ''; const h = String(c.handle || (p === 'youtube' ? '' : c.account) || '').trim().split(/\s+/)[0]; return /^@/.test(h) ? h : ''; };
+/** '' or why nothing may go out for this job's account, in one sentence: the account connected now is on his personal list, the
+ *  brand account is (it is paused then too), or the brand account is paused. His personal accounts are never posted to. */
+export function accountBlock(job, doc) {
+  if (!job) return '';
+  const ch = connHandle(doc, job.platform), cp = ch ? BR.personalBlocked(doc, job.platform, ch) : '';
+  if (cp) return `${SITE[job.platform] || job.platform} is connected to ${ch}. ${cp} Connect your brand account instead.`;
+  const ja = jobAccount(doc, job), a = ja?.account; if (!a) return '';
+  if (BR.isPersonalClash(doc, a) || BR.personalBlocked(doc, a.platform, a.handle)) return `${BR.accountLabel(doc, a)}: paused, nothing more is sent through it. ${BR.PERSONAL_RESUME}`;   /* R72: never its handle */
+  if (a.paused) return `${BR.handleWords(a)} is paused (${String(BR.pausedWhy(doc, a)).replace(/[.\s]+$/, '')}). Only this account stops; start it again on its page in Brands.`;
+  return '';
+}
+/** The brand accounts' posts today, for the Publishing list: one entry per brand (growth order) with a row per platform (YouTube,
+ *  TikTok, Instagram): {platform, account (or null), href, state words, today (brands.todayOf), block (accountBlock words)}.
+ *  Only brand accounts: his personal accounts are never brand accounts (store.addAccount refuses them in any form, a profile link
+ *  included); one he marks personal later is paused, and the view names it by brands.accountLabel (never its handle). */
+export function brandPostRows(doc, now = Date.now()) {
+  return BR.growthOrder(doc).map(b => ({ brand: b, href: `#/b/${b.slug}`, rows: ['youtube', 'tiktok', 'instagram'].map(p => {
+    const a = BR.accountOn(doc, b.id, p);
+    if (!a) return { platform: p, account: null, href: `#/b/${b.slug}`, state: 'Not added', today: null, block: '' };
+    /* R71: the state and its chip are brands.healthOf's (the one judge every screen uses), never words made up here */
+    const pers = BR.isPersonalClash(doc, a), h = BR.healthOf(a, doc);
+    return { platform: p, account: a, href: `#/b/${b.slug}/${p}`, today: BR.todayOf(doc, a, now),
+      state: pers ? 'On your personal list: paused' : h.word, kind: pers ? 'bad' : h.kind,
+      block: pers ? 'Paused: nothing more is sent through it. Its handle is on your personal list.' : a.paused ? `Paused: ${BR.pausedWhy(doc, a)}` : '' };
+  }) }));
 }
 /** '' or why a step that needs the platform cannot run now (op 'cancel': keep a scheduled YouTube upload private, cancelling its
  *  release; op 'retry': send a failed job again). The release is cancelled, and a send tried again, only when Tubeline can reach
@@ -1151,7 +1199,7 @@ export function effectWords(job, action, doc) {
     const set = [`who can see it: ${PRIVACY_WORDS[tk.privacy] || 'pick it in the app'}`, `comments ${tk.allowComment ? 'on' : 'off'}`, `duet ${tk.allowDuet ? 'on' : 'off'}`, `stitch ${tk.allowStitch ? 'on' : 'off'}`,
       `AI-generated label ${tk.aigc === true ? 'on' : tk.aigc === false ? 'off' : 'not answered'}`, ...(tk.commercial?.on ? [`commercial content on (${[tk.commercial.yourBrand && 'Your brand', tk.commercial.branded && 'Branded content'].filter(Boolean).join(' and ') || 'nothing ticked'})`] : [])];
     lines = ['Nothing is sent. Tubeline marks this ready for you to post from your phone.', `In the TikTok app, post ${what} to ${nick} with the caption from this screen, the cover frame at ${((tk.coverMs || 0) / 1000).toFixed(1)} seconds, ${set.join(', ')}.`,
-      at ? `Reminder: ${at}. TikTok has no scheduling: if the time passes with nothing posted, Tubeline marks it Missed and asks you. Nothing is ever posted for you.` : 'No reminder time: it waits until you mark it posted.']; }
+      at ? `Reminder: ${at}. ${TIKTOK_NOT_SCHEDULED}: if the time passes with nothing posted, Tubeline marks it Missed and asks you. Nothing is ever posted for you.` : 'No reminder time: it waits until you mark it posted.']; }
   else if (action === 'private_post') { title = 'Post privately on TikTok?'; confirm = 'Post privately';
     lines = [`Posts ${what} to ${nick} as Only you.`, 'Processing may take a few minutes.', ...(demo ? ['Demo: nothing is sent to TikTok. A simulated TikTok runs while this page is open. There is no real post, so no link.'] : [])]; }
   else if (action === 'inbox') { title = 'Send to your TikTok inbox?'; lines = [INBOX_LATER]; }
@@ -1457,6 +1505,8 @@ export function guardActions(store) {
    * correction). The entry keeps its first words ("Uploading as Private, to be released"), which Publishing reads. */
   const confirm = A.confirmSend;
   if (typeof confirm === 'function') A.confirmSend = function (jobId, action, actor, opts, ...rest) {
+    /* Wave 8: never to a personal or paused account, whoever sends (automation included); nothing changes then */
+    { const d0 = store.get(), j0 = jobOf(d0, jobId), ab = j0 ? accountBlock(j0, d0) : ''; if (ab) return ab; }
     const mark = marks(store.get(), jobId), why = confirm.call(this, jobId, action, actor, opts, ...rest);
     if (!why && action === 'schedule') { try {
       const d = store.get(), j = jobOf(d, jobId), at = j?.publishAt ? atWords(j.publishAt, d) : '';
@@ -4129,6 +4179,23 @@ export async function selfCheck() {
       ok(J(tt).status === st0 || PUB_OPEN.includes(J(tt).status), `Wave 7: the TikTok review's status moves only by its own rules (${st0} -> ${J(tt).status})`);
       ok(JSON.parse(ans0)[1] === J(yt).madeForKids && JSON.parse(ans0)[2] === J(yt).synthetic && JSON.parse(ans0)[3] === J(yt).paidPlacement, 'Wave 7: no YouTube answer was filled in by the file items');
       ok(readyRule(), 'Wave 7: every open review is ready exactly when nothing blocks it'); }
+
+    /* Wave 8: every job belongs to an account of a brand; a paused or personal account gets nothing, by any route */
+    { const pp = BR.homeBrand(D()), yt = BR.accountOn(D(), pp?.id, 'youtube'), tt = BR.accountOn(D(), pp?.id, 'tiktok');
+      const fy = { videoId: 'vid_d6', platform: 'youtube', status: 'ready', action: 'upload_private' }, ft = { videoId: 'vid_d6', platform: 'tiktok', status: 'ready', action: 'phone' };
+      ok(pp && jobAccount(D(), fy)?.account?.id === yt?.id && jobAccount(D(), fy).words === `${pp.name} > YouTube > ${yt.handle}` && accountBlock(fy, D()) === '' && accountBlock(ft, D()) === '', 'Wave 8: a job belongs to its video\'s brand account; nothing blocks it while the account is fine');
+      const oj = D().publishJobs.find(j => j.platform === 'youtube' && j.videoId === 'vid_d6') || D().publishJobs.find(j => j.platform === 'youtube'), n0 = JSON.stringify(D().publishJobs);
+      ok(A.pauseAccount(yt.id, 'A warning from YouTube (self check)') === '' && /is paused/.test(actionBlock(fy, 'upload_private', D())) && actionBlock(ft, 'phone', D()) === ''
+        && (!oj || A.confirmSend(oj.id, 'upload_private') === accountBlock(oj, D())) && JSON.stringify(D().publishJobs) === n0, 'Wave 8: a paused account refuses every send (confirmSend included) and changes nothing; the brand\'s TikTok keeps going');
+      ok(A.resumeAccount(yt.id) === '' && accountBlock(fy, D()) === '', 'Wave 8: started again, it may send');
+      ok(A.markPersonal({ platform: 'tiktok', handle: tt.handle }) === '' && /personal TikTok|TikTok: on your personal list/.test(actionBlock(ft, 'phone', D())) && A.resumeAccount(tt.id) !== '', 'Wave 8: a brand handle marked personal is never posted to, not even from the phone');
+      const pid = D().personalAccounts.find(x => x.handle === tt.handle)?.id; A.unmarkPersonal(pid); A.resumeAccount(tt.id);
+      const c0 = D().connections.tiktok.account; D().connections.tiktok.account = '@your.personal.tt (demo)';
+      ok(/connected to @your\.personal\.tt/.test(accountBlock(ft, D())), 'Wave 8: the personal account connected on a platform blocks every send there');
+      D().connections.tiktok.account = c0;
+      const rows = brandPostRows(D());
+      ok(rows.length === D().brands.length && rows.every(r => r.rows.length === 3 && r.rows.map(x => x.platform).join() === 'youtube,tiktok,instagram') && rows.some(r => r.rows.find(x => x.platform === 'instagram')?.account)
+        && !rows.some(r => r.rows.some(x => x.account && D().personalAccounts.some(p => p.handle === x.account.handle))), 'Wave 8: Publishing lists each brand\'s YouTube, TikTok and Instagram; no personal account'); }
   } catch (e) { fail.push('selfCheck stopped: ' + (e?.stack || e)); }
   return { ok: !fail.length, pass, fail };
 }

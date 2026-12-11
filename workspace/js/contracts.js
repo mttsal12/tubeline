@@ -3,9 +3,9 @@
  * Shapes are plain JSON so the same records live in the demo (browser storage) and in Supabase (jsonb + columns).
  * Bump SCHEMA and add a step to MIGRATIONS whenever a shape changes. Never delete a field that saved data may hold.
  */
-export const SCHEMA = 13;
+export const SCHEMA = 14;
 
-import { demoHistory, DEMO_KINDS, demoMoney, demoShortsPlan, demoVideoMoney } from './fixtures.js';
+import { demoHistory, DEMO_KINDS, demoMoney, demoShortsPlan, demoVideoMoney, demoBrandsSeed } from './fixtures.js';
 import { SEED as MOON_SEED } from './seed/moon.js';
 
 /* ---- enums ---- */
@@ -13,7 +13,39 @@ export const MODE = Object.freeze({ DEMO: 'demo', LIVE: 'live' });
 export const PROVIDERS = Object.freeze(['youtube', 'tiktok', 'elevenlabs']);
 /* Where videos go. Tubeline makes short vertical videos (9:16) only: YouTube Shorts and TikTok (owner, 2026-12-07). */
 export const PLATFORMS = Object.freeze(['youtube', 'tiktok']);
-export const PLATFORM_NAMES = Object.freeze({ youtube: 'YouTube Shorts', tiktok: 'TikTok' });
+export const PLATFORM_NAMES = Object.freeze({ youtube: 'YouTube Shorts', tiktok: 'TikTok', instagram: 'Instagram Reels' });
+/* Wave 8 (docs/WAVE8-BRIEF.md): brands and accounts. A brand is one niche with at most one account on each of ACCOUNT_PLATFORMS.
+ * PROVIDERS and PLATFORMS are NOT widened on purpose: they drive Waves 1-7's single-channel pipeline (connections, the top bar's
+ * connection chips, takes, publish jobs, money), and adding Instagram there would add a "not connected" warning and an Instagram
+ * column to screens that cannot post to it. Brand accounts use ACCOUNT_PLATFORMS; PLATFORM_NAMES knows all three. */
+export const ACCOUNT_PLATFORMS = Object.freeze(['youtube', 'tiktok', 'instagram']);
+export const PLATFORM_SHORT = Object.freeze({ youtube: 'YT', tiktok: 'TT', instagram: 'IG' });
+/* R71: where Tubeline posts, said ONE way. Since Wave 8 there are three places (ACCOUNT_PLATFORMS): the entry page and every
+ * description of the product quote ALL_PLACES. The Wave 1-7 pages (setup's "Where you post" answer, Studio's takes, Publishing,
+ * Live, the plan) still work for one channel on CHANNEL_PLACES; shell.js scopeNote(doc) says so on them, with where the rest is. */
+/** R73: the ONE way a list of 2 or more is joined in a sentence: "A, B and C" (brands.js, the guard line and Settings use it). */
+export const andList = (a) => { const x = (a || []).filter(v => v != null && v !== ''); return x.length < 2 ? (x[0] ?? '') : x.slice(0, -1).join(', ') + ' and ' + x[x.length - 1]; };
+/** R73: "a" or "an" before a word ("an Instagram account", "a TikTok account"): by its first letter (vowel sound), the brand names
+ *  Tubeline uses all follow that rule. */
+export const aAn = (w) => `${/^[aeiou]/i.test(String(w || '')) ? 'an' : 'a'} ${w}`;
+export const ALL_PLACES = andList(ACCOUNT_PLATFORMS.map(p => PLATFORM_NAMES[p]));   // 'YouTube Shorts, TikTok and Instagram Reels'
+export const CHANNEL_PLACES = andList(PLATFORMS.map(p => PLATFORM_NAMES[p]));       // 'YouTube Shorts and TikTok'
+/* R72: the one way every screen says why a TikTok time is only a reminder. TikTok's own web scheduler exists (tiktok.com, 15 minutes
+ * to 10 days ahead, Business Account need unconfirmed: docs/MULTI-ACCOUNT-PLAN.md), so never say "TikTok has no scheduling":
+ * it is Tubeline that does not schedule TikTok. */
+export const TIKTOK_NOT_SCHEDULED = 'Tubeline does not schedule TikTok';
+export const BRAND_RULES = Object.freeze(['fan-lore', 'health', 'general']);
+export const ACCOUNT_ROUTES = Object.freeze(['by-hand', 'api']);
+export const ACCOUNT_HEALTH = Object.freeze(['ok', 'check', 'warn', 'strike']);
+export const FINISHED_SOURCES = Object.freeze(['studio', 'folder']);
+export const FACT_KINDS = Object.freeze(['official', 'fan-made', 'claim']);
+export const POST_STATES = Object.freeze(['planned', 'posted', 'failed', 'by-hand']);
+/* the owner's numbers (11 Dec 2026): 2 to 3 posts a day per account (1 to 5 allowed; above 3 warns), ramp 1 then 2 a day, quiet hours 00:00-09:00 */
+export const CAP_RANGE = Object.freeze({ min: 1, max: 5, warnAbove: 3, dflt: 2 });
+export const RAMP_DEFAULT = Object.freeze({ week1: 1, week2: 2 });
+export const QUIET = Object.freeze({ from: '00:00', to: '09:00' });
+export const MIN_GAP_MIN = 120;
+export const HISTORY_DAYS = 90;
 export const SHORT_LIMIT_SEC = Object.freeze({ youtube: 180 });   // YouTube Shorts: up to 3 minutes. TikTok's limit is per account (read from TikTok when connected).
 /* connection.status */
 export const CONN = Object.freeze({ NONE: 'not_connected', SKIPPED: 'skipped', OK: 'connected', EXPIRED: 'expired', ERROR: 'error', TESTING: 'testing' });
@@ -79,7 +111,7 @@ export const SETUP_FIELDS = Object.freeze([
   { k: 'name',      label: 'Preferred name',             why: 'So RICHARD and your Overview speak to you by name.' },
   { k: 'niche',     label: 'Niche and subtopics',        why: 'Decides which channels Research compares you with, and which sample ideas you see.' },
   { k: 'audience',  label: 'Language and target audience', why: 'Shown on your ideas so you can judge them for your viewers. Script writing will use it once video making is switched on.' },
-  { k: 'format',    label: 'Where you post and how long', why: 'Picks YouTube Shorts, TikTok or both, and how many seconds your videos run. Research, ideas, scripts and the length check use it.' },
+  { k: 'format',    label: 'Where you post and how long', why: 'Picks YouTube Shorts, TikTok or both for this channel, and how many seconds your videos run. Research, ideas, scripts and the length check use it. Instagram Reels is set for each brand on Brands.' },
   { k: 'voice',     label: 'Voice and tone',             why: 'Saved for when RICHARD writes scripts. The demo\'s narration voice is chosen in Settings, Voice.' },
   { k: 'goals',     label: 'Goals and upload cadence',   why: 'Shown on your Overview: your goal under the greeting, and your weekly upload target in Uploads this week.' },
   { k: 'budget',    label: 'Budget and limits',          why: 'Will cap spending per video and per month once video making is switched on. Nothing is spent in the demo.' },
@@ -186,7 +218,10 @@ export function video(x = {}) {
     /* R48: its kind of Short (VIDEO_KINDS, '' = not known) for Live's "Kind of video"; a video with an approved take reads the take's */
     kind: oneOf(x.kind, VIDEO_KINDS, ''),
     /* Wave 6: what this Short earns from (Studio and Publishing ask; store.ACTIONS.setVideoMoney). kind '' = not answered */
-    money: videoMoney(x.money)
+    money: videoMoney(x.money),
+    /* Wave 8 (schema 14): the brand this video belongs to, stamped ONCE (store.ACTIONS.stampVideoBrand refuses to change it; '' = not
+     * assigned) and where it came from ('' = made before Wave 8, 'studio', 'folder') */
+    brandId: str(x.brandId, 40), source: oneOf(x.source, FINISHED_SOURCES, '')
   };
 }
 /** Wave 6: what one Short earns from: kind '' (not answered) | MONEY_KINDS, and the product or offer's name. */
@@ -442,6 +477,183 @@ export function auditEvent(x = {}) {
     action: str(x.action, 60), target: str(x.target, 80), detail: str(x.detail, 400), link: str(x.link, 120) };
 }
 
+/* ---- Wave 8 (schema 14): brands and accounts. docs/WAVE8-BRIEF.md section A. Multi-tenant from the start: every brand, account,
+ * personal account, finished video, approval and post carries ownerId (the workspace owner; one owner today, clients later get
+ * their own workspace). Deciding functions live in brands.js; changes only through store.ACTIONS. ---- */
+/** The bare handle inside anything he might type or paste: a profile link (https://www.instagram.com/name/, tiktok.com/@name?lang=en,
+ *  youtube.com/@name), a leading @, a trailing slash, a ?query or #part, spaces and capitals all go. What is left may still be
+ *  invalid (handleProblem says so). Used by EVERY comparison and save, so the personal-account guard sees one form only. */
+export function bareHandle(h) {
+  /* R72: a full stop at either end goes too ("your.personal.ig." copied from a sentence): no handle starts or ends with one */
+  /* R73: two or more full stops in a row become one ("your..personal.ig" is a near-copy of "your.personal.ig"): handleProblem refuses
+   * them when he types them, and every comparison (the personal guard included) sees the one form */
+  return handleCore(String(h ?? '').replace(/\s+/g, '')).replace(/\.{2,}/g, '.').replace(/^\.+|\.+$/g, '');
+}
+/** What he typed with the link, @, query, slashes and capitals taken off, but nothing else changed (spaces inside and full stops at
+ *  the ends stay), so handleProblem judges what he actually typed before any cleanup that would silently change it. */
+/** Is this a profile link (a scheme like https://, or a TikTok, Instagram or YouTube address)? Only a link may lose its ?query or
+ *  #part (R73): in plain text, "?" or "#" is refused. */
+function isLink(h) {
+  const t = String(h ?? '').trim().toLowerCase().replace(/^@+\s*/, '');
+  return /^[a-z][a-z0-9+.-]*:\/\//.test(t) || /^(?:[a-z0-9-]+\.)*(?:tiktok\.com|instagram\.com|instagr\.am|youtube\.com|youtu\.be)(?=[/?#]|$)/.test(t);
+}
+function handleCore(h) {
+  let t = String(h ?? '').trim().toLowerCase().replace(/^@+\s*/, '');
+  t = t.replace(/^[a-z][a-z0-9+.-]*:\/\//, '').replace(/^(?:[a-z0-9-]+\.)*(?:tiktok\.com|instagram\.com|instagr\.am|youtube\.com|youtu\.be)(?=\/|$)/, '');
+  t = t.replace(/[?#].*$/, '').replace(/^\/+|\/+$/g, '').replace(/^@+/, '');
+  return t.slice(0, 60);
+}
+/** A handle as it is compared and saved everywhere: "@" + bareHandle ("@Untold.Games " and "https://www.tiktok.com/@untold.games?x=1"
+ *  -> "@untold.games"). '' when empty. */
+export const normHandle = (h) => { const t = bareHandle(h); return t ? '@' + t : ''; };
+/** Letters, numbers, dots, underscores and hyphens only (what YouTube, TikTok and Instagram handles allow). */
+const HANDLE_RE = /^[a-z0-9._-]{1,60}$/;
+export const HANDLE_ONLY = 'Type the handle only, like @name.';
+export const HANDLE_DOT = 'A handle cannot start or end with a full stop. Type the handle only, like @name.';
+export const HANDLE_DOTS = 'A handle cannot have two full stops in a row. Type the handle only, like @name.';
+/** Why a typed handle can't be used ('' = it can). Empty -> 'empty'; anything that is still not a handle once the link, @ and
+ *  capitals are off (a second @, a "/", ":" or "?" left, another site's link, a space inside) -> HANDLE_ONLY; a full stop at either
+ *  end -> HANDLE_DOT (R72: checked on what he typed, before bareHandle would quietly drop it). */
+export function handleProblem(h) {
+  if (!String(h ?? '').trim()) return 'empty';
+  if (!isLink(h) && /[?#]/.test(String(h))) return HANDLE_ONLY;   /* R73: plain text keeps its "?" or "#", so it is not a handle */
+  const core = handleCore(h);
+  if (/\s/.test(core) || !HANDLE_RE.test(core)) return HANDLE_ONLY;
+  if (/\.\./.test(core)) return HANDLE_DOTS;
+  return /^\.|\.$/.test(core) ? HANDLE_DOT : '';
+}
+/** A brand's address part: "Untold Games (example)" -> "untold-games-example". */
+export const slugify = (s) => String(s ?? '').toLowerCase().normalize('NFKD').replace(/[\u0300-\u036f]/g, '').replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 40);
+/** 'HH:MM' (24 h) or ''. */
+export const hhmm = (v) => { const m = /^(\d{1,2}):(\d{2})$/.exec(String(v ?? '').trim()); if (!m) return ''; const h = +m[1], mi = +m[2]; return h < 24 && mi < 60 ? `${String(h).padStart(2, '0')}:${m[2]}` : ''; };
+const hex = (v, d) => /^#[0-9a-fA-F]{6}$/.test(String(v ?? '')) ? String(v).toUpperCase() : d;
+const ymdOr = (v) => typeof v === 'string' && !Number.isNaN(Date.parse(v)) ? v : null;
+/** The calendar day (YYYY-MM-DD) at time t in time zone tz. */
+export function ymdIn(tz, t = Date.now()) {
+  try { const p = Object.fromEntries(new Intl.DateTimeFormat('en-CA', { timeZone: tz, year: 'numeric', month: '2-digit', day: '2-digit' }).formatToParts(new Date(t)).map(x => [x.type, x.value])); return `${p.year}-${p.month}-${p.day}`; }
+  catch { return new Date(t).toISOString().slice(0, 10); }
+}
+/** The moment (ISO) that is clock time hm ('HH:MM') on day ymd in time zone tz. Pure; daylight-saving safe (two passes). */
+export function zonedIso(ymd, hm, tz) {
+  const [y, mo, d] = String(ymd).split('-').map(Number), [h, mi] = (hhmm(hm) || '00:00').split(':').map(Number), want = Date.UTC(y, mo - 1, d, h, mi);
+  const off = (t) => { try { const p = Object.fromEntries(new Intl.DateTimeFormat('en-US', { timeZone: tz, hourCycle: 'h23', year: 'numeric', month: 'numeric', day: 'numeric', hour: 'numeric', minute: 'numeric' }).formatToParts(new Date(t)).map(x => [x.type, x.value]));
+    return Date.UTC(+p.year, +p.month - 1, +p.day, +p.hour % 24, +p.minute) - t; } catch { return 0; } };
+  let t = want - off(want); t = want - off(t); return new Date(t).toISOString();
+}
+/** The clock time 'HH:MM' of moment iso in time zone tz. */
+export function hmIn(tz, iso) {
+  try { return new Intl.DateTimeFormat('en-GB', { timeZone: tz, hour: '2-digit', minute: '2-digit', hourCycle: 'h23' }).format(new Date(iso)); } catch { return new Date(iso).toISOString().slice(11, 16); }
+}
+/** Brand. logo: placeholder initials and colour until a logo is designed (designed: false). rules: which safety check its videos get
+ *  (fan-lore: Untold Games' list; health: Home Fit Basics' list; general: the checks every brand gets). googleGroup: which Google login
+ *  holds its YouTube channel (one login per 3 to 4 brands). whatWorks: the example "What works" sentence (Wave 12 works it out). */
+export function brand(x = {}) {
+  const name = str(x.name, 60), lg = x.logo && typeof x.logo === 'object' ? x.logo : {}, f = x.fingerprint && typeof x.fingerprint === 'object' ? x.fingerprint : {};
+  const initials = (str(lg.initials, 3) || name.replace(/\(.*?\)/g, '').split(/\s+/).filter(Boolean).slice(0, 2).map(w => w[0]).join('')).toUpperCase().slice(0, 3);
+  const ww = x.whatWorks && typeof x.whatWorks === 'object' ? x.whatWorks : null;
+  return { id: str(x.id, 40) || uid('brand'), ownerId: str(x.ownerId, 60), name, slug: slugify(x.slug || name) || 'brand',
+    logo: { initials: initials || 'B', colour: hex(lg.colour, '#4A4A52'), shape: oneOf(lg.shape, ['round', 'square', 'cut'], 'square'), designed: !!lg.designed },
+    niche: str(x.niche, 120), audience: str(x.audience, 200), language: str(x.language, 30) || 'English', timeZone: str(x.timeZone, 60) || guessTz(),
+    rules: oneOf(x.rules, BRAND_RULES, 'general'), googleGroup: str(x.googleGroup, 40) || 'Google login 1',
+    fingerprint: { voice: str(f.voice, 80), music: str(f.music, 80), look: str(f.look, 120), scriptShape: str(f.scriptShape, 120) },
+    notAffiliated: str(x.notAffiliated, 240),
+    whatWorks: ww ? { line: str(ww.line, 240), n: num(ww.n, 0, 10000, 0), chart: Array.isArray(ww.chart) ? ww.chart.slice(0, 6).map(c => ({ label: str(c?.label, 30), value: num(c?.value, 0, 1e9, 0) })) : [], source: oneOf(ww.source, ['example', 'demo', 'live'], 'example') } : null,
+    createdAt: x.createdAt || now(), demo: !!x.demo, example: !!x.example };
+}
+/** The account's numbers block (made-up example or demo numbers until Wave 12 reads real ones). null = none yet. spark: views per day,
+ *  oldest first (at most 28). */
+export function accountNumbers(n) {
+  if (!n || typeof n !== 'object') return null;
+  const c = (v) => v == null || v === '' || !Number.isFinite(Number(v)) ? null : Math.max(0, Math.round(Number(v)));
+  return { source: oneOf(n.source, ['example', 'demo', 'live'], 'example'), asOf: n.asOf || null,
+    followers: c(n.followers), followers28: c(n.followers28), viewsToday: c(n.viewsToday), views7: c(n.views7), views28: c(n.views28), viewsStart: c(n.viewsStart),
+    spark: Array.isArray(n.spark) ? n.spark.slice(-28).map(v => c(v) ?? 0) : [] };
+}
+/** Account: one brand's account on one platform. brandId never changes after it is made. personal is ALWAYS false: personal accounts
+ *  are never accounts (see personalAccount). route: how a post goes out ('by-hand' until the platform approves Tubeline).
+ *  capPerDay: his number for this account (CAP_RANGE). ramp: new accounts post week1 a day in their first week, week2 in the second.
+ *  slots: post times in the brand's time zone; Tubeline suggests them (suggestedAt) and once he accepts them they are fixed (lockedAt).
+ *  paused: {at, why} or null; only this account stops. fromConnection: the Wave 1-7 connection this account was made from (its
+ *  connection status is read there, brands.js accountConnection); '' for the others, whose (demo) status is `connection`. */
+export function account(x = {}) {
+  const r = x.ramp && typeof x.ramp === 'object' ? x.ramp : {}, sl = x.slots && typeof x.slots === 'object' ? x.slots : {}, h = x.health && typeof x.health === 'object' ? x.health : {};
+  const cn = x.connection && typeof x.connection === 'object' ? x.connection : {};
+  const times = [...new Set((Array.isArray(sl.times) ? sl.times : []).map(hhmm).filter(Boolean))].sort().slice(0, CAP_RANGE.max);
+  return { id: str(x.id, 40) || uid('acct'), ownerId: str(x.ownerId, 60), brandId: str(x.brandId, 40), platform: oneOf(x.platform, ACCOUNT_PLATFORMS, 'youtube'),
+    handle: normHandle(x.handle), platformId: str(x.platformId, 80), personal: false, route: oneOf(x.route, ACCOUNT_ROUTES, 'by-hand'),
+    capPerDay: Math.round(num(x.capPerDay, CAP_RANGE.min, CAP_RANGE.max, CAP_RANGE.dflt)),
+    ramp: { startedAt: ymdOr(r.startedAt), week1: Math.round(num(r.week1, 1, CAP_RANGE.max, RAMP_DEFAULT.week1)), week2: Math.round(num(r.week2, 1, CAP_RANGE.max, RAMP_DEFAULT.week2)) },
+    slots: { times, suggestedAt: ymdOr(sl.suggestedAt), lockedAt: times.length ? ymdOr(sl.lockedAt) : null },
+    paused: x.paused && typeof x.paused === 'object' ? { at: isoOr(x.paused.at), why: str(x.paused.why, 240) || 'Paused by you' } : null,
+    health: { state: oneOf(h.state, ACCOUNT_HEALTH, 'ok'), why: str(h.why, 240), at: h.at || null },
+    connection: { status: oneOf(cn.status, Object.values(CONN), CONN.NONE), demo: !!cn.demo }, fromConnection: oneOf(x.fromConnection, ['youtube', 'tiktok'], ''),
+    numbers: accountNumbers(x.numbers), createdAt: x.createdAt || now(), demo: !!x.demo, example: !!x.example };
+}
+/** A personal account on the never-use list: platform and handle only (never a password). Never connected, never posted to. */
+export function personalAccount(x = {}) {
+  return { id: str(x.id, 40) || uid('pers'), ownerId: str(x.ownerId, 60), platform: oneOf(x.platform, ACCOUNT_PLATFORMS, 'tiktok'), handle: normHandle(x.handle), at: x.at || now(), demo: !!x.demo };
+}
+function captionSet(c) {
+  const o = c && typeof c === 'object' ? c : {}, y = o.youtube && typeof o.youtube === 'object' ? o.youtube : {};
+  return { youtube: { title: str(y.title, 100), description: str(y.description, 5000) }, tiktok: str(o.tiktok, 2200), instagram: str(o.instagram, 2200) };
+}
+export { captionSet };
+/** A finished video waiting to go out (docs/HANDOFF-VIDEO.md): from Studio (videoId set) or the watched folder (fileName set).
+ *  brandId is stamped once ('' = Not assigned: nothing can happen to it until he picks a brand). captions: the drafts he edits
+ *  (draftedBy 'demo' = made-up demo drafts, free). ticks: the safety-check lines only he can tick (line id -> when). state: 'waiting'
+ *  (for approval) or 'approved' (approvalId set). A rejected video is removed (store.ACTIONS.rejectFinished). */
+export function finishedVideo(x = {}) {
+  const s = x.series && typeof x.series === 'object' && str(x.series.name, 80) ? { name: str(x.series.name, 80), part: Math.round(num(x.series.part, 1, 999, 1)), of: x.series.of == null ? null : Math.round(num(x.series.of, 1, 999, 1)) } : null;
+  const t = x.ticks && typeof x.ticks === 'object' ? x.ticks : {}, ticks = {};
+  for (const [k, v] of Object.entries(t)) if (/^[a-z0-9-]{1,30}$/.test(k) && v) ticks[k] = isoOr(v);
+  return { id: str(x.id, 40) || uid('fin'), ownerId: str(x.ownerId, 60), brandId: str(x.brandId, 40), source: oneOf(x.source, FINISHED_SOURCES, 'folder'),
+    videoId: str(x.videoId, 40), fileName: str(x.fileName, 120), title: str(x.title, 120), lengthSec: Math.round(num(x.lengthSec, 0, 600, 0)),
+    series: s, aiVoice: tri(x.aiVoice), aiVisuals: tri(x.aiVisuals), year: x.year == null || x.year === '' ? null : Math.round(num(x.year, 1, 999, 1)), paid: !!x.paid,
+    facts: Array.isArray(x.facts) ? x.facts.slice(0, 40).map(f => ({ text: str(f?.text, 300), kind: oneOf(f?.kind, FACT_KINDS, 'claim'), source: str(f?.source, 300) })).filter(f => f.text) : [],
+    cover: { text: str(x.cover?.text, 40), hue: num(x.cover?.hue, 0, 360, 0) }, madeAt: x.madeAt || now(),
+    captions: captionSet(x.captions), draftedBy: oneOf(x.draftedBy, ['demo', 'ai', 'owner'], ''), ticks,
+    state: oneOf(x.state, ['waiting', 'approved'], 'waiting'), approvalId: str(x.approvalId, 40), demo: !!x.demo, example: !!x.example };
+}
+/** His approval of one finished video for its brand's accounts: the final captions, where and when (brand time zone), the exact words
+ *  of the confirmation he pressed, the safety-check results. Append-only: never edited after it is made. */
+export function approval(x = {}) {
+  return { id: str(x.id, 40) || uid('appr'), ownerId: str(x.ownerId, 60), videoId: str(x.videoId, 40), brandId: str(x.brandId, 40), accountIds: arr(x.accountIds, 3, 40),
+    captions: captionSet(x.captions), when: Array.isArray(x.when) ? x.when.slice(0, 3).map(w => ({ accountId: str(w?.accountId, 40), at: isoOr(w?.at) })) : [],
+    text: str(x.text, 600), checks: Array.isArray(x.checks) ? x.checks.slice(0, 40).map(c => ({ id: str(c?.id, 30), ok: !!c?.ok })) : [],
+    at: x.at || now(), actor: oneOf(x.actor, ['owner'], 'owner'), demo: !!x.demo };
+}
+/** One post of a finished video on one account. 'planned' becomes due at `at` (brands.js postState); 'by-hand' = handed to him. */
+export function brandPost(x = {}) {
+  return { id: str(x.id, 40) || uid('post'), ownerId: str(x.ownerId, 60), accountId: str(x.accountId, 40), brandId: str(x.brandId, 40), finishedId: str(x.finishedId, 40),
+    title: str(x.title, 120), at: isoOr(x.at), state: oneOf(x.state, POST_STATES, 'planned'), demo: !!x.demo, example: !!x.example };
+}
+/** The brand and accounts made from the Wave 1-7 single connection (migration 13 -> 14 and fresh demo data). Demo: "Pocket Physics
+ *  (demo)" (fixtures.js). His own workspace: one brand named after the connected YouTube channel, only if something is connected. Every
+ *  video made before gets this brand (stamped once). Returns {brands, accounts}; nothing when the document already has brands. */
+export function brandsFromConnections(w) {
+  if ((w.brands || []).length) return { brands: [], accounts: [] };
+  const c = w.connections || {}, used = ['youtube', 'tiktok'].filter(p => c[p] && (c[p].status !== CONN.NONE || c[p].account));
+  const demo = w.mode === MODE.DEMO, seed = demo ? demoBrandsSeed(w) : null;
+  if (!seed && !used.length) return { brands: [], accounts: [] };
+  const b = brand(seed ? { ...seed.legacy, ownerId: w.ownerId } : { name: str(c.youtube?.account, 60) || 'My brand', niche: w.profile?.niche, language: w.profile?.language, timeZone: w.profile?.timezone, rules: 'general', ownerId: w.ownerId });
+  const handleOf = (p) => p === 'youtube' ? (seed?.legacyHandles?.youtube || c.youtube?.account || '') : (c.tiktok?.account || '').replace(/\s*\(demo\)\s*$/, '');
+  const accounts = used.map(p => account({ id: `acct_${b.id}_${p}`, ownerId: w.ownerId, brandId: b.id, platform: p, handle: handleOf(p), platformId: c[p].channelId, fromConnection: p,
+    capPerDay: seed ? 1 : CAP_RANGE.dflt, ramp: { startedAt: seed?.legacyStart || null }, slots: seed?.legacySlots?.[p] || {}, numbers: seed?.legacyNumbers?.[p] || null, createdAt: b.createdAt, demo }));
+  return { brands: [b], accounts };
+}
+
+/** Wave 8: give a document with no brands its brands (migration 13 -> 14 and fresh demo data, fixtures.js demoWorkspace): the brand
+ *  made from the single connection (brandsFromConnections), every earlier video stamped with it, and in the demo the example brands,
+ *  never-use list, finished videos and posts. Changes w and returns it. */
+export function addBrands(w) {
+  if ((w.brands || []).length) return w;
+  const made = brandsFromConnections(w); w.brands.push(...made.brands); w.accounts.push(...made.accounts);
+  const home = made.brands[0];
+  if (home) for (const v of w.videos) if (!v.brandId) v.brandId = home.id;
+  if (w.mode === MODE.DEMO) { const ex = demoBrandsSeed(w); w.brands.push(...ex.brands.map(brand)); w.accounts.push(...ex.accounts.map(account));
+    w.personalAccounts.push(...ex.personal.map(personalAccount)); w.finished.push(...ex.finished.map(finishedVideo)); w.posts.push(...ex.posts.map(brandPost)); }
+  return w;
+}
 /** The whole workspace document. One per owner. */
 export function workspace(x = {}) {
   const conns = x.connections || {};
@@ -468,6 +680,14 @@ export function workspace(x = {}) {
     beta: { baselineMinutesPerVideo: x.beta?.baselineMinutesPerVideo ?? null },
     learning: { resetAt: x.learning?.resetAt || null },   // feedback before this time no longer counts as a learned preference
     ui: x.ui && typeof x.ui === 'object' ? x.ui : {},
+    /* Wave 8 (schema 14): brands and accounts. ownerId: the workspace owner ('owner_demo' in the demo; his user id when live). */
+    ownerId: str(x.ownerId, 60) || (oneOf(x.mode, Object.values(MODE), MODE.DEMO) === MODE.DEMO ? 'owner_demo' : ''),
+    brands: Array.isArray(x.brands) ? x.brands.slice(0, 100).map(brand) : [],
+    accounts: Array.isArray(x.accounts) ? x.accounts.slice(0, 300).map(account) : [],
+    personalAccounts: Array.isArray(x.personalAccounts) ? x.personalAccounts.slice(0, 20).map(personalAccount) : [],
+    finished: Array.isArray(x.finished) ? x.finished.slice(-300).map(finishedVideo) : [],
+    approvals: Array.isArray(x.approvals) ? x.approvals.slice(-1000).map(approval) : [],
+    posts: Array.isArray(x.posts) ? x.posts.slice(-3000).map(brandPost) : [],
     updatedAt: x.updatedAt || now()
   };
 }
@@ -615,7 +835,16 @@ export const MIGRATIONS = [
   (old) => { const w = workspace(old); w.schema = 12; return w; },
   /* 12 -> 13 (R61): variant.sound, the sound he chose for the take's video file (variant() does it): a take with a file gets the
    * sound that file was made with (so nothing that matched before is called out of date); every other take gets null. */
-  (old) => { const w = workspace(old); w.schema = 13; return w; }
+  (old) => { const w = workspace(old); w.schema = 13; return w; },
+  /* 13 -> 14 (Wave 8): brands and accounts. Every field kept. Today's single YouTube and TikTok connection become the accounts of one
+   * brand (demo: "Pocket Physics (demo)"; his own workspace: named after the connected channel, only when something is connected);
+   * the connections stay where they are (Waves 1-7 read them). Every video made before is stamped with that brand. A demo document
+   * also gets the two example brands, the example never-use list, finished videos and today's example posts (fixtures.js). */
+  (old) => {
+    const w = workspace(old);
+    if (!(old?.brands || []).length) addBrands(w);
+    w.schema = 14; return w;
+  }
 ];
 /* L2 (Wave 6): ONE baseline rule for every experiment, the demo's finished one included. The rule lives in the Live engine
  * (live-demo.js), which cannot be imported here (it imports this file). store.js registers it before the first load; a demo
@@ -635,7 +864,19 @@ export function migrate(doc, legacy) {
   let d = doc && typeof doc === 'object' ? doc : null, v = d ? (Number(d.schema) || 0) : 0;
   if (!d) { d = MIGRATIONS[0](null, legacy); v = 1; }
   while (v < SCHEMA) { d = MIGRATIONS[v](d, legacy); v++; }
-  return workspace(d);
+  return guardAtLoad(workspace(d));
+}
+/** The personal-account guard, checked again at every load: handles are saved in their bare form (account() and personalAccount()
+ *  clean them), so a brand account saved before the guard understood links (for example "@https://www.instagram.com/name/") now
+ *  shows its real handle, and if that handle is on his personal list the account is paused at once. */
+/** Why a brand account was paused by the load-time check (R72: Tubeline found it; he did not mark it). No handle in it: a brand
+ *  account on his personal list is never named by its handle. brands.pausedWhy reads it. */
+export const GUARD_FOUND = 'Tubeline found this handle on your personal list';
+export const YOU_MARKED = 'You put this handle on your personal list';
+export function guardAtLoad(w) {
+  const mine = new Set((w.personalAccounts || []).map(p => p.handle).filter(Boolean));
+  for (const a of w.accounts || []) if (mine.has(a.handle) && !a.paused) a.paused = { at: now(), why: GUARD_FOUND };
+  return w;
 }
 
 /* ---- tiny validators ---- */

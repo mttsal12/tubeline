@@ -6,6 +6,11 @@
  * Words on screen are plain English: no "OAuth", "token", "RLS".
  */
 import { html, raw, esc } from './ui.js';
+/* R71: the entry page describes the product in the same words as every other page (contracts ALL_PLACES), and the demo as what it
+ * holds: the two example brands and the made-up channel (fixtures, the demo's own data) */
+import { ALL_PLACES } from './contracts.js';
+import { DEMO_CHANNEL } from './fixtures.js';
+const DEMO_HOLDS = `Demo: two example brands, Untold Games and Home Fit Basics, and a made-up channel, "${DEMO_CHANNEL.title}". Every name and number is made up. Nothing leaves this browser.`;
 import { privacyHtml } from './views/privacy.js';
 import { createLiveAdapter } from './live.js';
 
@@ -92,10 +97,10 @@ export async function gate() {
       return html`<div class="rs-gate">
         ${raw(brand())}
         <div class="rs-gate-card">
-          <h1>Your private workspace for YouTube Shorts and TikTok</h1>
-          <p class="rs-lede">RICHARD helps you set up your channel, find ideas for short vertical videos, make three takes of each and get the one you approve ready for YouTube Shorts and TikTok.</p>
+          <h1>Your private workspace for short videos</h1>
+          <p class="rs-lede">Run your brands on ${ALL_PLACES}: each brand has its own YouTube, TikTok and Instagram account, and a video only goes to its own brand. RICHARD helps you find ideas, make three takes of each and approve the one you want before it goes out.</p>
           <button class="btn btn-primary rs-big" id="rs-demo" type="button">Enter the demo workspace</button>
-          <p class="rs-small">Demo: a made-up channel, "Pocket Physics (demo)". Nothing leaves this browser.</p>
+          <p class="rs-small">${DEMO_HOLDS}</p>
           <div class="rs-aside" role="note">
             <h2>Private beta sign-in is not switched on yet</h2>
             <p>When it is, invited people sign in with a one-time link sent to their email and their workspace is kept in their own private account.</p>
@@ -120,7 +125,7 @@ export async function gate() {
         ${raw(brand())}
         <div class="rs-gate-card">
           <h1>Sign in to your Tubeline workspace</h1>
-          <p class="rs-lede">Your private place to plan and make short vertical videos for YouTube Shorts and TikTok with RICHARD. Private beta: invited emails only.</p>
+          <p class="rs-lede">Your private place to plan, make and approve short vertical videos for your brands on ${ALL_PLACES} with RICHARD. Private beta: invited emails only.</p>
           <div aria-live="polite">${raw(msg)}</div>
           <form id="rs-signin" class="rs-form" novalidate>
             <label for="rs-email">Your email</label>
@@ -132,7 +137,7 @@ export async function gate() {
           <p class="rs-small"><a href="#/privacy">Privacy: what Tubeline keeps, and where</a></p>
           <div class="rs-aside">
             <h2>Just looking?</h2>
-            <p>Try the demo: a made-up channel, "Pocket Physics (demo)". Nothing leaves this browser.</p>
+            <p>${DEMO_HOLDS}</p>
             <button class="btn btn-ghost" id="rs-demo" type="button">Use the demo workspace</button>
           </div>
         </div>

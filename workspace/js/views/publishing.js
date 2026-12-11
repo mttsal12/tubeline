@@ -15,7 +15,8 @@
  * focus, typed text and scroll stay put while statuses move.
  */
 import { html, raw, esc, chip, demoBadge, when, tz, dialog } from '../ui.js';
-import { PLATFORMS, PLATFORM_NAMES, CONN, PUB_OPEN, SEVERITY } from '../contracts.js';
+import { PLATFORMS, PLATFORM_NAMES, CONN, PUB_OPEN, SEVERITY, CHANNEL_PLACES, TIKTOK_NOT_SCHEDULED } from '../contracts.js';
+import * as BR from '../brands.js';
 import { ICONS, CONN_WORDS, VIS_WORDS, videoCover, coverWords, videoFormat, videoTarget, answerWords, approvedTake, approvedNeeds, approvalWatch,
   relTime, zoneWords, outTitle, outTitleNote, ownWords, titleOwnHtml, afterSeeds, ytConfirmed, ytConfirmedBy, inSentence, autoNext,
   automationState, autoWaiting, autoConnFix, AUTO_STOPPED, decorThumb, autoStatusHtml, attention, jobCover, NOT_ON_TIKTOK } from '../shell.js';
@@ -666,10 +667,11 @@ function listRegions(doc) {
   const demo = vids.some(v => v.demo) || doc.mode === 'demo';
   const out = new Map();
   out.set('head', html`<div class="page-head"><div><div class="eyebrow">Publishing</div><h1>Review, send and track</h1>
-    <p class="muted">Short vertical videos (9:16) for YouTube Shorts and TikTok. Your answer to “Where you post and how long”: “${answerWords(doc)}”. Times are in your time zone, ${zoneWords(doc)}.</p>
-    ${raw(doc.mode === 'demo' ? html`<p class="muted pub-demo-line"><strong>Demo:</strong> nothing is sent to YouTube or TikTok. A simulated service stands in, and it runs only while this page is open.</p>` : html`<p class="muted">Your PC does the uploads. Nothing runs while it is off.</p>`)}</div>${raw(demo ? demoBadge() : '')}</div>`);
+    <p class="muted">Short vertical videos (9:16). ${pubScopeWords(doc)} Your answer to “Where you post and how long”: “${answerWords(doc)}”. Times are in your time zone, ${zoneWords(doc)}.</p>
+    ${raw(doc.mode === 'demo' ? html`<p class="muted pub-demo-line"><strong>Demo:</strong> nothing is sent to YouTube, TikTok or Instagram. A simulated service stands in, and it runs only while this page is open.</p>` : html`<p class="muted">Your PC does the uploads. Nothing runs while it is off.</p>`)}</div>${raw(demo ? demoBadge() : '')}</div>`);
   out.set('conn', listConnHtml(doc));
   out.set('auto', autoHtml(doc));
+  out.set('brands', brandsHtml(doc));
   const total = GROUPS.reduce((s, [k]) => s + n[k], 0);
   out.set('summary', total ? html`<p class="pub-sum" role="status">${plural(total, 'upload line', 'upload lines')}, one for each platform and version: ${GROUPS.map(([k, w]) => `${w.toLowerCase()} ${n[k]}`).join(' · ')}. <span class="faint">A video with platforms in different groups is listed in each of them.</span></p>` : '');
   const empty = {
@@ -679,12 +681,52 @@ function listRegions(doc) {
     scheduled: html`<p class="pub-none">Nothing is scheduled. A scheduled upload waits on YouTube as Private, then YouTube makes it public at its time.</p>`,
     done: html`<p class="pub-none">Nothing has gone out yet.</p>`
   };
+  /* R71: "Needs you 0 ... Nothing needs you" sat under an Approve badge of 3: the upload lines are not all that needs him, so the
+   * group says what else waits (brands.approvalCounts, the count the Approve badge, Brands home and Overview read) */
+  const ac = BR.approvalCounts(doc), also = ac.total ? html`<p class="small pub-also">${ac.label ? `Also waiting, on Approve: ${ac.label}.` : ''} <a href="#/approve">Open Approve</a></p>` : '';
+  if (ac.total) empty.needs = empty.needs.replace('<strong>Nothing needs you.</strong>', '<strong>No upload line needs you.</strong>');
   for (const [k, w] of GROUPS) {
     const list = by[k];
-    out.set('g-' + k, html`<section class="sec pub-group" aria-labelledby="pub-g-${k}"><div class="sec-h"><div><h2 id="pub-g-${k}">${w} <span class="pub-count">${n[k]}<span class="sr-only"> ${n[k] === 1 ? 'line' : 'lines'}</span></span></h2></div></div>
-      ${raw(list.length ? html`<ul class="pub-rows">${list.map(r => raw(rowHtml(doc, r, k)))}</ul>` : empty[k])}</section>`);
+    out.set('g-' + k, html`<section class="sec pub-group" aria-labelledby="pub-g-${k}"><div class="sec-h"><div><h2 id="pub-g-${k}">${w} <span class="pub-count">${n[k]}<span class="sr-only"> ${n[k] === 1 ? 'upload line' : 'upload lines'}</span></span></h2></div></div>
+      ${raw(k === 'needs' ? also : '')}${raw(list.length ? html`<ul class="pub-rows">${list.map(r => raw(rowHtml(doc, r, k)))}</ul>` : empty[k])}</section>`);
   }
   return out;
+}
+/* ---------- Wave 8: brand accounts (docs/WAVE8-BRIEF.md) ----------
+ * Every upload line belongs to an account of a brand (publish-demo.js jobAccount). The brands' own posts today, on YouTube, TikTok
+ * and Instagram, are listed here from the engine's one list (brandPostRows), read only: he posts each one by hand when it is due.
+ * His personal accounts are never in it. Brand colours only on the logo tile. */
+const AUTO_LATER = 'Today you post each one by hand when it is due. Once YouTube, TikTok or Instagram approves Tubeline, your approved videos can post there by themselves (your brand accounts only, never your personal ones).';
+const BR_NAME = { youtube: 'YouTube', tiktok: 'TikTok', instagram: 'Instagram' };
+const POST_WORDS = BR.POST_WORDS;   /* one set of words for a post's state (brands.js), 'Held' included */
+const logoTile = (b) => `<span aria-hidden="true" style="display:inline-grid;place-items:center;flex:none;width:30px;height:30px;border-radius:8px;background:${esc(b.logo?.colour || '#5f5f5f')};color:#fff;font:700 12px/1 var(--display)">${esc(b.logo?.initials || '?')}</span>`;
+function brandsHtml(doc) {
+  const list = typeof PUB.brandPostRows === 'function' ? PUB.brandPostRows(doc) : [];
+  if (!list.length) return '';
+  const demo = doc.mode === 'demo', home = (doc.videos || []).map(v => PUB.jobAccount?.(doc, { videoId: v.id, platform: 'youtube' })?.brand).find(Boolean) || null;
+  const row = (b, r) => {
+    const name = r.account ? BR.accountLabel(doc, r.account) : BR_NAME[r.platform];   /* never a personal handle (brands.accountLabel) */
+    if (!r.account) return html`<li><div><strong>${BR_NAME[r.platform]}</strong><span class="au-by small muted">Not added</span></div></li>`;
+    const t = r.today, posts = t?.list || [];
+    const kind = r.block ? 'warn' : r.state === 'OK' ? 'ok' : 'warn';
+    return html`<li><div><a href="${r.href}" style="color:inherit"><strong>${name}</strong></a>
+      <span class="au-by small muted">${t ? t.words : ''}</span>
+      ${raw(posts.map(p => html`<span class="au-by small">${BR.clockWords(p.at, b.timeZone)} <strong>${POST_WORDS[p.now] || p.now}</strong>: ${p.title}</span>`).join(''))}
+      ${raw(r.block ? html`<span class="au-by small">${r.block}</span>` : '')}${raw(BR.heldWords(posts, doc) ? html`<span class="au-by small">${BR.heldWords(posts, doc)}</span>` : '')}</div>${raw(chip(r.state, r.kind || kind))}</li>`;
+  };
+  return html`<section class="card pub-sec" id="pub-brands" aria-labelledby="pub-brands-h"><div class="sec-h"><div><h2 id="pub-brands-h">Brand accounts today</h2>
+      <div class="sub">Each video goes only to its own brand's YouTube, TikTok and Instagram accounts. Times are in each brand's time zone.</div></div>${raw(demo ? demoBadge() : '')}</div>
+    <p class="small muted">${AUTO_LATER}${demo ? ' In the demo every brand, handle and post is made up, and nothing is sent anywhere.' : ''} ${BR.personalPromise(doc, 'publishing')}</p>
+    <div class="rs-conns">${list.map(({ brand: b, href, rows }) => raw(html`<div class="rs-conn"><div class="rs-conn-head">${raw(logoTile(b))}<h3><a href="${href}" style="color:inherit">${b.name}</a></h3>${raw(b.example ? chip('Example', 'demo') : b.demo ? chip('Demo', 'demo') : '')}</div>
+      <p class="rs-small">${b.niche} · ${BR.tzWords(b.timeZone)}${home && home.id === b.id ? '. Its Shorts are in the list below, one line per platform.' : ''}</p>
+      <ul class="au-list">${rows.map(r => raw(row(b, r)))}</ul></div>`))}</div>
+    <p class="row-flex"><a class="btn btn-ghost btn-sm" href="#/brands">Open Brands</a><a class="btn btn-ghost btn-sm" href="#/approve">${BR.approvalCounts(doc).total ? `Approve: ${BR.approvalCounts(doc).total} waiting` : 'Approve'}</a></p></section>`;
+}
+/** R71: what this page covers: the Shorts of the channel from setup (its brand) on YouTube Shorts and TikTok, in the upload lines,
+ *  and every brand account's posts today on YouTube, TikTok and Instagram (Brand accounts today). */
+function pubScopeWords(doc) {
+  const hb = BR.homeBrand(doc), nb = (doc.brands || []).length;
+  return `The upload lines below are ${hb ? `${hb.name}’s` : 'your'} Shorts on ${CHANNEL_PLACES}.${nb ? ` Every brand’s YouTube, TikTok and Instagram posts for today are under Brand accounts today.` : ''}`;
 }
 /** The connection problem every YouTube upload line shares, said once at the top of the list (each line also says what it
  *  stops for that upload). '' when YouTube can be reached. */
@@ -758,7 +800,10 @@ function rowHtml(doc, { v, lines }, g) {
   const rowNote = oj ? [ot ? `Earlier upload of take ${ot.label}, version ${oj.version}${ytOld ? ', with the title it was sent with' : ''}` : 'Earlier upload', rowTitle !== v.title ? `project “${v.title}”` : ''].filter(Boolean).join(' · ')
     : ttOnly ? 'The project’s name: a TikTok post has no title' : outTitleNote(v);
   /* the platforms and the length of what those lines sent: the take's own length only while it is still on that version */
-  const sub = oj ? [andList([...new Set(lines.map(l => PLATFORM_NAMES[l.p]))]), ot && Number(ot.version) === Number(oj.version) ? `take ${ot.label} runs ${Math.round(takeSec(ot))} s` : ''].filter(Boolean).join(' · ') : rowSub(doc, v);
+  const sub0 = oj ? [andList([...new Set(lines.map(l => PLATFORM_NAMES[l.p]))]), ot && Number(ot.version) === Number(oj.version) ? `take ${ot.label} runs ${Math.round(takeSec(ot))} s` : ''].filter(Boolean).join(' · ') : rowSub(doc, v);
+  /* Wave 8: the brand it belongs to (its stamp, set once) */
+  const brandName = typeof PUB.jobAccount === 'function' ? PUB.jobAccount(doc, { videoId: v.id, platform: lines[0]?.p || 'youtube' })?.brand?.name || '' : '';
+  const sub = [brandName, sub0].filter(Boolean).join(' · ');
   const cover = oj ? jobCover(v, oj) : videoCover(v);
   /* what goes out on his word belongs to the approved take: said on the row that holds its line */
   const own = lines.some(l => l.cur) && o && (o.N || o.watch?.unwatched);
@@ -781,7 +826,10 @@ function lineHtml(doc, v, { p, j, st, cur }, rowTitle = outTitle(v)) {
   /* a sent YouTube job went out with its own title (he may have edited it on the review screen): said when it is not the row's
    * title. TikTok posts have no title, so none is named for them. */
   const sentAs = j && p === 'youtube' && !open(j) && j.status !== 'cancelled' && j.title && j.title !== rowTitle ? `Sent as “${j.title}”` : '';
-  const meta = [take, sentAs, j?.auto ? 'Set up by Tubeline (automation)' : '', st.at].filter(Boolean).join(' · ');
+  /* Wave 8: the brand account the line goes to, and why nothing may go there now (paused, or on his personal list) */
+  const ja = typeof PUB.jobAccount === 'function' ? PUB.jobAccount(doc, { videoId: v.id, platform: p }) : null;
+  const ab = cur && (!j || open(j)) && typeof PUB.accountBlock === 'function' ? PUB.accountBlock(j || { videoId: v.id, platform: p }, doc) : '';
+  const meta = [ja?.account ? (BR.isPersonalClash(doc, ja.account) ? BR.accountLabel(doc, ja.account) : BR.shownHandle(doc, ja.account)) : '', take, sentAs, j?.auto ? 'Set up by Tubeline (automation)' : '', st.at].filter(Boolean).join(' · ');
   /* a copy that is not the version he approves now: its own line says it, with Keep it private; the line for the version he
    * approves points to it when it sits in another group */
   const stale = cur ? staleCopies(doc, v, p).filter(o => o !== j && lineState(doc, v, p, o).group !== st.group) : [];
@@ -792,6 +840,7 @@ function lineHtml(doc, v, { p, j, st, cur }, rowTitle = outTitle(v)) {
     <span class="pub-line-st">${raw(chip(st.words, st.kind))}</span>
     ${raw(meta ? html`<span class="pub-line-meta">${meta}</span>` : '')}
     ${raw(st.need ? html`<span class="pub-line-need">${st.need}</span>` : '')}
+    ${raw(ab && ab !== st.need ? html`<span class="pub-line-need">${ab}</span>` : '')}
     ${raw(mineStale ? html`<span class="pub-line-stale">${raw(staleHtml(doc, v, j, true))}</span>` : '')}
     ${raw(stale.length ? html`<span class="pub-line-old">${raw(stale.map(o => html`<span>${staleWords(doc, v, o).lead} It is listed under ${GROUPS.find(g => g[0] === lineState(doc, v, p, o).group)?.[1] || 'another group'}.</span>`).join(''))}</span>` : '')}
     ${raw(left.length ? html`<span class="pub-line-old pub-line-left">${raw(left.map(x => html`<span>${leftFull(x)}</span>`).join(''))}</span>` : '')}
@@ -1336,7 +1385,18 @@ function sentAccountHtml(doc, p, j, info) {
     ${raw(!yt && j.account && j.account !== name ? html`<p class="small muted">Account ${j.account}.</p>` : '')}
     ${raw(moved ? html`<div class="note">${raw(icon('info'))}<span><strong>${SITE[p]} is now connected to ${c.account || 'another account'}.</strong> ${phone ? 'You made this ready to post' : 'This was sent'} to ${j.account || 'the one above'}, and it stays there.</span></div>` : '')}</section>`;
 }
+/** Wave 8: the brand account line on a review screen ("Brand account: Pocket Physics (demo) > YouTube > @pocketphysics-demo") and,
+ *  while the job is open, why nothing may go there now. Inserted after the section's heading. */
+function brandLineHtml(doc, v, p, j) {
+  const ja = typeof PUB.jobAccount === 'function' ? PUB.jobAccount(doc, j || { videoId: v.id, platform: p }) : null; if (!ja) return '';
+  const ab = (!j || open(j)) && typeof PUB.accountBlock === 'function' ? PUB.accountBlock(j || { videoId: v.id, platform: p }, doc) : '';
+  return html`<p class="small muted">Brand account: <a href="#/b/${ja.brand.slug}/${p}">${ja.words}</a></p>${raw(ab ? html`<div class="note warn">${raw(icon('alert'))}<span><strong>Nothing goes to this account now.</strong> ${ab}</span></div>` : '')}`;
+}
 function accountHtml(doc, v, p, j, info) {
+  const h0 = accountHtml0(doc, v, p, j, info), bl = brandLineHtml(doc, v, p, j);
+  return bl ? h0.replace(/<\/h2>/, (m) => m + bl) : h0;
+}
+function accountHtml0(doc, v, p, j, info) {
   if (j && !open(j) && j.status !== 'cancelled') return sentAccountHtml(doc, p, j, info);
   const c = doc.connections?.[p] || {}, cw = CONN_WORDS[c.status] || ['Not connected', 'idle'];
   const wrong = j && j.channelId && c.channelId && j.channelId !== c.channelId;
@@ -1817,7 +1877,7 @@ function timeHtml(doc, j) {
   const yt = j.platform === 'youtube', need = yt && j.action === 'schedule', off = yt && !need;
   return html`<section class="card pub-sec" aria-labelledby="pub-time-h"><h2 id="pub-time-h">${yt ? 'Release time' : 'Reminder time'}</h2>
     ${raw(yt ? whyHtml('YouTube releases a scheduled Private video at this time by itself; your PC can be off. A time in the past would publish it at once, so Tubeline asks for a future time.', 'videos')
-      : whyHtml('TikTok has no scheduling. This time is a reminder for you. If it passes with nothing sent, the job is Missed and Tubeline asks you: it never posts late on its own.', 'ttDirect'))}
+      : whyHtml(`${TIKTOK_NOT_SCHEDULED}. This time is a reminder for you. If it passes with nothing sent, the job is Missed and Tubeline asks you: it never posts late on its own.`, 'ttDirect'))}
     <div class="pub-field"><label for="pub-f-time">${yt ? 'Goes public at' : 'Remind me at'} (${zoneWords(doc)} time)</label>
       <input class="pub-in pub-in-time" type="datetime-local" id="pub-f-time" data-f="publishAt" max="9999-12-31T23:59" aria-describedby="pub-time-said${off ? ' pub-time-off' : ''}"${raw(off ? ' disabled' : '')}>
       ${raw(off ? html`<p class="xs faint" id="pub-time-off">Only used when you choose Schedule.</p>` : '')}
@@ -1968,7 +2028,7 @@ function statusHtml(doc, v, j) {
   if (j.status === 'failed') tail.push(html`<div class="note warn" id="pub-st-failed">${raw(icon('alert'))}<span><strong>${failW || 'The last step did not work.'}</strong> ${j.failedStep === 'processing' ? 'Trying again uploads a new copy of the same take and version.' : 'Trying again re-runs only the step that failed.'} Attempts so far: ${j.attempts}.</span></div>`);
   if (j.status === 'missed' && j.action === 'phone') tail.push(html`<div class="note warn" id="pub-st-missed">${raw(icon('alert'))}<span><strong>Missed${/simulated/i.test(j.error || '') ? ' (simulated)' : ''}: nothing was marked as posted${j.publishAt && /simulated/i.test(j.error || '') ? '' : j.publishAt ? ` by ${when(j.publishAt, doc)}` : ''}.</strong> Nothing is ever posted for you. Get it ready again and post it from your phone, or cancel it.</span></div>`);
   else if (j.status === 'missed') tail.push(html`<div class="note warn" id="pub-st-missed">${raw(icon('alert'))}<span><strong>The time passed with nothing sent${j.publishAt ? ` (${when(j.publishAt, doc)})` : ''}.</strong> ${j.error ? j.error + ' ' : ''}Tubeline never posts late on its own: try it now, post it from your phone instead, or cancel it.</span></div>`);
-  if (j.status === 'phone') tail.push(html`<p class="small" id="pub-st-phone">${j.publishAt ? `Your reminder: ${when(j.publishAt, doc)}, ${zoneWords(doc)} time (${relTime(j.publishAt, doc)}). TikTok has no scheduling: if the time passes with nothing marked as posted, Tubeline marks it Missed and asks you.` : 'No reminder time: it waits until you mark it as posted.'} Nothing is ever posted for you.</p>`);
+  if (j.status === 'phone') tail.push(html`<p class="small" id="pub-st-phone">${j.publishAt ? `Your reminder: ${when(j.publishAt, doc)}, ${zoneWords(doc)} time (${relTime(j.publishAt, doc)}). ${TIKTOK_NOT_SCHEDULED}: if the time passes with nothing marked as posted, Tubeline marks it Missed and asks you.` : 'No reminder time: it waits until you mark it as posted.'} Nothing is ever posted for you.</p>`);
   if (j.status === 'scheduled') tail.push(html`<p class="small" id="pub-st-sched">YouTube makes it public at ${when(j.publishAt, doc)}, ${zoneWords(doc)} time, by itself; your PC can be off. ${connNow(doc, j) ? `Tubeline cannot keep it private until you ${connNow(doc, j).fix} (see above).` : 'You can keep it private before then.'}${leftW ? ` ${leftW}` : ''}</p>`);
   if (j.status === 'live' && j.platform === 'youtube') tail.push(html`<p class="small" id="pub-st-live">It is public. To change or remove it, use YouTube Studio: Tubeline does not change a video once it is live.${leftW ? ` ${leftW}` : ''}</p>`);
   if (j.status === 'private_done' && j.platform === 'youtube') tail.push(html`<p class="small" id="pub-st-priv">${j.cancelledAt ? 'The release was cancelled: it stays Private.' : 'It is Private: only you can see it, in YouTube Studio.'} To make it public, use YouTube Studio.${leftW ? ` ${leftW}` : ''}</p>`);
@@ -2956,7 +3016,7 @@ function announce(v, j) {
 const DETAIL_ORDER = ['head', 'conn', 'take', 'account', 'main-note', 'xp', 'f-title', 'f-desc', 'f-cover', 'f-captions', 'f-file', 'f-audience', 'f-disclose', 'f-privacy', 'f-action', 'f-time', 'f-preview', 'checks', 'flowpre', 'status', 'phone', 'sent', 'try', 'hist'];
 /* R38, R39: what needs him comes first on every width; automation is ONE block at the top, one row until he opens its details
  * (at 1440x900 the whole card filled the first screen and pushed the TikTok reviews below the fold) */
-const LIST_ORDER = ['head', 'conn', 'auto', 'summary', 'g-needs', 'g-progress', 'g-scheduled', 'g-done'];
+const LIST_ORDER = ['head', 'conn', 'auto', 'brands', 'summary', 'g-needs', 'g-progress', 'g-scheduled', 'g-done'];
 
 /* ---------- changes ---------- */
 function job() { const doc = S.ctx.store.get(), v = doc.videos.find(x => x.id === S.vid); return v ? shownJob(doc, v, S.p) : null; }
