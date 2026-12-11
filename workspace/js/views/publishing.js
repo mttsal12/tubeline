@@ -25,6 +25,9 @@ import * as PD from '../production-demo.js';
  * never works these out itself; it only draws what the engine says. */
 import * as PUB from '../publish-demo.js';
 import * as TITLES from '../titles.js';
+/* R47: a planned experiment from Live on this Short, said before he sends, in the Live engine's own words (sendNotes: the same rule
+ * the experiment card uses, so Publishing and Live never disagree about what a send does to it) */
+import * as LE from '../live-demo.js';
 
 /* ---------- words ---------- */
 const SITE = { youtube: 'YouTube', tiktok: 'TikTok' };
@@ -62,6 +65,9 @@ const andList = (a) => a.length < 2 ? a.join('') : a.slice(0, -1).join(', ') + '
 const plural = (n, one, many) => `${n} ${n === 1 ? one : many}`;
 /** The first words of a text, cut at a word, with "…" when cut. */
 const clipW = (s, n) => { s = String(s || '').replace(/\s+/g, ' ').trim(); if (s.length <= n) return s; const c = s.slice(0, n - 1), sp = c.lastIndexOf(' '); return (sp > n * 0.6 ? c.slice(0, sp) : c) + '…'; };
+/** R44: the TikTok cover frame's time in words ("0:12 of 0:45", "0:00 of 0:45, the first frame"), and the slider's spoken name. */
+const frameWords = (ms, total) => `${formatTime((Number(ms) || 0) / 1000)} of ${formatTime((Number(total) || 0) / 1000)}${!Number(ms) ? ', the first frame' : ''}`;
+const frameName = (ms, total) => `TikTok cover frame time: ${frameWords(ms, total)}`;
 const srcLink = (k) => { const s = SRC[k]; return s ? `<a class="pub-src" href="${esc(s[0])}" target="_blank" rel="noopener noreferrer">Source<span class="sr-only">: ${esc(s[1])} (opens in a new tab)</span></a>` : ''; };
 const whyHtml = (text, src) => `<p class="pub-why">${esc(text)}${src ? ' ' + srcLink(src) : ''}</p>`;
 /* a why line made of sentences that each quote a different first-party page */
@@ -85,7 +91,7 @@ function scrollable(b, d) {
     b.classList.toggle('is-over', over);
     if (over && !b.hasAttribute('tabindex')) {
       b.tabIndex = 0; b.setAttribute('role', 'region');
-      b.setAttribute('aria-label', `${d.querySelector('h2')?.textContent || 'Details'}: details. Use the arrow keys to read on; Tab goes to the buttons.`);
+      b.setAttribute('aria-label', `${d.querySelector('h2')?.textContent || 'Details'}: details. Use the arrow keys to read on; Tab goes to the ${b.querySelector('input,select,textarea') ? 'choices in it, then the buttons' : 'buttons'}.`);
       if (d.contains(document.activeElement) && document.activeElement !== b) b.focus({ preventScroll: true });
     }
   };
@@ -271,6 +277,8 @@ function itemsOf(j, doc) {
   else if (stop) its = [...its.filter(r => r.id !== 'publish-time'), stop];
   const cl = doc && j ? claimsNone(doc, j, its) : null; if (cl) its.push(cl);
   its.push(...answeredItems(j, its));
+  /* R47: a planned experiment from Live, in the Live engine's words for the way he chose (LE.sendNotes) */
+  if (doc && j) its.push(...xpItems(doc, j));
   /* R36: what needs him is the engine's one answer (publish-demo.js needsYou): the same count as the engine's own "Waiting for
    * you: N things need you", Overview, the chip and the send button. What automation answers itself (how it goes out, on a job
    * it would send) is listed under "Fine", with its own words, not counted as his. */
@@ -695,11 +703,11 @@ function otherChannelHtml(doc) {
   const was = [...new Set(js.map(j => j.account || 'another channel'))];
   const items = js.map(j => { const v = doc.videos.find(x => x.id === j.videoId), t = takeOf(v, j);
     return html`<li><a href="${jobHref(doc, v, j, 'youtube')}">${v.title}${t ? `, take ${t.label}, version ${j.version}` : ''}</a> <span class="faint">set up for ${j.account || 'another channel'}</span></li>`; });
-  const sim = doc.mode === 'demo' && doc.ui?.pubProblem?.youtube;
+  const sim = PUB.connProblems(doc, 'youtube').find(x => x.key === 'wrong_channel');
   return html`<div class="note warn pub-conn" role="status">${raw(icon('alert'))}<div class="pub-conn-b"><p><strong>${one ? 'A YouTube review is' : `${js.length} YouTube reviews are`} set up for ${andList(was)}, not ${c.account || 'the channel connected now'}.</strong> Nothing is sent to a channel you did not set it up for.
     ${ok ? `To upload ${one ? 'it' : 'one'} to ${c.account}, open it and press “Set it up for ${c.account}”.` : `If ${c.account || 'the channel connected now'} is the channel to upload to, confirm it in Settings › Connections; then you can set ${one ? 'it' : 'each one'} up for that channel.`} To keep ${andList(was)}, connect ${was.length === 1 ? 'it' : 'them'} again.</p>
     <ul class="pub-conn-l small">${items.map(x => raw(x))}</ul>
-    <p class="row-flex"><a class="btn btn-ghost btn-sm" href="#/settings/connections">Open Settings › Connections</a>${raw(sim ? html`<button type="button" class="btn btn-ghost btn-sm" data-act="put-back" data-job="${js[0].id}">Put it back (demo)</button>` : '')}</p></div></div>`;
+    <p class="row-flex"><a class="btn btn-ghost btn-sm" href="#/settings/connections">Open Settings › Connections</a>${raw(sim ? html`<button type="button" class="btn btn-ghost btn-sm" data-act="put-back" data-job="${sim.jobId || js[0].id}" data-which="wrong_channel">Put it back: ${PUB.problemName('wrong_channel', 'youtube')} (demo)</button>` : '')}</p></div></div>`;
 }
 /** YouTube is connected, but he has not confirmed the channel (after reconnecting, say): Overview's own "Confirm your YouTube
  *  channel" item (shell.js attention), in its words, so the two screens say the same (R36: Publishing said nothing). '' when
@@ -837,6 +845,158 @@ function autoHtml(doc) {
 }
 
 /* ---------- the review screen ---------- */
+/* ---------- R47: a planned experiment from Live, before he sends ----------
+ * Publishing never said a word about it: Schedule on a Monday or Publish now on a Friday quietly defeated a weekend experiment. Now
+ * the review screen, the release-time step, the side panel and every send dialog say it, from LE.sendNotes with the way he chose. */
+function xpNotes(doc, v, j, p = j?.platform) {
+  if (!v || !p) return [];
+  /* a sent job: where the experiment stands now (no "what this choice does": the choice is made) */
+  const o = !!j && open(j);
+  /* R49: two experiments on one Short get no result (the engine's clashWords), so such a note is never "Fine" or "carries it" */
+  try { return LE.sendNotes(doc, v.id, p, { action: o ? j.action || '' : '', publishAt: o ? j.publishAt || null : null }).map(n => n.kind !== 'warn' && xpClash(doc, n) ? { ...n, kind: 'warn' } : n); } catch (e) { console.warn('Live engine: sendNotes', e); return []; }
+}
+/** "Set its release time on a Saturday or Sunday (US Central (Chicago) time) to make the change.": the engine's how (howToMake,
+ *  through experimentView) said where he is, on Publishing's own release-time step. '' when the change needs nothing more. */
+function xpHowHere(doc, n) {
+  const x = (doc.experiments || []).find(e => e.id === n.id); if (!x) return '';
+  let how = ''; try { const w = LE.experimentView(doc, x); how = w.made?.state === 'made' ? '' : w.how || ''; } catch { how = ''; }   // R49: nothing to do once made
+  return how.replace(/ when you send it on Publishing \(choose Schedule\)/, '').replace(/ in YouTube Studio(?= to make the change)/, '');
+}
+/** The planned experiments a send defeats (sendNotes verdict 'defeats'): the send dialog asks what happens to each. */
+const xpDefeated = (ns) => ns.filter(n => n.verdict === 'defeats');
+/** R49: the experiments on this Short that share it with this one (the Live engine's clashWords: "… also carries another experiment
+ *  … One Short tests one change"). Said wherever a note is shortened to its title and his choice, so a clash is never dropped. */
+function xpClash(doc, n) {
+  if (n.clashWords != null) return String(n.clashWords || '');
+  if (!n.clash?.length) return '';
+  const x = (doc.experiments || []).find(e => e.id === n.id); if (!x) return '';
+  try { return LE.experimentView(doc, x).clashWords || ''; } catch { return ''; }
+}
+/** "Planned experiment on this Short: <idea>." with what follows (his choice), then any clash. */
+const xpLead = (doc, n, after = '') => `Planned experiment on this Short: ${n.title}.${after ? ` ${after}` : ''}${xpClash(doc, n) ? ` ${xpClash(doc, n)}` : ''}`;
+/** R47: the planned experiment as one of the checks ("Look at this" while the choice does not carry it; never stops sending). */
+function xpItems(doc, j) {
+  if (!open(j)) return [];
+  const v = (doc.videos || []).find(x => x.id === j.videoId);
+  return xpNotes(doc, v, j).map(n => {
+    /* R49: the release-time how is added only to a posting-time experiment (the step it is about). For anything else the engine's
+     * own words (sendNotes: what is made, and what to do) already say it: a hook made in the approved take was said "Made … Send the
+     * version that carries it" on the card and "Open it with a question in Studio … to make the change" in this check */
+    const how = !n.time || n.verdict === 'carries' || n.status === 'cannot' || j.action !== 'schedule' ? '' : xpHowHere(doc, n);
+    const more = n.verdict === 'defeats' ? ' When you send, you choose whether to keep it on this Short, move it to your next Short, or drop it.' : '';
+    const cw = how && /^Pick a release time/.test(n.choiceWords) ? '' : n.choiceWords;
+    const base = n.status === 'cannot' ? n.words : !cw ? (how ? xpLead(doc, n) : n.words) : xpLead(doc, n, cw);
+    const msg = `${base}${how && !base.includes(how.replace(/\.$/, '')) ? ` ${how}` : ''}${more}`;
+    return { id: ('xp-' + n.id).slice(0, 80), kind: 'platform', severity: n.kind === 'warn' ? SEVERITY.WARN : SEVERITY.INFO, resolved: false, canMarkFine: false, pseudo: true, xp: n, go: '', fix: '', message: msg };
+  });
+}
+/** the suggestion button: "Schedule it for Sat, 12 Dec, 6:00 pm" (it chooses Schedule and fills the time; nothing is sent), with
+ *  R48: where that time comes from, said under it. The engine (live-demo.js nextTimeFor) decides the time; when it says why
+ *  (suggest.basis), that is said. Otherwise only facts on screen are said: it keeps the time of day he picked, or its hour is not
+ *  from his numbers (it said "6:00 PM" beside Live's "Saturdays at 7 pm" with no word of where 6 PM came from). */
+const hmIn = (at, zone) => { try { return new Intl.DateTimeFormat('en-US', { timeZone: zone || undefined, hour: '2-digit', minute: '2-digit', hourCycle: 'h23' }).format(new Date(at)); } catch { return ''; } };
+function xpSuggestBasis(doc, n, j) {
+  const s = n?.suggest; if (!s) return '';
+  if (s.basis) return String(s.basis);
+  const z = tz(doc), mine = j?.publishAt && (j.action === 'schedule' || j.action === 'phone') ? hmIn(j.publishAt, z) : '';
+  if (mine && mine === hmIn(s.at, z)) return 'Why this time: the next time that carries the planned change, at the same time of day as the release time you picked.';
+  return 'Why this time: the next time that carries the planned change. Its hour is not from your numbers: RICHARD\'s estimated posting windows are under When to post on Live.';
+}
+function xpSuggestBtn(n, j, where, doc) {
+  if (!n.suggest || !j) return '';
+  const lab = j.action === 'schedule' ? `Use ${n.suggest.words}` : `Schedule it for ${n.suggest.words}`, k = `xp-time-${where}-${n.id}`, why = doc ? xpSuggestBasis(doc, n, j) : '';
+  return html`<button type="button" class="btn btn-ghost btn-sm" data-act="xp-time" data-at="${n.suggest.at}" data-k="${k}"${raw(why ? ` aria-describedby="${esc(k)}-why"` : '')}>${lab}</button>`;
+}
+/** the line under the buttons that says where the suggested time comes from (the button above points to it) */
+function xpSuggestWhy(n, j, where, doc) {
+  const why = n?.suggest && j ? xpSuggestBasis(doc, n, j) : ''; if (!why) return '';
+  return `<span class="xs faint pub-xp-basis" id="${esc(`xp-time-${where}-${n.id}`)}-why">${esc(why).replace(/When to post on Live\.$/, '<a href="#/live">When to post on Live</a>.')}</span>`;
+}
+/* R49: once it is sent, where each experiment stands now, in the words of its card on Live (live-demo.js experimentsFor →
+ * experimentView: the same status chip and lines), never the before-sending words. The status page said "2 experiments from Live
+ * are planned on this Short" and "Send the version that carries it" for a Short already out, with one Running and one Can't run. */
+function xpStandHtml(doc, v, j) {
+  let l = [];
+  try { l = LE.experimentsFor(doc, v.id).filter(o => (o.x.platform || 'youtube') === j.platform && (LE.XP_GOING.includes(o.view.status) || o.view.status === 'cannot')); }
+  catch (e) { console.warn('Live engine: experimentsFor', e); return ''; }
+  if (!l.length) return '';
+  const st = [...new Set(l.map(o => o.view.status))], n = l.length, one = n === 1;
+  const is = { planned: 'planned', running: 'running', waiting: 'waiting for its age', cannot: 'can\'t run' }[st.length === 1 ? st[0] : ''] || '';
+  const head = is === 'can\'t run' ? (one ? 'An experiment from Live can\'t run on this Short' : `${n} experiments from Live can't run on this Short`)
+    : is === 'planned' ? (one ? 'An experiment from Live is planned on this Short' : `${n} experiments from Live are planned on this Short`)
+    : is ? (one ? `An experiment from Live is ${is} on this Short` : `${n} experiments from Live are ${is} on this Short`)
+    : `${n} experiments from Live on this Short`;
+  return html`<section class="card pub-sec pub-xp" id="pub-xp" aria-labelledby="pub-xp-h" tabindex="-1"><h2 id="pub-xp-h">${head}</h2>
+    ${raw(l.map(({ x, view: w }) => { const cant = w.status === 'cannot', warn = cant || !!w.clashWords;   // two on one Short: neither gets a result
+      return html`<div class="note ${warn ? 'warn' : w.chip[1] === 'ok' ? 'ok' : 'info'}">${raw(icon(warn ? 'alert' : 'check'))}<div><p class="small pub-xp-t">${raw(chip(w.chip[0], w.chip[1]))} <strong>${w.title}</strong></p>
+        ${raw(!cant && w.made?.words ? html`<p class="small">${w.made.words}</p>` : '')}${raw(w.words ? html`<p class="small">${w.words}</p>` : '')}
+        ${raw(cant && w.canRetry ? html`<p class="row-flex"><button type="button" class="btn btn-ghost btn-sm" data-act="xp-next" data-id="${x.id}" data-k="xp-next-s-${x.id}">Try it on the next Short…<span class="sr-only">: ${w.title}</span></button><button type="button" class="btn btn-quiet btn-sm" data-act="xp-drop" data-id="${x.id}" data-k="xp-drop-s-${x.id}">Drop it…<span class="sr-only">: ${w.title}</span></button></p>` : '')}</div></div>`; }).join(''))}
+    <p class="xs faint">RICHARD's reading of the ${j.demo ? 'demo ' : ''}numbers: an estimate, not a fact. <a href="#/live?xp=${encodeURIComponent(l[0].x.id)}">See it on Live</a></p></section>`;
+}
+function xpNoteHtml(doc, v, j, p = j?.platform) {
+  if (j && !open(j)) return xpStandHtml(doc, v, j);
+  const ns = xpNotes(doc, v, j, p); if (!ns.length) return '';
+  const o = !!j && open(j); j = j || { action: '', demo: !!v.demo };
+  /* the heading says what the engine's notes say of each (R49: a running one was counted as "planned") */
+  const cant = ns.filter(n => n.status === 'cannot').length, plan = ns.filter(n => n.status === 'planned').length;
+  const head = cant === ns.length ? (ns.length === 1 ? 'An experiment from Live can\'t run on this Short' : `${ns.length} experiments from Live can't run on this Short`)
+    : plan === ns.length ? (ns.length === 1 ? 'An experiment from Live is planned on this Short' : `${ns.length} experiments from Live are planned on this Short`)
+    : ns.length === 1 ? 'An experiment from Live on this Short' : `${ns.length} experiments from Live on this Short`;
+  /* R49: once his choice decides a posting-time experiment (verdict), the card says that choice only, as the checks and the send
+   * dialog do: it said "no time to go out is set yet … Set its release time" right above "This release time is on Saturday …" */
+  return html`<section class="card pub-sec pub-xp" id="pub-xp" aria-labelledby="pub-xp-h" tabindex="-1"><h2 id="pub-xp-h">${head}</h2>
+    ${raw(ns.map(n => html`<div class="note ${n.kind === 'ok' ? 'ok' : 'warn'}">${raw(icon(n.kind === 'ok' ? 'check' : 'alert'))}<div><p class="small">${n.verdict && n.status !== 'cannot' ? xpLead(doc, n) : n.words}</p>${raw(n.choiceWords ?html`<p class="small"><strong>${n.choiceWords}</strong></p>` : '')}
+      ${raw(o && n.suggest && j.action !== 'schedule' ? html`<p class="row-flex">${raw(xpSuggestBtn(n, j, 'r', doc))}${raw(xpSuggestWhy(n, j, 'r', doc))}</p><p class="xs faint">A suggestion: it chooses Schedule and fills in the release time. Nothing is sent until you press the button to send it.</p>` : '')}
+      ${raw(o && n.suggest && j.action === 'schedule' ? html`<p class="xs faint">A time that carries it is suggested under Release time.</p>` : '')}
+      ${raw(!o && n.status === 'cannot' ? html`<p class="row-flex"><button type="button" class="btn btn-ghost btn-sm" data-act="xp-next" data-id="${n.id}" data-k="xp-next-s-${n.id}">Try it on the next Short…</button><button type="button" class="btn btn-quiet btn-sm" data-act="xp-drop" data-id="${n.id}" data-k="xp-drop-s-${n.id}">Drop it…</button></p>` : '')}</div></div>`).join(''))}
+    <p class="xs faint">RICHARD's reading of the ${j.demo ? 'demo ' : ''}numbers: an estimate, not a fact. <a href="#/live?xp=${encodeURIComponent(ns[0].id)}">See it on Live</a></p></section>`;
+}
+/** The buttons under a planned experiment in the checks: the suggested time, its card on Live, and Drop it (asked first). */
+function xpItemButtons(n, j, canFix, doc) {
+  const sug = canFix && n.suggest ? xpSuggestBtn(n, j, 'c', doc) : '';
+  const drop = canFix && n.status !== 'cannot' ? html`<button type="button" class="btn btn-quiet btn-sm" data-act="xp-drop" data-id="${n.id}" data-k="xp-drop-c-${n.id}">Drop the experiment…<span class="sr-only">: ${n.title}</span></button>` : '';
+  return html`${raw(sug)}<a class="btn btn-ghost btn-sm" href="#/live?xp=${encodeURIComponent(n.id)}">See it on Live<span class="sr-only">: ${n.title}</span></a>${raw(drop)}${raw(sug ? xpSuggestWhy(n, j, 'c', doc) : '')}`;
+}
+/** the same, said inside a send dialog (no buttons: the dialog's own choice is the only one) */
+function xpDialogHtml(doc, v, j) {
+  const ns = xpNotes(doc, v, j); if (!ns.length) return '';
+  return ns.map(n => html`<div class="note ${n.kind === 'ok' ? 'ok' : 'warn'} pub-dlg-xp">${raw(icon(n.kind === 'ok' ? 'check' : 'alert'))}<div><p>${n.choiceWords && n.status !== 'cannot' ? xpLead(doc, n) : n.words}</p>${raw(n.choiceWords ? html`<p><strong>${n.choiceWords}</strong></p>` : '')}${raw(n.verdict === 'defeats' && j.action === 'schedule' ? html`<p class="small">Until it goes public you could still change its release time in YouTube Studio.</p>` : '')}${raw(n.verdict === 'defeats' && n.suggest ? html`<p class="small">To keep the experiment on this Short, press Go back and ${j.action === 'schedule' ? 'pick a release time' : 'choose Schedule for a time'} like ${n.suggest.words}.</p>` : '')}
+    ${raw(n.verdict === 'defeats' ? xpChoiceHtml(n, j) : '')}</div></div>`).join('');
+}
+/** R47: what happens to a planned experiment that this send defeats, chosen in the dialog before he sends (nothing changes until
+ *  he presses the send button; Go back changes nothing): keep it on this Short, move it to his next Short, or drop it. */
+const XP_CHOICES = ['keep', 'next', 'drop'];
+function xpChoiceHtml(n, j) {
+  const nm = `pub-xpc-${n.id}`, keepW = j.action === 'schedule' ? 'Live keeps it on this Short and says what to change in YouTube Studio.' : 'Live will show it as “Can\'t run”, with no result.';
+  return html`<fieldset class="pub-dlg-xpc"><legend>If you send it like this, the experiment:</legend>
+    <label><input type="radio" name="${nm}" value="keep" checked> <span><strong>Keep it on this Short.</strong> ${keepW}</span></label>
+    <label><input type="radio" name="${nm}" value="next"> <span><strong>Move it to my next Short.</strong> The same idea, for the next Short you choose on Live; this one is dropped.</span></label>
+    <label><input type="radio" name="${nm}" value="drop"> <span><strong>Drop it.</strong> It stays on Live as dropped, with no result.</span></label></fieldset>`;
+}
+/** The choices made in a send dialog (read when he presses send): [{id, choice}]. */
+function xpChoicesOf(dlg, ns) {
+  return xpDefeated(ns).map(n => { const r = dlg?.querySelector(`input[name="pub-xpc-${CSS.escape(n.id)}"]:checked`); return { id: n.id, choice: XP_CHOICES.includes(r?.value) ? r.value : 'keep' }; });
+}
+/** After the send went through: each experiment as he chose. Move uses the Live engine's own "Try it on the next Short" (tryOnNext)
+ *  once the send has made the change impossible; a release time that YouTube Studio could still change is not "can't run" there,
+ *  so it is moved here with the same fields tryOnNext copies. Returns the words for the toast ('' when nothing changed). */
+function applyXpChoices(choices) {
+  const store = S.ctx.store, A = store.ACTIONS, said = [];
+  for (const { id, choice } of choices) {
+    if (choice === 'keep') continue;
+    const x = (store.get().experiments || []).find(e => e.id === id); if (!x || x.status === 'dropped' || x.status === 'done') continue;
+    if (choice === 'drop') { const w = A.updateExperiment(id, { status: 'dropped' }, 'owner'); said.push(w ? `The experiment was not dropped: ${w}` : 'The experiment is dropped.'); continue; }
+    let r = null; try { r = LE.tryOnNext(store, id); } catch (e) { console.warn('Live engine: tryOnNext', e); r = null; }
+    if (!r || (!r.id && /can't run/.test(r.why || ''))) {
+      const nid = A.createExperiment({ hypothesis: LE.ideaWords(x.hypothesis), change: { field: x.change?.field, from: '', to: x.change?.to || '' }, metric: x.metric, age: x.age, platform: x.platform,
+        videoId: null, createdFrom: { videoId: x.createdFrom?.videoId || '', driverId: x.createdFrom?.driverId || '' }, baseline: { ...(x.baseline || {}) }, demo: x.demo }, 'owner');
+      if (nid) A.updateExperiment(id, { status: 'dropped' }, 'owner');
+      r = { id: nid || '', why: nid ? '' : 'The experiment was not created.' };
+    }
+    said.push(r.id ? 'The experiment is moved to your next Short (pick it on Live); the one for this Short is dropped.' : `The experiment was not moved: ${r.why}`);
+  }
+  return said.join(' ');
+}
 function detailRegions(doc, v, p) {
   /* R37: the job the address names ("&job=", an earlier upload opened from the list or the history), else the current one */
   const out = new Map(), t = approvedTake(v), j = shownJob(doc, v, p), plats = platformsFor(doc, v), info = p === 'tiktok' ? creatorInfo(doc) : null;
@@ -853,15 +1013,19 @@ function detailRegions(doc, v, p) {
     const takes = (v.variants || []).length;
     out.set('main-note', !t ? html`<section class="card"><p><strong>${v.stage === 'published' && !takes ? (v.demo ? `No ${SITE[p]} record in the demo.` : 'No record of a post.') : takes ? 'No take is approved now.' : 'No take is approved yet.'}</strong> ${v.stage === 'published' && !takes ? 'This demo video has no takes in Tubeline, so there is nothing to review or send here.' : takes ? `${unapprovedWords(doc, v)}Nothing is sent to ${SITE[p]} until you approve a take again in Studio.` : 'Approve a take in Studio first; then it can be reviewed and sent here.'}</p><a class="btn btn-ghost btn-sm" href="#/studio/${v.id}">Open in Studio</a></section>`
       : startHtml(doc, v, p, t));
+    if (t) out.set('xp', xpNoteHtml(doc, v, null, p));
   } else if (open(j)) {
     const autoNote = autoNoteHtml(doc, v, j);
     const cn = copiesNoteHtml(doc, v, p, j), pb = phoneBackHtml(doc, v, j);
     if (cn || autoNote || pb) out.set('main-note', pb + autoNote + cn);
+    out.set('xp', xpNoteHtml(doc, v, j));
     for (const [k, h] of formRegions(doc, v, jt, j, info)) out.set(k, h);
     out.set('checks', checksHtml(doc, v, j));
     out.set('flowpre', html`<div class="pub-flow-only"><p class="pub-preflight">${PREFLIGHT}</p><button type="button" class="btn btn-quiet btn-sm" data-act="remove">Remove this job</button></div>`);
   } else {
     const nw = newerHtml(doc, v, j); if (nw) out.set('main-note', nw);
+    /* R47: where a planned experiment stands once it is sent (the status page said nothing) */
+    out.set('xp', xpNoteHtml(doc, v, j));
     out.set('status', statusHtml(doc, v, j));
     if (j.status === 'phone' || (j.action === 'phone' && j.status === 'live')) out.set('phone', phoneHtml(doc, v, jt, j, info));
     out.set('sent', sentHtml(doc, v, jt, j, info));
@@ -890,16 +1054,18 @@ function connBannerHtml(doc, v, p, j) {
   if (!cn) return p === 'youtube' && (!j || open(j)) ? confirmBannerHtml(doc) : '';
   let body = '';
   if (!j || open(j)) {
-    if (p === 'tiktok') return html`<div class="note pub-conn">${raw(icon('info'))}<div class="pub-conn-b"><p><strong>${cn.head}</strong> Posting from your phone still works${cn.other && j?.account ? `: post it to ${j.account}` : ''}. Posting privately through TikTok needs you to ${c.status === CONN.OK ? 'connect the right account' : 'sign in again'}.${simNote(doc, p)}</p><p class="row-flex"><a class="btn btn-ghost btn-sm" href="#/settings/connections">${cn.label}</a>${raw(simBtn(doc, p))}</p></div></div>`;
+    if (p === 'tiktok') return html`<div class="note pub-conn">${raw(icon('info'))}<div class="pub-conn-b"><p><strong>${cn.head}</strong> Posting from your phone still works${cn.other && j?.account ? `: post it to ${j.account}` : ''}. Posting privately through TikTok needs you to ${c.status === CONN.OK ? 'connect the right account' : 'sign in again'}.${simNote(doc, p)}</p><p class="row-flex"><a class="btn btn-ghost btn-sm" href="#/settings/connections">${cn.label}</a>${raw(simBtn(doc, p, j?.id))}</p></div></div>`;
     body = `${cn.head} Nothing can be sent to YouTube until you ${cn.fix}${cn.other && ytConfirmed(doc) ? `, or set this one up for ${c.account} (under “Where it goes”)` : ''}. Your answers here are kept.`;
   } else if (j.action === 'phone') return '';
   else body = connStops(doc, j) || `${cn.head} Nothing on this screen needs ${P} now; ${cn.fix} before your next upload.`;
-  return html`<div class="note warn pub-conn" role="status">${raw(icon('alert'))}<div class="pub-conn-b"><p><strong>${P} needs you.</strong> ${body}${simNote(doc, p)}</p><p class="row-flex"><a class="btn btn-primary btn-sm" href="#/settings/connections">${cn.label}<span class="sr-only"> in Settings, Connections</span></a>${raw(simBtn(doc, p))}</p></div></div>`;
+  return html`<div class="note warn pub-conn" role="status">${raw(icon('alert'))}<div class="pub-conn-b"><p><strong>${P} needs you.</strong> ${body}${simNote(doc, p)}</p><p class="row-flex"><a class="btn btn-primary btn-sm" href="#/settings/connections">${cn.label}<span class="sr-only"> in Settings, Connections</span></a>${raw(simBtn(doc, p, j?.id))}</p></div></div>`;
 }
-/* R37: a connection problem tried from "Try a problem (demo)" says so where the problem shows, with its Put it back beside it */
-const simOn = (doc, p) => doc.mode === 'demo' && !!doc.ui?.pubProblem?.[p];
-const simNote = (doc, p) => simOn(doc, p) ? ' This is the simulated problem you tried (demo).' : '';
-const simBtn = (doc, p) => simOn(doc, p) ? html`<button type="button" class="btn btn-ghost btn-sm" data-problem="put_back">Put it back (demo)</button>` : '';
+/* R37: a connection problem tried from "Try a problem (demo)" says so where the problem shows, with its Put it back beside it.
+ * R44: only the problems on this platform's connection now (the engine's connProblems: a real reconnect ends them), each named,
+ * each with its own Put it back that undoes only that one. */
+const simOn = (doc, p) => PUB.connProblems(doc, p);
+const simNote = (doc, p) => { const on = simOn(doc, p); return on.length ? ` ${on.length === 1 ? 'This is the simulated problem' : 'These are the simulated problems'} you tried (demo): ${andList(on.map(x => `“${PUB.problemName(x.key, p)}”`))}.` : ''; };
+const simBtn = (doc, p, jobId = '') => simOn(doc, p).map(x => html`<button type="button" class="btn btn-ghost btn-sm" data-act="put-back" data-job="${x.jobId || jobId}" data-p="${p}" data-which="${x.key}">Put it back: ${PUB.problemName(x.key, p)} (demo)</button>`).join('');
 /** Why no take is approved now, from the activity list (store.js writes it when a change takes an approval back), or ''. */
 function unapprovedWords(doc, v) {
   const e = [...(doc.audit || [])].reverse().find(x => x.target === v.id && /^studio\.(unapprove|approve)/.test(x.action || ''));
@@ -1131,13 +1297,13 @@ function ownHtmlTikTok(doc, v) {
   if (!groups.length && !chips) return note ? `<span class="small own-title" style="display:block">${note}</span>` : '';
   return `<span class="small own-title" style="display:block"><span class="own-chips">${chips}</span>${groups.map(g => `<span class="own-group own-${g.k}">${head(g)}<span class="own-items" role="list">${g.items.map(x => row(x, g.k)).join('')}</span></span>`).join('')}${note}</span>`;
 }
-/** Who confirmed the YouTube channel, from the activity list: the demo's example data starts with it confirmed, and only
- *  Settings › Connections records the owner confirming it ("connection.verify"). */
-function confirmedWords(doc) {
-  const c = doc.connections?.youtube || {};
-  const e = [...(doc.audit || [])].reverse().find(x => x.target === 'youtube' && /^connection\.(un)?verify$/.test(x.action || ''));
-  if (e && e.action === 'connection.verify') return `${c.account}, confirmed ${e.actor === 'owner' ? 'by you' : ''} as the right channel ${relTime(e.at, doc)}.`.replace('confirmed  as', 'confirmed as');
-  return c.demo || doc.mode === 'demo' ? `${c.account} is marked as the right channel in the demo's example data, not by you. You can confirm it yourself in Settings › Connections.` : `${c.account} is marked as the right channel.`;
+/** R48: who confirmed the YouTube channel, from shell.js ytConfirmedBy (the one rule Settings, setup, RICHARD and Overview use):
+ *  {chip: [label, tone], words}. The badge says by whom too, so the demo's example-data mark never reads as his own confirmation. */
+function confirmedSay(doc) {
+  const c = doc.connections?.youtube || {}, w = ytConfirmedBy(doc), acc = c.account || 'The connected channel';
+  if (w.by === 'owner') return { chip: ['Confirmed by you', 'ok'], words: `You confirmed ${acc} as the right channel${w.at ? ` ${relTime(w.at, doc)}` : ''}.` };
+  if (w.by === 'example') return { chip: ['Marked in the demo\'s example data', 'demo'], words: `${acc} is marked as the right channel in the demo's example data, not by you.` };
+  return { chip: ['Confirmed as the right channel', 'ok'], words: `${acc} is marked as the right channel.` };
 }
 /** Where a SENT job went: the channel or account it was sent to (the job's own), never the one connected now. */
 function sentAccountHtml(doc, p, j, info) {
@@ -1163,13 +1329,13 @@ function accountHtml(doc, v, p, j, info) {
   /* on hold: said once (the wrong-channel note below already says it when that is the reason) */
   const hold = j?.status === 'held' && !wrong ? html`<div class="note warn">${raw(icon('alert'))}<span><strong>On hold:</strong> ${String(j.holdReason || 'something blocks it').replace(/[.\s]+$/, '')}. ${raw(holdFixHtml(j))}</span></div>` : '';
   if (p === 'youtube') {
-    const ok = ytConfirmed(doc);
+    const ok = ytConfirmed(doc), say = confirmedSay(doc), mine = ytConfirmedBy(doc).by === 'owner';
     return html`<section class="card pub-sec" id="pub-sec-account" aria-labelledby="pub-acc-h" tabindex="-1"><h2 id="pub-acc-h">Where it goes: YouTube channel</h2>
       ${raw(whyHtml('YouTube asks apps to show which channel an upload is for.', 'policies'))}
-      <p class="pub-acc"><strong>${c.account || 'No channel connected'}</strong> ${raw(chip(c.status === CONN.OK ? (ok ? 'Confirmed as the right channel' : 'Not confirmed yet') : cw[0], c.status === CONN.OK ? (ok ? 'ok' : 'warn') : cw[1]))}</p>
-      ${raw(wrong ? '' : c.status === CONN.OK && ok ? html`<p class="small muted">${confirmedWords(doc)}</p>` : html`<p class="small"><a href="#/settings/connections">${c.status === CONN.OK ? 'Confirm the channel in Settings › Connections' : c.status === CONN.EXPIRED ? 'Sign in again in Settings › Connections' : 'Connect YouTube in Settings › Connections'}</a></p>`)}
+      <p class="pub-acc"><strong>${c.account || 'No channel connected'}</strong> ${raw(c.status === CONN.OK ? (ok ? chip(...say.chip) : chip('Not confirmed yet', 'warn')) : chip(cw[0], cw[1]))}</p>
+      ${raw(wrong ? '' : c.status === CONN.OK && ok ? html`<p class="small muted">${say.words}${raw(ytConfirmedBy(doc).by === 'example' ? ' <a href="#/settings/connections">Confirm it yourself in Settings › Connections</a>.' : '')}</p>` : html`<p class="small"><a href="#/settings/connections">${c.status === CONN.OK ? 'Confirm the channel in Settings › Connections' : c.status === CONN.EXPIRED ? 'Sign in again in Settings › Connections' : 'Connect YouTube in Settings › Connections'}</a></p>`)}
       ${raw(wrong ? html`<div class="note warn">${raw(icon('alert'))}<div class="pub-conn-b"><p><strong>${j.status === 'held' ? 'On hold: this' : 'This'} was set up for ${j.account || 'another channel'}. YouTube is now connected to ${c.account || 'another channel'}.</strong> Nothing is sent to a channel you did not set it up for. ${ok
-        ? `To keep ${j.account || 'the first channel'}, connect it again. To upload this one to ${c.account}, which you confirmed, set it up for that channel.`
+        ? `To keep ${j.account || 'the first channel'}, connect it again. To upload this one to ${c.account}, ${mine ? 'which you confirmed' : 'which is marked as the right channel'}, set it up for that channel.`
         : `To keep ${j.account || 'the first channel'}, connect it again. If ${c.account || 'the channel connected now'} is the channel to upload to, confirm it first; then you can set this one up for it.`}</p>
         <p class="row-flex">${raw(ok && c.status === CONN.OK ? html`<button type="button" class="btn btn-primary btn-sm" data-act="move-channel">Set it up for ${c.account}…</button>` : '')}<a class="btn btn-ghost btn-sm" href="#/settings/connections">Open Settings › Connections</a></p></div></div>` : '')}
       ${raw(hold)}</section>`;
@@ -1208,14 +1374,14 @@ function formRegions(doc, v, t, j, info) {
     out.set('f-title', html`<section class="card pub-sec" aria-labelledby="pub-lb-title"><div class="pub-field">
       <div class="pub-lab"><label id="pub-lb-title" for="pub-f-title">Title</label>${raw(count('pub-f-title', (S.drafts.title ?? j.title).length, 100))}</div>
       ${raw(whyHtml(`What viewers see with the Short. Copied from take ${t?.label || ''}, version ${j.version}; a line you write here is not fact-checked, so it needs you before sending.`, ''))}
-      <input class="pub-in" id="pub-f-title" data-f="title" type="text" maxlength="100" autocomplete="off" aria-describedby="pub-f-title-n">${raw(restoreHtml(t, j, 'title'))}${raw(fieldItemsHtml(j, 'title', doc))}</div></section>`);
+      <input class="pub-in" id="pub-f-title" data-f="title" type="text" maxlength="100" autocomplete="off" aria-describedby="pub-f-title-n">${raw(restoreHtml(t, j, 'title'))}${raw(suggestHtml(doc, v, j, 'title'))}${raw(fieldItemsHtml(j, 'title', doc))}</div></section>`);
   }
   const capMax = yt ? 5000 : 2200;
   out.set('f-desc', html`<section class="card pub-sec" aria-labelledby="pub-lb-desc"><div class="pub-field">
     <div class="pub-lab"><label id="pub-lb-desc" for="pub-f-desc">${yt ? 'Description' : 'Caption'}</label>${raw(count('pub-f-desc', (S.drafts.description ?? j.description).length, capMax))}</div>
     ${raw(yt ? whyHtml('Shown under the Short. Tubeline adds nothing to it: no “made with Tubeline”, and no #Shorts, which no YouTube page Tubeline found says a Short needs.', 'policies')
       : whyHtml('TikTok has no separate title: the caption is what viewers read. Up to 2,200 characters; hashtags and mentions work. You can edit it here.', 'ttDirect'))}
-    <textarea class="pub-in" id="pub-f-desc" data-f="description" rows="${yt ? 7 : 5}" maxlength="${capMax}" aria-describedby="pub-f-desc-n"></textarea>${raw(restoreHtml(t, j, 'description'))}${raw(fieldItemsHtml(j, 'description', doc))}</div></section>`);
+    <textarea class="pub-in" id="pub-f-desc" data-f="description" rows="${yt ? 7 : 5}" maxlength="${capMax}" aria-describedby="pub-f-desc-n"></textarea>${raw(restoreHtml(t, j, 'description'))}${raw(suggestHtml(doc, v, j, 'description'))}${raw(yt ? '' : suggestHtml(doc, v, j, 'title'))}${raw(fieldItemsHtml(j, 'description', doc))}</div></section>`);
   out.set('f-cover', coverHtml(doc, v, t, j));
   out.set('f-captions', html`<section class="card pub-sec" id="pub-sec-captions" aria-labelledby="pub-cap-h" tabindex="-1"><h2 id="pub-cap-h">Captions</h2>
     <p class="pub-fixed">${raw(chip('Always on', 'ok'))} Drawn into the video, so they show on every phone, in the safe area clear of the app's buttons.</p>
@@ -1255,6 +1421,58 @@ function restoreHtml(t, j, k) {
   if (!orig || now === orig) return '';
   const w = k === 'title' ? 'title' : j.platform === 'tiktok' ? 'caption' : 'description';
   return html`<p class="pub-restore"><button type="button" class="btn btn-quiet btn-sm" data-act="restore-${k === 'title' ? 'title' : 'desc'}">Put back take ${t.label}'s ${w}</button> <span class="xs faint">${k === 'title' ? `“${clipW(orig, 80)}”` : `${orig.length.toLocaleString()} characters, as written in Studio`}. Afterwards, undo in the box (Ctrl+Z or ⌘Z) brings your words back.</span></p>`;
+}
+/* ---------- Wave 5: a change RICHARD suggested on Live, for a video not sent yet ----------
+ * Live stages it (store.metaEdits, status 'staged', for this video and platform). It shows here as a suggestion beside the field
+ * it is for, with Apply and Drop. Nothing is applied until he presses Apply: opening this screen changes nothing. Apply puts the
+ * words in the box (undo in the box brings his back) and marks the suggestion as taken (store.ACTIONS.confirmMetaEdit); Drop
+ * (dropMetaEdit) leaves the field as it is. Once applied, the words are not the take's own, so the review treats them as his line
+ * (never fact-checked), as for anything typed here. */
+const META_NAMES = { title: 'title', description: 'description', cover: 'cover' };
+/** The staged suggestions for this video, platform and field (newest first). */
+function suggestionsFor(doc, v, j, field) {
+  if (!j || !open(j)) return [];
+  return (doc.metaEdits || []).filter(m => m.status === 'staged' && m.videoId === v.id && m.platform === j.platform && m.field === field)
+    .sort((a, b) => (Date.parse(b.at) || 0) - (Date.parse(a.at) || 0));
+}
+function suggestHtml(doc, v, j, field) {
+  const ms = suggestionsFor(doc, v, j, field); if (!ms.length) return '';
+  const tt = j.platform === 'tiktok', fieldW = field === 'description' && tt ? 'caption' : META_NAMES[field];
+  return ms.map(m => {
+    const xp = m.experimentId ? (doc.experiments || []).find(x => x.id === m.experimentId) : null;
+    const now = field === 'cover' ? '' : String(field === 'title' ? (S.drafts.title ?? j.title ?? '') : (S.drafts.description ?? j.description ?? ''));
+    const can = field === 'description' || (field === 'title' && !tt);
+    const same = can && now === m.to;
+    const why = tt && field === 'title' ? 'A TikTok post has no title, so this cannot go in here. Put the words in the caption yourself if you want them, or drop it.'
+      : field === 'cover' ? (tt ? 'TikTok\'s cover is a frame of the video, so cover text cannot be set here: it is drawn into the video in Studio (a new version of the take).' : 'The cover text is part of the take: change it in Studio (a new version of the take), then set this review up again.')
+      : same ? `The ${fieldW} here already reads this.` : m.from && now !== m.from ? `It was suggested for the ${fieldW} “${clipW(m.from, 90)}”; the ${fieldW} here now reads “${clipW(now, 90) || 'nothing'}”.` : '';
+    const hid = `pub-sg-${m.id}`;
+    return html`<div class="pub-suggest" role="group" aria-labelledby="${hid}-h" id="${hid}">
+      <p class="pub-suggest-h" id="${hid}-h"><strong>Suggested ${fieldW}, from Live${m.demo ? ' (demo)' : ''}:</strong> <span class="pub-suggest-to">“${field === 'description' ? clipW(m.to, 400) : m.to}”</span></p>
+      ${raw(xp ? html`<p class="xs">From the experiment “${clipW(xp.hypothesis, 160)}”. RICHARD's reading of the numbers is an estimate, not a fact.</p>` : html`<p class="xs">RICHARD's reading of the numbers is an estimate, not a fact.</p>`)}
+      ${raw(why ? html`<p class="xs faint">${why}</p>` : '')}
+      <p class="xs faint">Nothing changes until you press ${can && !same ? 'Apply' : 'a button'}.${can && !same ? ` Apply puts it in the ${fieldW} box; undo in the box brings your words back. Words that are not the take's own are treated as yours: Tubeline does not fact-check them.` : ''}</p>
+      <p class="row-flex">${raw(can && !same ? html`<button type="button" class="btn btn-ghost btn-sm" data-act="sg-apply" data-me="${m.id}">Apply<span class="sr-only"> the suggested ${fieldW}</span></button>` : '')}${raw(field === 'cover' && !tt ? html`<a class="btn btn-ghost btn-sm" href="#/studio/${v.id}">Open Studio<span class="sr-only"> to change the cover text</span></a>` : '')}<button type="button" class="btn btn-quiet btn-sm" data-act="sg-drop" data-me="${m.id}">${same ? 'Clear it' : 'Drop it'}<span class="sr-only">: the suggested ${fieldW}</span></button></p></div>`;
+  }).join('');
+}
+/** Apply: the suggestion's words in the box, then marked as taken. Returns nothing; says what happened. */
+function applySuggestion(v, j, id) {
+  const d = S.ctx.store.get(), m = (d.metaEdits || []).find(x => x.id === id && x.status === 'staged');
+  if (!m || !open(j)) { S.ctx.toast('That suggestion is no longer waiting.', { kind: 'warn' }); paint(); return; }
+  const k = m.field === 'title' ? 'title' : 'description', box = document.getElementById(k === 'title' ? 'pub-f-title' : 'pub-f-desc');
+  if (!box || (j.platform === 'tiktok' && m.field === 'title') || m.field === 'cover') return;
+  box.focus({ preventScroll: false }); box.select();
+  let typed = false; try { typed = document.execCommand('insertText', false, m.to); } catch { typed = false; }
+  if (!typed || box.value !== m.to) box.value = m.to;
+  S.drafts[k] = box.value; flushText(k);
+  const why = S.ctx.store.ACTIONS.confirmMetaEdit(id);
+  const w = k === 'title' ? 'title' : j.platform === 'tiktok' ? 'caption' : 'description';
+  S.ctx.toast(why ? why : `The suggested ${w} is in the box. Nothing is sent until you send it; undo in the box brings your words back.`, { kind: why ? 'warn' : 'ok' });
+}
+function dropSuggestion(id) {
+  const why = S.ctx.store.ACTIONS.dropMetaEdit(id);
+  S.ctx.toast(why || 'Dropped. The field is as it was.', { kind: why ? 'warn' : 'info' });
+  if (!why) setTimeout(focusFallback, 30);
 }
 function fieldItemsHtml(j, key, doc) {
   const id = FIELD_IDS[key], its = itemsOf(j, doc).all.filter(r => !r.resolved && r.severity !== SEVERITY.INFO && fieldOf(r.go) === id);
@@ -1308,7 +1526,7 @@ function coverHtml(doc, v, t, j) {
       : `Tubeline did not keep a copy of version ${j.version}'s cover text, and take ${t.label} has changed it since, so it cannot show it here.`;
     return html`<section class="card pub-sec" id="pub-sec-cover" aria-labelledby="pub-cov-h" tabindex="-1"><h2 id="pub-cov-h">Cover</h2>
     ${raw(whyHtml('YouTube takes a custom cover for a Short only after processing finishes, so Tubeline applies it then.', 'thumbs'))}
-    <div class="pub-cover-row">${raw(pic)}<p class="small">${words} To change its words, change the cover text in Studio (a new version of the take).</p></div></section>`;
+    <div class="pub-cover-row">${raw(pic)}<p class="small">${words} To change its words, change the cover text in Studio (a new version of the take).</p></div>${raw(suggestHtml(doc, v, j, 'cover'))}</section>`;
   }
   const total = Math.max(1, Math.round(takeSec(t) * 1000)), ms = Math.min(total, Number(S.drafts.coverMs ?? j.tiktok.coverMs) || 0), fr = t ? frameSvg(t, ms) : { svg: '', at: null };
   return html`<section class="card pub-sec" id="pub-sec-cover" aria-labelledby="pub-cov-h" tabindex="-1"><h2 id="pub-cov-h">Cover</h2>
@@ -1316,14 +1534,16 @@ function coverHtml(doc, v, t, j) {
     <div class="pub-cover-row">
       <figure class="pub-frame">${raw(fr.svg ? html`<span class="thumb cover pub-cover-big">${raw(stableIds(quietSvg(fr.svg), 'pubfr-'))}</span>` : html`<span class="thumb thumb-empty pub-cover-big"><span>No picture</span></span>`)}
         <figcaption class="xs faint" id="pub-frame-cap">${fr.at ? `The frame at ${formatTime(ms / 1000)}: scene ${fr.at.i + 1}${fr.cue ? `, with the caption “${fr.cue.text}”` : ''} and the words burned into the video, drawn by Tubeline the way the player shows it paused there. The real frame may sit slightly differently while the picture moves.` : 'No scene to show.'}</figcaption></figure>
-      <div class="pub-field"><label for="pub-f-frame">Frame time: <span id="pub-f-frame-v">${formatTime(ms / 1000)}</span>${ms === 0 ? ' (the first frame)' : ''}</label>
-        <input type="range" id="pub-f-frame" data-tt="coverMs" min="0" max="${total}" step="500" value="${ms}" aria-describedby="pub-frame-cap" aria-valuetext="${formatTime(ms / 1000)}">
-        <p class="xs faint">0:00 to ${formatTime(total / 1000)}. Use the arrow keys for half a second at a time.</p>${raw(j.tiktok.coverMs ? '' : clearedNoteHtml(doc, j, 'Cover frame', 'pub-f-frame-was'))}</div></div></section>`;
+      <div class="pub-field"><label for="pub-f-frame" id="pub-f-frame-l">Frame time: <span id="pub-f-frame-v">${frameWords(ms, total)}</span></label>
+        <input type="range" id="pub-f-frame" data-tt="coverMs" min="0" max="${total}" step="500" value="${ms}" aria-label="${frameName(ms, total)}" aria-describedby="pub-frame-cap" aria-valuetext="${frameWords(ms, total)}">
+        <p class="xs faint">0:00 to ${formatTime(total / 1000)}. Use the arrow keys for half a second at a time.</p>${raw(j.tiktok.coverMs ? '' : clearedNoteHtml(doc, j, 'Cover frame', 'pub-f-frame-was'))}</div></div>${raw(suggestHtml(doc, v, j, 'cover'))}</section>`;
 }
 function ttDiscloseHtml(doc, v, j, info) {
   const c = j.tiktok.commercial, none = c.on && !c.yourBrand && !c.branded;
   /* his own answer for this video on YouTube, said beside the toggle (R36: no hint); never set for him */
-  const yj = c.on ? null : currentJob(doc, v, 'youtube'), paidYes = yj?.paidPlacement === true;
+  /* R44: the YouTube answer for the SAME take and version (the engine's otherPlatformJob, as its paid-match check reads it); a hint
+   * only: nothing is turned on for him */
+  const yj = c.on ? null : PUB.otherPlatformJob(doc, j), paidYes = yj?.paidPlacement === true, yt0 = yj ? takeOf(v, yj) : null;
   return html`<section class="card pub-sec" aria-labelledby="pub-disc-h"><h2 id="pub-disc-h">Disclosures</h2>
     ${raw(triHtml('pub-g-aigc', 'aigc', 'AI-generated content label', j.tiktok.aigc,
       [['TikTok requires creators to label AI-generated or significantly edited content that shows realistic-looking scenes or people.', 'ttAi'], ['With Yes, the post shows “Creator labeled as AI-generated”.', 'ttDirect']], '',
@@ -1332,7 +1552,7 @@ function ttDiscloseHtml(doc, v, j, info) {
       ${raw(whyHtml('Off by default. Turn it on if the video promotes a brand, a product or a service, your own included.', 'ttGuide'))}
       ${raw(c.on ? '' : clearedNoteHtml(doc, j, 'Commercial content', 'pub-f-comm-was'))}
       <label class="pub-check" for="pub-f-comm"><input type="checkbox" id="pub-f-comm" data-tt="commercial.on"${raw(c.on ? ' checked' : '')}${raw(paidYes ? ' aria-describedby="pub-f-comm-h"' : '')} aria-labelledby="pub-f-comm-t"><span><strong id="pub-f-comm-t">This video is commercial content</strong></span></label>
-      ${raw(paidYes ? html`<p class="pub-hint" id="pub-f-comm-h">${raw(icon('info'))}<span>${fromStanding(yj).has('paidPlacement') ? 'For YouTube, your standing answer (Settings › Automation) to paid product placement is Yes, and automation used it.' : 'For YouTube you answered Yes to paid product placement.'} If this post promotes a brand or product, turn this on: Tubeline does not do it for you.</span></p>` : '')}
+      ${raw(paidYes ? html`<p class="pub-hint" id="pub-f-comm-h">${raw(icon('info'))}<span>${fromStanding(yj).has('paidPlacement') ? 'For YouTube, your standing answer (Settings › Automation) to paid product placement is Yes, and automation used it.' : `For YouTube you answered Yes to paid product placement for ${yt0 ? `take ${yt0.label}, version ${yj.version}` : `version ${yj.version}`}, the same take as this post.`} If this post promotes a brand or product, turn this on: Tubeline does not do it for you.</span></p>` : '')}
       <div class="pub-sub"${raw(c.on ? '' : ' hidden')}>
         <label class="pub-check" for="pub-f-brand"><input type="checkbox" id="pub-f-brand" data-tt="commercial.yourBrand"${raw(c.yourBrand ? ' checked' : '')}${raw(c.on ? '' : ' disabled')} aria-labelledby="pub-f-brand-t" aria-describedby="pub-f-brand-s"><span><strong id="pub-f-brand-t">Your brand</strong><span class="pub-choice-s" id="pub-f-brand-s">You promote yourself or your own business. The post is labelled “Promotional content”.</span></span></label>
         <label class="pub-check" for="pub-f-branded"><input type="checkbox" id="pub-f-branded" data-tt="commercial.branded"${raw(c.branded ? ' checked' : '')}${raw(c.on ? '' : ' disabled')} aria-labelledby="pub-f-branded-t" aria-describedby="pub-f-branded-s"><span><strong id="pub-f-branded-t">Branded content</strong><span class="pub-choice-s" id="pub-f-branded-s">You promote another brand or a third party. The post is labelled “Paid partnership”, and it cannot be Only you.</span></span></label>
@@ -1408,9 +1628,18 @@ function timeHtml(doc, j) {
 function timeSaidHtml(doc, j) {
   const yt = j.platform === 'youtube', need = yt && j.action === 'schedule';
   const past = j.publishAt && new Date(j.publishAt) <= new Date();
-  if (!j.publishAt) return need ? html`<p class="pub-unanswered">${raw(chip('Not set yet', 'warn'))} Schedule needs the time YouTube makes it public.</p>` : '';
+  if (!j.publishAt) return need ? html`<p class="pub-unanswered">${raw(chip('Not set yet', 'warn'))} Schedule needs the time YouTube makes it public.</p>${raw(xpTimeHtml(doc, j))}` : '';
   return html`<p class="small">${need || !yt ? '' : 'Saved, but not used unless you choose Schedule: '}${when(j.publishAt, doc)}, ${zoneWords(doc)} time (${relTime(j.publishAt, doc)}).${past && (need || !yt) ? '' : past ? ' That time has passed.' : ''}</p>${raw(past && (need || !yt) ? html`<p class="pub-unanswered">${raw(chip('Needs you', 'warn'))} That time has passed, so ${yt ? 'it cannot be scheduled' : 'it cannot be a reminder'}: pick a later one${yt ? '' : ', or clear it'}.</p>` : '')}
-    ${raw(!yt ? html`<p><button type="button" class="btn btn-quiet btn-sm" data-act="cleartime">Clear the reminder</button></p>` : '')}`;
+    ${raw(!yt ? html`<p><button type="button" class="btn btn-quiet btn-sm" data-act="cleartime">Clear the reminder</button></p>` : '')}${raw(xpTimeHtml(doc, j))}`;
+}
+/** R47: on the release-time step, what the chosen time does to a planned posting-time experiment, and a time that carries it */
+function xpTimeHtml(doc, j) {
+  if (j.action !== 'schedule') return '';
+  const v = (doc.videos || []).find(x => x.id === j.videoId), ns = xpNotes(doc, v, j).filter(n => n.time && n.status !== 'cannot'); if (!ns.length) return '';
+  /* the change, said here ("Set its release time on a Saturday or Sunday (US Central (Chicago) time) to make the change."), then
+   * what the time he picked does to it (the engine's choiceWords) */
+  return ns.map(n => { const how = n.verdict === 'carries' ? '' : xpHowHere(doc, n), cw = n.choiceWords && !/^Pick a release time/.test(n.choiceWords) ? n.choiceWords : (how ? '' : n.choiceWords);
+    return html`<div class="note ${n.verdict === 'carries' ? 'ok' : 'warn'} pub-time-xp">${raw(icon(n.verdict === 'carries' ? 'check' : 'alert'))}<div><p class="small"><strong>Planned experiment on this Short: ${n.title}.</strong>${how ? ` ${how}` : ''}${xpClash(doc, n) ? ` ${xpClash(doc, n)}` : ''}</p>${raw(cw ? html`<p class="small">${n.verdict === 'defeats' ? raw(html`<strong>${cw}</strong>`) : cw}</p>` : '')}${raw(n.verdict === 'defeats' ? html`<p class="xs faint">You can still send it like this: the Schedule dialog asks whether to keep the experiment on this Short, move it to your next Short, or drop it.</p>` : '')}${raw(n.suggest ? html`<p class="row-flex">${raw(xpSuggestBtn(n, j, 't', doc))}${raw(xpSuggestWhy(n, j, 't', doc))}</p>` : '')}</div></div>`; }).join('');
 }
 function ttPreviewHtml(doc, v, t, j, info) {
   const ms = Number(S.drafts.coverMs ?? j.tiktok.coverMs) || 0, fr = t ? frameSvg(t, ms) : { svg: '' }, capText = String(S.drafts.description ?? j.description).trim();
@@ -1436,6 +1665,8 @@ function checksHtml(doc, v, j) {
     const restage = canFix && !r.resolved && r.id === 'take-changed' && !r.go && t && (t.id !== j.variantId || t.version !== j.version);
     const srcB = canFix && !r.resolved && ownLineItem(r) && r.canMarkFine ? html`<button type="button" class="btn btn-ghost btn-sm" data-source="${r.id}">Add a source<span class="sr-only">: ${r.message}</span></button>` : '';
     const goB = deadHere ? deadEndButtons()
+      /* R47: a planned experiment: a time that carries it (fills it in; nothing is sent), Live's own card, or drop it */
+      : r.xp ? xpItemButtons(r.xp, j, canFix, doc)
       /* a button that names a choice makes it (R36: "Choose “Post from your phone”" only moved the focus); the others go to the field */
       : r.pseudo && r.act ? html`<button type="button" class="btn btn-ghost btn-sm" data-act="${r.act}">${r.button}</button>`
       : r.pseudo && r.focus ? html`<button type="button" class="btn btn-ghost btn-sm" data-focus="${r.focus}">${r.button}</button>`
@@ -1445,7 +1676,7 @@ function checksHtml(doc, v, j) {
     const fineB = canFix && r.canMarkFine && !r.resolved ? html`<button type="button" class="btn btn-quiet btn-sm" data-fine="${r.id}">Mark as fine with a reason<span class="sr-only">: ${r.message}</span></button>` : '';
     const res = String(r.resolution || ''), srcd = res.startsWith(SOURCE_MARK);
     return html`<li class="pub-item" data-sev="${sev}" data-id="${r.id}" id="pub-it-${i}" tabindex="-1">
-      <div class="pub-item-h">${raw(ch)}<span class="pub-item-k">${ID_WORDS[r.id] || KIND_WORDS[r.kind] || 'Check'}</span>${raw(r.source ? srcLinkUrl(r.source) : '')}</div>
+      <div class="pub-item-h">${raw(ch)}<span class="pub-item-k">${r.xp ? 'Planned experiment' : ID_WORDS[r.id] || KIND_WORDS[r.kind] || 'Check'}</span>${raw(r.source ? srcLinkUrl(r.source) : '')}</div>
       <p class="pub-item-m">${zoneFix(r.message, doc)}</p>
       ${raw(r.id === 'title-same' ? sameNamesHtml(doc, j, r.message) : '')}
       ${raw(ttTitleItem(j, r) ? html`<p class="pub-item-f">TikTok has no title, so this line is not posted on TikTok. Tubeline's review still reads the take's title for every platform, so it is listed here; it goes out with the YouTube upload only.</p>` : '')}
@@ -1495,8 +1726,13 @@ function stepsOf(doc, j) {
   const end = ['scheduled', 'live', 'private_done'].includes(st);
   const upDone = end || st === 'processing' || pr === 'processing' || pr === 'succeeded' || fs === 'processing' || fs === 'cover';
   const procDone = end || pr === 'succeeded' || fs === 'cover';
+  /* R44: a failed upload whose file WAS sent (it then did not arrive) says so on its step, with the bar full: "Failed 0%" stood
+   * beside text saying the file was sent. One that stopped before the file was sent keeps "Failed" and how far it got. */
+  const lastTry = fs === 'uploading' ? uploadsOf(j).tries.slice(-1)[0] : null, lost = !!lastTry?.sent && lastTry.arrived === false;
   const steps = [
-    { k: 'uploading', name: yt ? 'Uploading' : 'Sending to TikTok', state: fs === 'uploading' ? 'failed' : st === 'uncertain' ? 'checking' : st === 'uploading' ? 'now' : upDone ? 'done' : 'wait', bar: true, pct: st === 'uploading' || st === 'uncertain' ? j.progress : upDone ? 100 : 0 },
+    { k: 'uploading', name: yt ? 'Uploading' : 'Sending to TikTok', state: lost ? 'lost' : fs === 'uploading' ? 'failed' : st === 'uncertain' ? 'checking' : st === 'uploading' ? 'now' : upDone ? 'done' : 'wait', bar: true,
+      pct: st === 'uploading' || st === 'uncertain' ? j.progress : upDone || lost ? 100 : fs === 'uploading' ? (j.progress || 0) : 0,
+      note: lost ? `The file was sent, then ${yt ? 'YouTube' : 'TikTok'} did not have it when Tubeline checked.` : fs === 'uploading' ? 'It stopped before the whole file was sent.' : '' },
     { k: 'processing', name: 'Processing', state: fs === 'processing' ? 'failed' : procDone ? 'done' : st === 'processing' ? 'now' : 'wait', note: yt ? '' : procDone ? 'TikTok finished processing it.' : 'Processing may take a few minutes.' }
   ];
   /* R39: a step's note says what is true at that step, before and after (R38 hid a done step's note but kept its line, so the row
@@ -1504,10 +1740,13 @@ function stepsOf(doc, j) {
   if (yt) { const cs = j.coverSet ? 'done' : fs === 'cover' ? 'failed' : pr === 'succeeded' && !end ? 'now' : end ? 'skip' : 'wait';
     steps.push({ k: 'cover', name: 'Cover applied', state: cs, note: cs === 'done' ? 'Applied after YouTube finished processing it.' : cs === 'skip' ? 'Tubeline has no record of the cover being applied.' : 'YouTube takes the cover only after processing.' }); }
   const endName = !yt ? 'Private: Only you' : j.action === 'schedule' ? (j.cancelledAt ? 'Kept private (release cancelled)' : `Scheduled: public at ${when(j.publishAt, doc)}`) : j.action === 'publish' ? 'Live: public' : 'Private: only you can see it';
-  steps.push({ k: 'end', name: st === 'live' && j.action === 'schedule' ? 'Live: public (released at its time)' : endName, state: end ? 'done' : st === 'processing' && (yt ? j.coverSet : pr === 'succeeded') ? 'now' : 'wait' });
+  /* R44: a scheduled release is set, not done, until its time: "Set: waiting for its time" (it read "Done" before the release) */
+  const waitingRelease = yt && st === 'scheduled' && j.action === 'schedule' && !j.cancelledAt;
+  steps.push({ k: 'end', name: st === 'live' && j.action === 'schedule' ? 'Live: public (released at its time)' : endName, state: waitingRelease ? 'set' : end ? 'done' : st === 'processing' && (yt ? j.coverSet : pr === 'succeeded') ? 'now' : 'wait',
+    note: waitingRelease ? `Private until then. YouTube makes it public at ${when(j.publishAt, doc)} by itself.` : '' });
   return steps;
 }
-const STEP_WORDS = { missed: ['Missed', 'alert'], done: ['Done', 'check'], now: ['Now', 'clock'], yours: ['Your turn', 'clock'], wait: ['Waiting', 'clock'], failed: ['Failed', 'alert'], checking: ['Checking', 'info'], skip: ['Not needed', 'info'] };
+const STEP_WORDS = { missed: ['Missed', 'alert'], done: ['Done', 'check'], set: ['Set: waiting for its time', 'clock'], lost: ['Sent, did not arrive', 'alert'], now: ['Now', 'clock'], yours: ['Your turn', 'clock'], wait: ['Waiting', 'clock'], failed: ['Failed', 'alert'], checking: ['Checking', 'info'], skip: ['Not needed', 'info'] };
 function statusHtml(doc, v, j) {
   const st = lineState(doc, v, j.platform, j), steps = stepsOf(doc, j), name = PLATFORM_NAMES[j.platform];
   const moving = MOVING.includes(j.status);
@@ -1806,45 +2045,35 @@ const problemList = (doc, j) => PUB.problemOptions(j, doc);
 function tryHtml(doc, j) {
   if (!j || !j.demo || doc.mode !== 'demo') return '';
   const list = problemList(doc, j); if (!list.length) return '';
-  const armed = ['drop_found', 'drop_lost', 'processing_failed'].includes(j.problem) ? list.find(x => x.key === j.problem) : null;
-  /* R37: which simulated problem is on, said outside the box with its Put it back (it was inside the closed box, unnamed) */
-  const ons = problemsOn(doc, j), on = ons.map(x => x.text), canBack = list.some(x => x.key === 'put_back' && x.ok);
-  const fit = list.filter(x => (!x.platform || x.platform === j.platform) && !(x.key === 'put_back' && on.length));
+  /* R37: which simulated problem is on, said outside the box with its Put it back (it was inside the closed box, unnamed).
+   * R44: each problem on now has its own Put it back, which undoes only that one and says so; a connection problem shows only on
+   * this platform's jobs, and the note is kept on the job he tried it on (another job of the platform shows the banner above). */
+  const ons = problemsOn(doc, j), on = ons.map(x => x.text);
+  const fit = list.filter(x => (!x.platform || x.platform === j.platform) && !x.key.startsWith('put_back'));
   /* R40: say who set it. The demo sets one by itself on the example project's first YouTube upload (the engine's log says so);
    *  "you set" was wrong for that one. */
-  const mine = ons.filter(x => x.by === 'you').map(x => x.text), demos = ons.filter(x => x.by === 'demo').map(x => x.text);
-  const said = [mine.length ? html`<strong>${mine.length === 1 ? 'Simulated problem you set (demo):' : 'Simulated problems you set (demo):'}</strong> ${mine.join('; ')}.` : '',
-    demos.length ? html`<strong>Simulated problem the demo set by itself (demo):</strong> ${demos.join('; ')}. This is the example project's first YouTube upload, so it shows how Tubeline checks before trying again.` : ''].filter(Boolean).join(' ');
-  const note = on.length ? html`<div class="card pub-try-on" id="pub-try-on"><p class="small">${raw(said)}</p>${raw(canBack ? html`<button type="button" class="btn btn-ghost btn-sm" data-problem="put_back">Put it back<span class="sr-only">: ${on.join('; ')}</span></button>` : '')}</div>` : '';
+  const row = (x) => html`<li><span>${x.text}${x.by === 'demo' ? ' (set by the demo itself: this is the example project\'s first YouTube upload, so it shows how Tubeline checks before trying again)' : ''}</span> <button type="button" class="btn btn-ghost btn-sm" data-problem="${x.back}">Put it back<span class="sr-only">: ${x.name}</span></button></li>`;
+  const mine = ons.filter(x => x.by === 'you'), demos = ons.filter(x => x.by === 'demo');
+  const head = mine.length && demos.length ? 'Simulated problems on now (demo)' : demos.length ? 'Simulated problem the demo set by itself (demo)' : mine.length === 1 ? 'Simulated problem you set (demo)' : 'Simulated problems you set (demo)';
+  const note = ons.length ? html`<div class="card pub-try-on" id="pub-try-on"><p class="small"><strong>${head}:</strong> each Put it back undoes only the one beside it.</p><ul class="pub-try-onl small">${ons.map(x => raw(row(x)))}</ul></div>` : '';
   return note + html`<details class="card pub-try" id="pub-try"${raw(S.tryOpen ? ' open' : '')}><summary id="pub-try-s"><strong>Try a problem (demo)</strong> <span class="faint">${on.length ? `Set now: ${on.join('; ')}.` : 'Simulated: nothing real happens.'}</span></summary>
     <p class="small">Each one shows how Tubeline handles a problem, so you can see it before it happens for real. A problem about the upload waits for its step. Nothing real happens.</p>
-    <ul class="pub-try-l">${fit.map((x, i) => raw(html`<li><button type="button" class="btn btn-ghost btn-sm" data-problem="${x.key}"${raw(x.ok ? '' : ` disabled aria-describedby="pub-try-w${i}"`)}>${x.key === 'put_back' ? x.label : `${probLabel(x, j.platform)} (simulated)`}</button>${raw(x.what ? html`<span class="small muted">${x.what}</span>` : '')}${raw(!x.ok && x.why ? html`<span class="xs pub-try-w" id="pub-try-w${i}">Not now: ${inSentence(x.why)}</span>` : '')}</li>`))}</ul></details>`;
+    <ul class="pub-try-l">${fit.map((x, i) => raw(html`<li><button type="button" class="btn btn-ghost btn-sm" data-problem="${x.key}"${raw(x.ok ? '' : ` disabled aria-describedby="pub-try-w${i}"`)}>${probLabel(x, j.platform)} (simulated)</button>${raw(x.what ? html`<span class="small muted">${x.what}</span>` : '')}${raw(!x.ok && x.why ? html`<span class="xs pub-try-w" id="pub-try-w${i}">Not now: ${inSentence(x.why)}</span>` : '')}</li>`))}</ul></details>`;
 }
-/** The simulated problems on now, by name: a connection problem he tried (its snapshot is kept in ui.pubProblem until Put it back)
- *  and a problem set for this upload's step. */
+/** The simulated problems on now, by name (the engine's problemsOnJob). */
 function activeProblems(doc, j) {
   return problemsOn(doc, j).map(x => x.text);
 }
-/** R40: who set the simulated problem waiting for this upload's step: the demo itself on the example project's first YouTube upload
- *  (the engine's own log line for it, "Simulated problem set for its step (demo): this is the example project's first YouTube
- *  upload …"), or he did, from "Try a problem (demo)" ("Simulated problem set for its step: … (demo)."). The newest such line. */
-function armedBy(j) {
-  const l = [...(j?.log || [])].reverse().find(x => /^Simulated problem set for its step\b/.test(String(x?.text || '')));
-  return l && /^Simulated problem set for its step \(demo\): this is the example project/.test(String(l.text)) ? 'demo' : 'you';
-}
-/** The simulated problems on now: [{text, by: 'you' | 'demo'}]. A connection problem is only ever one he tried. */
+/** The simulated problems on this job now: [{text, name, by: 'you' | 'demo', back}], from the engine (problemsOnJob): a
+ *  connection problem on this job's platform only, while the connection still shows it; a problem set for this upload's step;
+ *  a rights or policy problem on this review. */
 function problemsOn(doc, j) {
-  const out = [], snap = doc.ui?.pubProblem || {}, name = (k) => PUB.PROBLEMS.find(x => x.key === k)?.label || k;
-  const push = (text, by = 'you') => out.push({ text, by });
-  for (const p of PLATFORMS) {
-    const was = snap[p], c = doc.connections?.[p] || {}; if (!was) continue;
-    const P = SITE[p], here = p === j.platform ? '' : ` (on ${P})`;
-    if (c.status === CONN.EXPIRED && was.status !== CONN.EXPIRED) push(`${name('signin_expired')}${here}: your ${P} sign-in shows as expired`);
-    else if (c.channelId && was.channelId && c.channelId !== was.channelId) push(`${p === 'youtube' ? name('wrong_channel') : 'Another account is connected'}${here}: ${P} is connected to ${c.account || 'another one'} instead of ${was.account || 'yours'}`);
-    else push(`${P}'s connection was changed by a simulated problem`);
-  }
-  if (['drop_found', 'drop_lost', 'processing_failed'].includes(j.problem)) push(`${name(j.problem)}: it happens when the upload reaches that step`, armedBy(j));
-  return out;
+  const c = doc.connections?.[j.platform] || {}, P = SITE[j.platform], was = doc.ui?.pubProblem?.[j.platform] || {};
+  return PUB.problemsOnJob(doc, j).map(x => ({ ...x,
+    text: x.key === 'signin_expired' ? `${x.name}: your ${P} sign-in shows as expired`
+      : x.key === 'wrong_channel' ? `${x.name}: ${P} is connected to ${c.account || 'another one'} instead of ${was.account || 'yours'}`
+      : x.scope === 'step' ? `${x.name}: it happens when the upload reaches that step`
+      : `${x.name}: nothing is sent while it is open` }));
 }
 function histHtml(doc, v, p, j) {
   const old = olderJobs(doc, v, p, j); if (!old.length) return '';
@@ -1915,6 +2144,8 @@ function actHtml(doc, v, t, j, info) {
       <div class="pub-act-st" id="pub-act-st" tabindex="-1"><span class="pub-act-p">${name}</span>${raw(chip(st.words, st.kind))}</div>
       <p class="pub-act-n"><a href="#pub-checks" data-focus="pub-checks">${c.all.length ? countWords(c) : j.status === 'review' ? 'Checking…' : 'Nothing to look at'}</a></p>
       <p class="pub-act-c">${chose}${raw(gone ? html` <span class="pub-act-gone">${j.action === 'phone' ? '(that reminder time has passed: pick a new one, or clear it)' : '(that time has passed: pick a later one)'}</span>` : '')}</p>
+      ${raw((() => { const ns = xpNotes(doc, v, j); if (!ns.length) return ''; const bad = ns.some(n => n.kind === 'warn');
+        return html`<p class="pub-act-xp${bad ? ' is-warn' : ''}"><strong>Planned experiment:</strong> ${bad ? (ns.some(n => n.verdict === 'defeats') ? 'sent as you chose, it can\'t run.' : ns.some(n => n.status === 'cannot') ? 'it can\'t run.' : 'see what it needs before you send.') : 'this choice carries it.'} <a href="#pub-xp" data-focus="pub-xp">Read it</a></p>`; })())}
       ${raw(arShown ? html`<p class="pub-act-auto pub-side-only"><strong>Automation:</strong> ${arShort || ar.words} ${raw(arShort ? html`<a href="#pub-auto-note" data-focus="pub-auto-note">Read why<span class="sr-only">: what automation does with this upload</span></a>` : '')}</p>` : '')}
       <p class="pub-preflight pub-side-only">${PREFLIGHT}</p>
       ${raw(tt && j.action !== 'phone' ? `<p class="pub-declare${j.action === 'private_post' ? '' : ' pub-side-only'}">${declareHtml(branded)}</p>` : '')}
@@ -1989,7 +2220,7 @@ function moveChannel(doc, v, j) {
   else if (j.action) dropped.push(`“${ACTION_NAMES[j.action]}”, chosen by Tubeline (automation)`);
   const fine = (j.reviewItems || []).filter(r => r.resolved).length;
   const before = document.activeElement, back = () => { before?.isConnected && before.focus({ preventScroll: true }); };
-  return pubDialog({ title: `Set it up for ${c.account}?`, body: html`<p><strong>${v.title}${t ? `, take ${t.label}, version ${j.version}` : ''}</strong> was set up for ${j.account || 'another channel'}. YouTube is connected to ${c.account} now, and you confirmed it as the channel to upload to.</p>
+  return pubDialog({ title: `Set it up for ${c.account}?`, body: html`<p><strong>${v.title}${t ? `, take ${t.label}, version ${j.version}` : ''}</strong> was set up for ${j.account || 'another channel'}. YouTube is connected to ${c.account} now, ${ytConfirmedBy(doc).by === 'owner' ? 'and you confirmed it as the channel to upload to' : ytConfirmedBy(doc).by === 'example' ? 'which is marked as the right channel in the demo\'s example data, not by you' : 'which is marked as the right channel'}.</p>
     <ul class="small"><li>This review is removed (it stays listed under “Earlier on ${PLATFORM_NAMES.youtube}”) and a new one is set up for ${c.account}.</li>
       <li>Copied to it: ${andList(kept)}.</li>
       ${raw(dropped.length ? html`<li>Not copied, so they need you again: ${andList(dropped)}.</li>` : '')}
@@ -2100,7 +2331,7 @@ function copiesWarnHtml(doc, v, j, again = false) {
   if (!went.length && !left.length && !stale.length) return '';
   const plain = went.filter(o => !stale.includes(o));
   const verb = again ? 'Trying again also puts' : j.action === 'phone' ? 'Posting this one too puts' : 'Sending this one too puts';
-  return html`<div class="note warn pub-dlg-copies">${raw(icon('alert'))}<div>${raw(plain.length ? html`<p><strong>${andList(plain.map(o => `${verOf(v, o, j)}: ${lineState(doc, v, j.platform, o).words}`))}.</strong></p>` : '')}${raw(stale.map(o => { const w = staleWords(doc, v, o); return html`<p><strong>${w.lead}</strong>${o.status === 'scheduled' && o.platform === 'youtube' ? ` To keep it private, ${again ? 'go back' : 'cancel'} here and press “Keep it private” on this screen.` : ''}</p>`; }).join(''))}${raw(left.map(x => html`<p>${leftFull(x)}</p>`).join(''))}${raw(went.length ? html`<p>${verb} another copy on ${j.action === 'phone' ? 'TikTok' : SITE[j.platform]}. ${j.platform === 'youtube' ? 'This does not replace it: to remove an earlier one, use YouTube Studio.' : 'This does not replace it: to remove an earlier one, delete it in the TikTok app.'}</p>` : '')}</div></div>`;
+  return html`<div class="note warn pub-dlg-copies">${raw(icon('alert'))}<div>${raw(plain.length ? html`<p><strong>${andList(plain.map(o => `${verOf(v, o, j)}: ${lineState(doc, v, j.platform, o).words}`))}.</strong></p>` : '')}${raw(stale.map(o => { const w = staleWords(doc, v, o); return html`<p><strong>${w.lead}</strong>${o.status === 'scheduled' && o.platform === 'youtube' ? ` To keep it private, ${again ? 'go back' : 'cancel'} here and press “Keep it private” on this screen.` : ''}</p>`; }).join(''))}${raw(left.map(x => html`<p>${leftFull(x)}</p>`).join(''))}${raw(went.length ? html`<p>${again ? '' : `${verb} another copy on ${j.action === 'phone' ? 'TikTok' : SITE[j.platform]}. `}${j.platform === 'youtube' ? `${again ? 'Trying again' : 'This'} does not replace ${went.length === 1 ? 'it' : 'them'}: to remove an earlier one, use YouTube Studio.` : `${again ? 'Trying again' : 'This'} does not replace ${went.length === 1 ? 'it' : 'them'}: to remove an earlier one, delete it in the TikTok app.`}</p>` : '')}</div></div>`;
 }
 function openConfirm(doc, v, j) {
   const t = takeOf(v, j) || approvedTake(v), e = PUB.effectWords(j, j.action, doc), yt = j.platform === 'youtube';
@@ -2116,7 +2347,9 @@ function openConfirm(doc, v, j) {
   const copies = copiesWarnHtml(doc, v, j);
   /* a simulated problem he set for this upload happens at its step: said before he confirms (R36: Publish did not say it) */
   const armed = armedWords(j);
-  const body = html`${raw(copies)}<dl class="kv pub-dlg-kv"><dt>Account</dt><dd>${j.account || '—'}</dd><dt>Project</dt><dd>${v.title}</dd><dt>Take</dt><dd>Take ${t?.label || ''}, version ${j.version}</dd>${raw(yt ? html`<dt>Title</dt><dd>${j.title || '—'}</dd>` : html`<dt>Caption</dt><dd>${clipW(j.description, 90) || '—'}</dd>`)}<dt>Who can see it</dt><dd>${vis}</dd>${raw(yt ? '' : ttSettingsDl(j))}<dt>When</dt><dd>${whenW}</dd></dl>
+  /* R47: a planned experiment from Live: what this choice does to it, and (when it defeats it) what happens to it, chosen here */
+  const xns = xpNotes(doc, v, j);
+  const body = html`${raw(xpDialogHtml(doc, v, j))}${raw(copies)}<dl class="kv pub-dlg-kv"><dt>Account</dt><dd>${j.account || '—'}</dd><dt>Project</dt><dd>${v.title}</dd><dt>Take</dt><dd>Take ${t?.label || ''}, version ${j.version}</dd>${raw(yt ? html`<dt>Title</dt><dd>${j.title || '—'}</dd>` : html`<dt>Caption</dt><dd>${clipW(j.description, 90) || '—'}</dd>`)}<dt>Who can see it</dt><dd>${vis}</dd>${raw(yt ? '' : ttSettingsDl(j))}<dt>When</dt><dd>${whenW}</dd></dl>
     ${raw(effectHtml(e.lines.map(l => projectNamed(zoneFix(l, doc), v, j)), armed))}
     ${raw(onWordHtml(word, yt, ttOffNote(doc, v, off)))}${raw(names ? html`<p class="pub-dlg-off">${zoneFix(names, doc)}</p>` : '')}
     ${raw(dlgSmall(e.unitsWords, PREFLIGHT))}`;
@@ -2125,10 +2358,14 @@ function openConfirm(doc, v, j) {
    * stayed open, and pressing it gave a refusal that did not say why) */
   const tw = timeWatch(doc, j);
   /* ui.dialog runs a choice as soon as it is pressed, and Escape runs the first: Cancel is first */
+  /* R44: sent meanwhile from another window (or by automation in this one): said in the dialog at once, and never sent again */
+  const sw = sentWatch(j);
   const d = pubDialog({ title: e.title, body, actions: [
-    { label: 'Cancel', run: () => { tw.stop(); before?.isConnected && before.focus({ preventScroll: true }); } },
+    { label: xpDefeated(xns).length ? 'Go back' : 'Cancel', run: () => { tw.stop(); sw.stop(); before?.isConnected && before.focus({ preventScroll: true }); } },
     { label: e.confirm, primary: true, run: () => {
-      tw.stop();
+      tw.stop(); sw.stop();
+      const gone = sentElsewhere(j);
+      if (gone) { S.refusal = ''; S.ctx.toast(SENT_ELSEWHERE[gone], { kind: 'warn' }); paint(); setTimeout(() => focusId('pub-status-h'), 30); return; }
       if (tw.passed()) return timePassed(j, tw);
       const A = S.ctx.store.ACTIONS, why0 = A.confirmSend(j.id, j.action);
       if (why0) {
@@ -2137,12 +2374,53 @@ function openConfirm(doc, v, j) {
         const why = zoneFix(blk && blk !== 'Something still needs you in the review.' ? blk : why0, d1);
         S.refusal = why; S.ctx.toast('Not sent: ' + why, { kind: 'warn' }); paint(); return;
       }
-      S.refusal = ''; S.ctx.toast(j.action === 'phone' ? 'Ready to post from your phone. Nothing was sent to TikTok.' : j.demo ? `${ACTION_NAMES[j.action]}: started (demo, simulated).` : `${ACTION_NAMES[j.action]}: started.`, { kind: 'ok' });
+      const xpSaid = xpDefeated(xns).length ? applyXpChoices(xpChoicesOf(d, xns)) : '';
+      S.refusal = ''; S.ctx.toast(`${j.action === 'phone' ? 'Ready to post from your phone. Nothing was sent to TikTok.' : j.demo ? `${ACTION_NAMES[j.action]}: started (demo, simulated).` : `${ACTION_NAMES[j.action]}: started.`}${xpSaid ? ` ${xpSaid}` : ''}`, { kind: 'ok' });
       setTimeout(() => focusId(j.action === 'phone' ? 'pub-phone-h' : 'pub-status-h'), 30);
     } }] });
   tw.start(d, (dlg) => {
     const b = dlg.querySelector('.dlg-actions button[value="1"]'); if (b) b.textContent = tw.kind === 'release' ? 'Pick a new release time' : 'Pick a new reminder time';
   });
+  sw.start(d);
+}
+/* ---------- sent meanwhile somewhere else (R44) ----------
+ * The demo keeps the workspace in this browser's storage, and two windows of it each hold their own copy while open. A Send dialog
+ * left open in one window after the same upload was sent from another must say so, not send it a second time. */
+const STORE_KEY = 'tl-workspace-v1';
+const SENT_ELSEWHERE = {
+  window: 'Already sent from another window. Nothing was sent again. Reload this page to see where it is now.',
+  here: 'Already sent: it went out while this was open. Nothing was sent again. Its status is on this screen.'
+};
+/** '' while job j can still be sent; 'here' when this window's copy shows it sent (automation, or another dialog); 'window' when
+ *  the copy saved by another window of this browser shows it sent (demo: read from this browser's storage, nothing changed). */
+function sentElsewhere(j) {
+  const d = S.ctx?.store?.get(), mine = (d?.publishJobs || []).find(x => x.id === j.id);
+  if (mine && !PUB_OPEN.includes(mine.status)) return 'here';
+  if (d?.mode !== 'demo') return '';
+  let saved = null; try { saved = JSON.parse(localStorage.getItem(STORE_KEY) || 'null'); } catch { saved = null; }
+  const there = (saved?.publishJobs || []).find(x => x.id === j.id);
+  /* a send this window has not made: confirmed there, at a time this window's copy does not have */
+  return there && !PUB_OPEN.includes(there.status) && there.confirmedAt && there.confirmedAt !== mine?.confirmedAt ? 'window' : '';
+}
+/** Watches a Send dialog while it is open (once a second): when the upload is sent elsewhere, the dialog says so at the top and its
+ *  send button becomes "Close" (pressing it sends nothing). */
+function sentWatch(j) {
+  let timer = 0, said = false;
+  const w = {
+    stop: () => { clearInterval(timer); timer = 0; },
+    start(dlg) {
+      if (!dlg) return;
+      timer = setInterval(() => {
+        if (!dlg.isConnected) return w.stop();
+        const gone = sentElsewhere(j); if (!gone || said) return;
+        said = true; w.stop();
+        const bodyEl = dlg.querySelector('.dlg-body');
+        if (bodyEl) { const n = document.createElement('div'); n.className = 'note warn pub-dlg-copies'; n.setAttribute('role', 'alert'); n.innerHTML = `${icon('alert')}<div><p><strong>${esc(SENT_ELSEWHERE[gone])}</strong></p></div>`; bodyEl.prepend(n); bodyEl.scrollTop = 0; }
+        const b = dlg.querySelector('.dlg-actions button[value="1"]'); if (b) b.textContent = 'Close';
+      }, 1000);
+    }
+  };
+  return w;
 }
 /* ---------- a time that passes while a dialog is open ---------- */
 /** For a job whose action has a time (Schedule's release time, or the reminder for the phone): watches it while a dialog is open.
@@ -2183,7 +2461,7 @@ function timePassed(j, tw) {
 function armedWords(j) {
   if (!j?.demo || !['drop_found', 'drop_lost', 'processing_failed'].includes(j.problem)) return '';
   const P = (PUB.PROBLEMS || []).find(x => x.key === j.problem); if (!P) return '';
-  return `Demo: a simulated problem is set for this upload, “${P.label}”. ${P.what} To skip it, use Put it back under “Try a problem (demo)”.`;
+  return `Demo: a simulated problem is set for this upload, “${P.label}”. ${P.what} To skip it, press its own Put it back on this screen (it undoes only this one).`;
 }
 /** The attempt the next Try again makes. The store counts a job's attempts (retryJob adds one, and logs "Trying again (attempt
  *  N)"), so the button, the dialog and the toast all read the number from there (R36: the toast said 3 while the log said 2). */
@@ -2205,9 +2483,11 @@ function retryConfirm(doc, v, j) {
   const what = `${t ? `take ${t.label}, version ${j.version}` : `version ${j.version}`} of ${projectWords(v, j)}`;
   const u = uploadsOf(j), last = u.tries[u.tries.length - 1];
   const past = j.action === 'schedule' && !(Date.parse(j.publishAt) > Date.now());
-  const step = j.failedStep === 'processing' ? `Uploads a new copy of ${what} to ${acct}: attempt ${n}.`
-    : yt ? `Uploads ${what} to ${acct} again: attempt ${n}.${last?.sent && last.arrived === false ? ` Tubeline checked your channel: attempt ${last.n} did not arrive, so this does not make a second copy.` : last && (last.stopped || !last.sent) ? ` Attempt ${last.n} stopped before the file was sent, so nothing arrived.` : ''}`
-    : `Posts ${what} to ${j.tiktok?.nickname || acct} again, as Only you: attempt ${n}.`;
+  /* R44: what it does to the copies on the platform is ONE sentence, the engine's (retryCopyWords, from platformRecord): never
+   * "puts another copy" beside "does not make a second copy" */
+  const copyW = PUB.retryCopyWords ? PUB.retryCopyWords(doc, j.id, { studio: false }) : '';   // the warning above names Studio's copies
+  const step = `${j.failedStep === 'processing' ? `Uploads a new copy of ${what} to ${acct}` : yt ? `Uploads ${what} to ${acct} again` : `Posts ${what} to ${j.tiktok?.nickname || acct} again, as Only you`}: attempt ${n}.${copyW ? ` ${copyW}` : ''}`;
+  void last;
   const effect = !yt ? 'Only you can see it on TikTok.'
     : j.action === 'publish' ? 'Public right away: anyone can watch it.'
     : j.action === 'schedule' ? (past ? `Its release time, ${when(j.publishAt, doc)}, ${zoneWords(doc)} time, has passed, so YouTube makes it Public as soon as it is processed. If you do not want it public now, go back and cancel it instead, then set it up again with a new time.`
@@ -2275,7 +2555,22 @@ function topOf(el, behavior) {
   const firstIn = (box, sel) => !!box && box.querySelector(sel) === fld;
   const n = grp && firstIn(grp, '.pub-item') ? grp : sec && !sec.classList.contains('pub-checks') && firstIn(sec, '.pub-field, fieldset') ? sec : fld;
   const bar = document.getElementById('topbar'), barH = bar && getComputedStyle(bar).position !== 'static' ? Math.max(0, bar.getBoundingClientRect().bottom) : 0;
-  window.scrollTo({ top: Math.max(0, n.getBoundingClientRect().top + scrollY - barH - 12), behavior });
+  let top = n.getBoundingClientRect().top + scrollY - barH - 12;
+  /* R44: on a phone the send panel is a bar stuck over the bottom of the screen. An item's own buttons (Change it, Mark as fine)
+   * must end up above it: when the item and its heading do not fit between the two bars, the page goes further down, so the
+   * focused item's button is never under the bar. */
+  const act = S.root?.querySelector('.pub-act'), cs = act ? getComputedStyle(act) : null;
+  if (act && cs.position === 'sticky' && cs.bottom !== 'auto') {
+    const limit = innerHeight - (parseFloat(cs.bottom) || 0) - act.getBoundingClientRect().height - 12;
+    const btns = [...fld.querySelectorAll('button, a.btn, a.pub-linkbtn')].filter(b => b.getClientRects().length);
+    const lastB = btns[btns.length - 1];
+    if (lastB) {
+      const bBottom = lastB.getBoundingClientRect().bottom + scrollY, fldTop = fld.getBoundingClientRect().top + scrollY - barH - 12;
+      /* first only as far as the item's own top; if its button is still under the bar, as far as the button needs */
+      if (bBottom - top > limit) top = Math.max(Math.min(fldTop, bBottom - limit), bBottom - limit);
+    }
+  }
+  window.scrollTo({ top: Math.max(0, top), behavior });
 }
 /** Replace a region only when its HTML changed; keep focus (by id) and the caret in a text box. */
 /* R37: the title and description boxes are never replaced while their region is drawn again (a new item under the box, the
@@ -2336,6 +2631,9 @@ function fillValues(doc, j) {
   /* the earliest time (a minute from now) is set on the field, not drawn into it: a redraw every minute would lose a half-typed time */
   const tn = document.getElementById('pub-f-time'), tmin = toLocalInput(new Date(Date.now() + 60e3).toISOString(), zone); if (tn && tn.min !== tmin) tn.min = tmin;
   set('pub-f-frame', String(S.drafts.coverMs ?? j.tiktok.coverMs ?? 0));
+  { const fr = document.getElementById('pub-f-frame'); if (fr) { const v = Number(fr.value) || 0, mx = Number(fr.max) || 0, nm = frameName(v, mx), o = document.getElementById('pub-f-frame-v');
+    if (fr.getAttribute('aria-label') !== nm) { fr.setAttribute('aria-label', nm); fr.setAttribute('aria-valuetext', frameWords(v, mx)); }
+    if (o && o.textContent !== frameWords(v, mx)) o.textContent = frameWords(v, mx); } }
   if (S.drafts.ttlink != null) set('pub-f-ttlink', S.drafts.ttlink);
   for (const c of S.root.querySelectorAll('.pub-count-c[data-max]')) { const n = document.getElementById(c.id.replace(/-n$/, '')); const w = `${(n?.value || '').length.toLocaleString()} of ${Number(c.dataset.max).toLocaleString()}`; if (c.textContent !== w) c.textContent = w; }
   const st = SENT_STATES.includes(j.status) || j.status === 'cancelled' ? stepsOf(doc, j).find(x => x.bar) : null, pct = Math.round(Math.max(0, Math.min(100, st ? st.pct : j.progress || 0)));
@@ -2454,7 +2752,7 @@ function announce(v, j) {
   S.said.set(key, st.words);
   if (prev && prev !== st.words) { const n = document.getElementById('pub-say'); if (n) n.textContent = `${PLATFORM_NAMES[j.platform]}: ${st.words}.`; }
 }
-const DETAIL_ORDER = ['head', 'conn', 'take', 'account', 'main-note', 'f-title', 'f-desc', 'f-cover', 'f-captions', 'f-audience', 'f-disclose', 'f-privacy', 'f-action', 'f-time', 'f-preview', 'checks', 'flowpre', 'status', 'phone', 'sent', 'try', 'hist'];
+const DETAIL_ORDER = ['head', 'conn', 'take', 'account', 'main-note', 'xp', 'f-title', 'f-desc', 'f-cover', 'f-captions', 'f-audience', 'f-disclose', 'f-privacy', 'f-action', 'f-time', 'f-preview', 'checks', 'flowpre', 'status', 'phone', 'sent', 'try', 'hist'];
 /* R38, R39: what needs him comes first on every width; automation is ONE block at the top, one row until he opens its details
  * (at 1440x900 the whole card filled the first screen and pushed the TikTok reviews below the fold) */
 const LIST_ORDER = ['head', 'conn', 'auto', 'summary', 'g-needs', 'g-progress', 'g-scheduled', 'g-done'];
@@ -2510,7 +2808,9 @@ function onInput(e) {
   }
   if (n.dataset.tt === 'coverMs') {
     S.drafts.coverMs = Number(n.value) || 0;
-    const o = document.getElementById('pub-f-frame-v'); if (o) o.textContent = formatTime(S.drafts.coverMs / 1000);
+    const o = document.getElementById('pub-f-frame-v'), mx = Number(n.max) || 0; if (o) o.textContent = frameWords(S.drafts.coverMs, mx);
+    /* R44: the slider's spoken name says the time it is on now, not only its value */
+    n.setAttribute('aria-label', frameName(S.drafts.coverMs, mx)); n.setAttribute('aria-valuetext', frameWords(S.drafts.coverMs, mx));
     clearTimeout(S.timers.coverMs); S.timers.coverMs = setTimeout(flushCover, 350);
   }
 }
@@ -2566,11 +2866,11 @@ function onClick(e) {
   if (b.dataset.problem) {
     if (!j) return; let why = 'The demo engine is not ready yet.';
     try { why = PUB.tryProblem(S.ctx.store, j.id, b.dataset.problem) || ''; } catch (err) { console.warn('tryProblem', err); why = 'That problem could not be tried.'; }
-    const k = b.dataset.problem, p = problemList(S.ctx.store.get(), j).find(x => x.key === k) || (k === 'put_back' ? PUB.PUT_BACK : null);
+    const k = b.dataset.problem, back = k.startsWith('put_back'), p = back ? null : PUB.PROBLEMS.find(x => x.key === k);
     const wait = ['drop_found', 'drop_lost', 'processing_failed'].includes(k);
-    S.ctx.toast(why ? why : k === 'put_back' ? 'Put back (demo).' : `${p ? probLabel(p, j.platform) : 'Problem'} (simulated): ${wait ? 'it happens at its step.' : 'happening now.'}`, { kind: why ? 'warn' : 'info' });
+    S.ctx.toast(why ? why : back ? `Put back (demo): “${PUB.problemName(k.slice('put_back:'.length), j.platform)}” is undone. Nothing else changed.` : `${p ? probLabel(p, j.platform) : 'Problem'} (simulated): ${wait ? 'it happens at its step.' : 'happening now.'}`, { kind: why ? 'warn' : 'info' });
     /* R39: Put it back takes away the note or banner its button sat in: the focus goes on to what he works on (never the page) */
-    if (k === 'put_back' && !why) setTimeout(focusFallback, 30);
+    if (back && !why) setTimeout(focusFallback, 30);
     return;
   }
   if (b.dataset.keep) {
@@ -2590,10 +2890,16 @@ function onClick(e) {
   if (act === 'send' && j) return openConfirm(doc, v, j);
   if (act === 'move-channel' && v && j) return moveChannel(doc, v, j);
   if ((act === 'restore-title' || act === 'restore-desc') && v && j && open(j)) return restoreField(v, j, act === 'restore-title' ? 'title' : 'description');
+  /* Wave 5: a suggestion from Live, applied or dropped only by his press */
+  if (act === 'sg-apply' && v && j && b.dataset.me) return applySuggestion(v, j, b.dataset.me);
+  if (act === 'sg-drop' && b.dataset.me) return dropSuggestion(b.dataset.me);
   /* the list's own Put it back (demo), for the job its banner names */
-  if (act === 'put-back' && b.dataset.job) {
-    let why = ''; try { why = PUB.tryProblem(S.ctx.store, b.dataset.job, 'put_back') || ''; } catch (err) { console.warn('tryProblem', err); why = 'It could not be put back.'; }
-    S.ctx.toast(why || 'Put back (demo): the connection is as it was.', { kind: why ? 'warn' : 'info' });
+  if (act === 'put-back' && (b.dataset.job || b.dataset.p)) {
+    /* a note kept before R44 does not say which job it was tried on: any demo job on that platform puts it back */
+    const jid = (doc.publishJobs || []).some(x => x.id === b.dataset.job) ? b.dataset.job : (doc.publishJobs || []).find(x => x.demo && x.platform === b.dataset.p)?.id || '';
+    const w = b.dataset.which || '', jp = (doc.publishJobs || []).find(x => x.id === jid)?.platform || b.dataset.p || 'youtube';
+    let why = ''; try { why = PUB.tryProblem(S.ctx.store, jid, w ? `put_back:${w}` : 'put_back') || ''; } catch (err) { console.warn('tryProblem', err); why = 'It could not be put back.'; }
+    S.ctx.toast(why || `Put back (demo): “${PUB.problemName(w, jp)}” is undone. Nothing else changed.`, { kind: why ? 'warn' : 'info' });
     if (!why) setTimeout(focusFallback, 30);
     return;
   }
@@ -2614,6 +2920,26 @@ function onClick(e) {
   }
   /* asked first, with what it does, like every other send (R36) */
   if (act === 'retry' && j) return retryConfirm(doc, v, j);
+  /* R47: drop a planned experiment, or try one that can't run on the next Short: asked first, as on Live; only his press changes it */
+  if (act === 'xp-drop' && b.dataset.id) {
+    const id = b.dataset.id, before = document.activeElement, back = () => { before?.isConnected ? before.focus({ preventScroll: true }) : focusFallback(); };
+    return pubDialog({ title: 'Drop this experiment?', body: html`<p>It stays on Live as dropped, with no result. Nothing on any video changes, and nothing is sent.</p>`,
+      actions: [{ label: 'Keep it', run: back }, { label: 'Drop it', primary: true, run: () => { const w = A.updateExperiment(id, { status: 'dropped' }, 'owner'); S.ctx.toast(w || 'The experiment is dropped. It stays on Live as dropped.', { kind: w ? 'warn' : 'ok' }); setTimeout(focusFallback, 30); } }] });
+  }
+  if (act === 'xp-next' && b.dataset.id) {
+    const id = b.dataset.id, before = document.activeElement, back = () => { before?.isConnected && before.focus({ preventScroll: true }); };
+    return pubDialog({ title: 'Try it on the next Short?', body: html`<p>The same idea is made again for your next Short; you choose which Short on Live. This one is dropped, with no result. Nothing is sent.</p>`,
+      actions: [{ label: 'Keep it as it is', run: back }, { label: 'Try it on the next Short', primary: true, run: () => { let r = null; try { r = LE.tryOnNext(S.ctx.store, id); } catch (e) { console.warn('Live engine: tryOnNext', e); r = { id: '', why: 'It could not be moved.' }; }
+        S.ctx.toast(r.why || 'Created for your next Short (pick it on Live). The one that could not run is dropped.', { kind: r.why ? 'warn' : 'ok' }); setTimeout(focusFallback, 30); } }] });
+  }
+  /* R47: the suggested time for a planned experiment, only on his press: Schedule is chosen and the time filled in; nothing is sent */
+  if (act === 'xp-time' && j && open(j) && b.dataset.at) {
+    const at = b.dataset.at; if (!(Date.parse(at) > Date.now())) { S.ctx.toast('That time has passed. Pick a later one.', { kind: 'warn' }); return; }
+    delete S.drafts.publishAt; clearTimeout(S.timers.publishAt); setFields({ action: 'schedule', publishAt: at, tz: tz(doc) });
+    const n = document.getElementById('pub-f-time'); if (n) n.value = toLocalInput(at, tz(doc));
+    S.ctx.toast(`Schedule chosen, to go public ${when(at, doc)}, ${zoneWords(doc)} time. Nothing is sent until you press Schedule.`, { kind: 'ok' });
+    paint(); setTimeout(() => focusId('pub-f-time'), 30); return;
+  }
   if (act === 'cleartime' && j) { delete S.drafts.publishAt; clearTimeout(S.timers.publishAt); const n = document.getElementById('pub-f-time'); if (n) n.value = ''; setFields({ publishAt: null }); paint(); n?.focus({ preventScroll: true }); return; }
   if (act === 'posted' && j) {
     const url = (document.getElementById('pub-f-ttlink')?.value || '').trim();

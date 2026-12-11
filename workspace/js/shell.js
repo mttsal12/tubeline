@@ -4,13 +4,16 @@
  * Also exports small shared pieces the views use: icons, derived facts (week, attention, next upload, refresh).
  */
 import * as store from './store.js';
-import { esc, chip, thumb, tz, when, useRel } from './ui.js';
+import { esc, chip, thumb, tz, when, useRel, num } from './ui.js';
 import { CONN, STAGES, PLATFORMS, PLATFORM_NAMES, PUB_OPEN, PUB_MOVING } from './contracts.js';
 import { requestState, requestParts, takeSeconds, suggestFirst, ownLines, seedFor, metaLine, lengthRange, openLooks, ready as seedsReady } from './production-demo.js';
 import { thumbnailSvg } from './player.js';
 import { ZONE_NAMES, formatLabel, finishedBefore, partAnswer } from './richard.js';
 import * as PUB from './publish-demo.js';
 import { DEMO_CHANNEL } from './fixtures.js';
+/* Wave 5: the Live engine is the one judge of how fresh the numbers are (live-demo.js freshness). A namespace import, so a name
+ * the engine does not export yet reads as undefined instead of stopping the page. */
+import * as LD from './live-demo.js';
 
 /* The skip link (index.html, href="#main") must move focus to the page without changing the route: the router reads the
  * hash, so following "#main" would drop the owner out of setup or Studio onto Overview. A "#main" left over in the address
@@ -151,7 +154,7 @@ export const JOB_WORDS = { queued: ['Waiting', 'idle'], running: ['Working', 'in
 export const VSTAGE_WORDS = { idea: ['Idea', 'idle'], draft: ['Draft', 'idle'], producing: ['Producing', 'info'], review: ['Ready to review', 'warn'], approved: ['Approved', 'ok'], scheduled: ['Scheduled', 'ok'], published: ['Published', 'ok'] };
 export const VIS_WORDS = { private: 'Private (only you can see it)', unlisted: 'Unlisted (anyone with the link)', public: 'Public (everyone)' };
 export const PROVIDER_WORDS = { youtube: 'YouTube', tiktok: 'TikTok', elevenlabs: 'ElevenLabs' };
-export const CONN_WORDS = { connected: ['Connected', 'ok'], not_connected: ['Not connected', 'idle'], skipped: ['Skipped for now', 'warn'], expired: ['Access expired', 'bad'], error: ['Problem', 'bad'], testing: ['Checking…', 'info'] };
+export const CONN_WORDS = { connected: ['Connected', 'ok'], not_connected: ['Not connected', 'idle'], skipped: ['Skipped for now', 'warn'], expired: ['Sign-in expired', 'bad'], error: ['Problem', 'bad'], testing: ['Checking…', 'info'] };
 
 /** Owner pressed Proceed to production, and no takes exist yet. */
 export const isQueued = (v) => !!v.productionRequestedAt && !(v.variants || []).length && ['idea', 'draft', 'producing'].includes(v.stage);
@@ -202,7 +205,7 @@ export const approvedTake = (v) => (v?.approvedVariantId && (v.variants || []).f
 export function videoCover(v, cls = '', tile = '') {
   const t = approvedTake(v);
   if (t) return `<span class="thumb cover ${esc(cls)}" aria-hidden="true">${thumbnailSvg(t).replace(/ role="img"/, '').replace(/ aria-label="[^"]*"/, ' focusable="false"')}</span>`;
-  return decorThumb(v?.thumb, v?.title || '', cls, tile);
+  return decorThumb(v?.thumb, (v ? outTitle(v) : '') || v?.title || '', cls, tile);   // R48: the name it carries now (a title he changed)
 }
 /** Where the cover shown for a video comes from, in words (for the larger cover on Overview and Publishing). */
 export function coverWords(v) {
@@ -214,11 +217,83 @@ export function coverWords(v) {
 }
 /** The title that goes out with a video: the approved take's own title (Studio's Title and description step), else the video's.
  *  The video's own title is the project's name in Studio, which is not what would be posted (R20). */
-export const outTitle = (v) => String(approvedTake(v)?.title || '').trim() || v?.title || '';
+/** R48: the newest YouTube title change he marked as made on this Short ({to, from, at}), or null: read from the workspace the video
+ *  belongs to (the store's own document unless another is passed; a video from any other document, such as a selfCheck's scratch
+ *  copy, has none), so outTitle can be the ONE name every screen gives a Short (Live, Publishing, Overview and Studio named the same
+ *  video by two titles after "I made this change"). live-demo.js titleNow reads the same records. */
+export function titleChange(v, doc = store.get()) {
+  if (!v?.id || !doc || !Array.isArray(doc.metaEdits) || !(doc.videos || []).includes(v)) return null;
+  const m = doc.metaEdits.filter(x => x.videoId === v.id && x.platform === 'youtube' && x.field === 'title' && x.status === 'confirmed' && String(x.to || '').trim())
+    .sort((a, b) => (a.at < b.at ? 1 : -1))[0];
+  return m ? { to: String(m.to).trim(), from: String(m.from || '').trim(), at: m.at } : null;
+}
+/** The take's own title (Studio's Title and description step), or ''. */
+const takeTitle = (v) => String(approvedTake(v)?.title || '').trim();
+export const outTitle = (v, doc) => titleChange(v, doc)?.to || takeTitle(v) || v?.title || '';
+/** R47: the title a Short carries on YouTube Shorts NOW: the Live engine's one answer (live-demo.js titleNow: the newest title change
+ *  he marked as made there, else the title it went out with, outTitle). Every screen that names a Short already out names it by
+ *  this, so a change he confirmed in Studio never leaves the old title on Live, Publishing or Overview. */
+export function titleOnYouTube(doc, v) {
+  if (!v) return '';
+  try { const t = typeof LD.titleNow === 'function' ? LD.titleNow(doc, v) : ''; if (t) return t; } catch (e) { console.warn('Live engine: titleNow', e); }
+  return outTitle(v);
+}
+/** R47: the title change behind titleOnYouTube, for a "was …" beside it: the newest title change he marked as made on YouTube
+ *  Shorts (the Live engine's editsFor, the same record Studio shows) as {from, to, at, words: "was “…”"}, or null when there is none. */
+export function titleWas(doc, v) {
+  if (!v) return null;
+  let e = null; try { e = typeof LD.editsFor === 'function' ? LD.editsFor(doc, v.id).find(x => x.platform === 'youtube' && x.field === 'title') || null : null; } catch (err) { console.warn('Live engine: editsFor', err); }
+  const from = String(e?.from || '').trim(); if (!e || !from || from === titleOnYouTube(doc, v)) return null;
+  return { from, to: titleOnYouTube(doc, v), at: e.at, words: `was “${from}”` };
+}
 /** When the title that goes out is not the project's name: "Title of take B, the approved take · project “…”" ('' otherwise). */
-export function outTitleNote(v) {
+export function outTitleNote(v, doc) {
+  /* R48: a title he changed on YouTube and marked as made is not the take's: said as his change, with what it was */
+  const c = titleChange(v, doc);
+  if (c) return `Title you changed on YouTube Shorts and marked as made${c.from && c.from !== c.to ? ` · was “${c.from}”` : ''}${v.title !== c.to && v.title !== c.from ? ` · project “${v.title}”` : ''}`;
   const t = approvedTake(v);
-  return t && outTitle(v) !== v.title ? `Title of take ${t.label}, the approved take · project “${v.title}”` : '';
+  return t && takeTitle(v) && takeTitle(v) !== v.title ? `Title of take ${t.label}, the approved take · project “${v.title}”` : '';
+}
+/* R48: which take a change drafted on Live for a Short not sent yet goes to, and what that field says on it now. ONE answer for Live's
+ * "Draft it in Studio" dialog and Studio's suggestion box (Live named take C's title, a take that stopped at Visuals and has no title
+ * yet, while Studio put the words against take A). The take: the approved one; else the first take that has made the field (the
+ * title, description and cover text are made at the Title and description step, the opening line at the Script step); else the
+ * first take. A field its take has not made yet has no words now, and says so: a title is never shown for a take that has not
+ * reached the title step. */
+const DRAFT_STEP = { hook: 'script', title: 'metadata', description: 'metadata', cover: 'metadata' };
+const DRAFT_NAME = { hook: 'opening line', title: 'title', description: 'description', cover: 'cover text' };
+const stageMade = (t, s) => (Number(t?.stages?.[s]?.version) || 0) > 0;
+const draftWords = (t, f) => !t ? '' : String(f === 'hook' ? t.scenes?.[0]?.text || '' : f === 'title' ? t.title || '' : f === 'cover' ? t.thumbnail?.text || '' : f === 'description' ? t.description || '' : '').trim();
+/** {take (or null: no takes), made (the take has made this field), now (its words now; '' when not made), step, stepN, of, name,
+ *  why ('approved' | 'made' | 'first' | 'lacks' | 'carries' | 'all_have'), line ("Now (take A, the approved take): “…”" or why there are no
+ *  words yet), has (the take already has the trait), note (R49: why this take and not another, or why none can carry it; '')}.
+ *  R49: trait (live-demo.js xpTrait: {feature, key, f}) is the thing the change is for. For a trait a take carries (the opening line,
+ *  the cover text: live-demo.js takeKey), the words go to a take that does NOT have it yet: the approved take if it lacks it, else
+ *  the first take that has made the field and lacks it. Live named take C ("Make the Moon vanish with one ball.") while Studio put
+ *  the words into take A, which already opened with a question, so approving A was then shown as "Made". When every take already has
+ *  it, the take is named as before and note says no take can carry the change. Pure. */
+export function draftTarget(v, field, trait = null, carrier = null) {
+  const ts = v?.variants || [], s = DRAFT_STEP[field] || 'metadata', name = DRAFT_NAME[field] || field, stepN = STAGES.indexOf(s) + 1, of = STAGES.length;
+  const ap = approvedTake(v), firstMade = ts.find(t => stageMade(t, s)) || null;
+  const tf = trait && ['hook', 'cover'].includes(trait.feature) && trait.f ? trait : null;
+  const keyOf = (t) => tf ? LD.takeKey(t, tf.feature) : '', lacks = (t) => !!t && !!keyOf(t) && keyOf(t) !== tf.key;
+  let take = ap || firstMade || ts[0] || null, why = ap ? 'approved' : firstMade ? 'made' : 'first', note = '';
+  if (tf && ts.length) {
+    const car = carrier && ts.find(t => t.id === carrier.id) && keyOf(carrier) === tf.key ? ts.find(t => t.id === carrier.id) : null;
+    const pick = (ap && lacks(ap) ? ap : null) || [...ts.filter(t => stageMade(t, s)), ...ts].find(lacks) || null;
+    /* R49: a take already changed for the experiment (live-demo.js carrierOf) is where more words go, before a take still to change */
+    if (car && !(ap && lacks(ap))) { take = car; why = 'carries';
+      note = `Take ${car.label} already ${tf.f.is(tf.key, false)}: it was changed for this experiment.${ap && ap.id !== car.id ? ` Take ${ap.label} is approved; approve take ${car.label} to make the change.` : ''}`; }
+    else if (pick) { take = pick; why = pick === ap ? 'approved' : 'lacks';
+      if (ap && pick !== ap) note = `Take ${ap.label} is approved, but it already ${tf.f.is(tf.key, false)}, so your words go to take ${pick.label}. Approve take ${pick.label} once it carries them.`; }
+    else if (ts.every(t => keyOf(t) === tf.key)) { why = 'all_have'; note = `Every take already ${tf.f.is(tf.key, false)}, so no take can carry this change: a new version would not test it.`; }
+  }
+  const made = !!take && stageMade(take, s), now = made ? draftWords(take, field) : '', has = !!tf && !!take && keyOf(take) === tf.key;
+  const who = !take ? '' : `take ${take.label}${why === 'approved' ? ', the approved take' : why === 'carries' ? ', the take changed for this experiment' : why === 'lacks' ? `, the first take that does not ${tf.f.words(tf.key)} yet` : why === 'made' && ts.length > 1 ? `, the first take with its ${name} made` : ''}`;
+  const line = !take ? 'Now: it has no takes yet, so there are no words to change.'
+    : made ? `Now (${who}): ${now ? `“${now}”` : '(none)'}`
+    : `Now: no take has reached the ${STAGE_WORDS[s]} step yet (step ${stepN} of ${of}), so there is no ${name} yet. Your words go to ${who}.`;
+  return { take, made, now, step: s, stepN, of, name, why, line, has, note };
 }
 /** R37: does another project carry this title (its approved take's title, or the title of one of its uploads)? Practice copies of
  *  the example share their takes' titles, so a list that names an upload by its title alone could not tell them apart. */
@@ -647,9 +722,14 @@ useRel((iso) => relTime(iso));     // ui.rel follows the same calendar-day rule 
  * status line) a screen reader is not told "1 minute ago", "2 minutes ago"… as the minutes pass.
  */
 export function relSpan(iso, doc = store.get()) { return `<span data-rel-at="${esc(iso)}" aria-live="off">${esc(relTime(iso, doc))}</span>`; }
-setInterval(() => {
-  for (const n of document.querySelectorAll('[data-rel-at]')) { const w = relTime(n.dataset.relAt); if (n.textContent !== w) n.textContent = w; }
-}, 30e3);
+/** R45: every relSpan on screen read again at the same moment, so two places showing one time (the top bar's "Numbers refreshed …"
+ *  and Overview's Live card) can never say "just now" and "1 minute ago" at once: every 10 seconds, after every top-bar paint
+ *  and after a page opens. Only text changes; nothing is saved. */
+export function retickRel(root = document) {
+  for (const n of root.querySelectorAll('[data-rel-at]')) { const w = relTime(n.dataset.relAt); if (n.textContent !== w) n.textContent = w; }
+}
+setInterval(() => retickRel(), 10e3);
+addEventListener('hashchange', () => requestAnimationFrame(() => retickRel()));
 /**
  * When a connection last worked and was last tested, said once. A test that works stamps both with the same moment, which
  * setup.js's line read twice ("Last working just now · last tested just now"); when the last test is when it last worked
@@ -657,12 +737,34 @@ setInterval(() => {
  * ago · last tested 3 hours ago."). A moment a little ahead of this computer's clock (stamped by another computer) reads as
  * now, never "in under a minute". For a connected card; HTML ('' when neither time is known).
  */
-export function connWhen(c, doc = store.get()) {
+export function connWhen(c, doc = store.get()) { return connWhenParts(c, doc).map(x => typeof x === 'string' ? esc(x) : relSpan(x.at, doc)).join(''); }
+/** connWhen as plain words (RICHARD's cards). */
+export function connWhenWords(c, doc = store.get()) { return connWhenParts(c, doc).map(x => typeof x === 'string' ? x : relTime(x.at, doc)).join(''); }
+/* R48: the times said are what really happened in this workspace. Settings said "Last tested 3 hours ago: it worked" for the demo's
+ * YouTube and TikTok minutes after the demo was entered (the 3 hours are the example data's made-up history), and kept saying it after
+ * the simulated expired sign-in was put back. A demo connection's test time that no press of his (Connect, Reconnect or Test
+ * connection: the activity list's own line) stands behind is said as the example data's; a simulated sign-in problem put back since
+ * the last test is said too. Strings and {at} times, in order. */
+function connWhenParts(c, doc) {
   const ms = (iso) => { const v = Date.parse(iso || ''); return Number.isFinite(v) ? Math.min(v, Date.now()) : null; };
-  const ok = ms(c?.lastOkAt), test = ms(c?.lastTestAt), at = (v) => relSpan(new Date(v).toISOString(), doc);
-  if (ok != null && test != null) return Math.abs(ok - test) < 60e3 ? `Last tested ${at(test)}: it worked.` : `Last working ${at(ok)} · last tested ${at(test)}.`;
-  if (ok != null) return `Last working ${at(ok)}.`;
-  return test != null ? `Last tested ${at(test)}.` : '';
+  const ok = ms(c?.lastOkAt), test = ms(c?.lastTestAt), iso = (v) => ({ at: new Date(v).toISOString() });
+  const p = c?.provider || Object.keys(doc?.connections || {}).find(k => doc.connections[k] === c) || '', au = doc?.audit || [];
+  const lines = au.filter(e => e.target === p && /^connection\./.test(e.action || ''));
+  /* his last press on this connection: setup.js simulateConnect writes "connection.testing" as him, then the result */
+  const pressed = [...lines].reverse().find(e => e.action === 'connection.testing' && e.actor === 'owner');
+  const pAt = pressed ? ms(pressed.at) : null;
+  const example = doc?.mode === 'demo' && !!c?.demo && test != null && !(pAt != null && pAt <= test + 1e3 && test - pAt < 120e3);
+  /* a simulated expired sign-in put back since then (Live's or Publishing's "Put it back": the system sets it connected again) */
+  let back = null;
+  for (let k = lines.length - 1; k > 0; k--) {
+    const e = lines[k]; if (ms(e.at) != null && test != null && ms(e.at) <= test) break;
+    if (e.actor === 'system' && e.action === 'connection.connected' && lines.slice(0, k).reverse().find(x => /^connection\.(expired|connected|testing)$/.test(x.action))?.action === 'connection.expired') { back = ms(e.at); break; }
+  }
+  const out = example ? ['Connected in the demo\'s example data, not by you. Not tested yet: Test connection tries it (demo).']
+    : ok != null && test != null ? (Math.abs(ok - test) < 60e3 ? ['Last tested ', iso(test), ': it worked.'] : ['Last working ', iso(ok), ' · last tested ', iso(test), '.'])
+    : ok != null ? ['Last working ', iso(ok), '.'] : test != null ? ['Last tested ', iso(test), '.'] : [];
+  if (back != null) out.push(' The simulated expired sign-in was put back ', iso(back), ' (demo).');
+  return out;
 }
 /** Row target and trailing label for a video in a queue list. */
 export function videoRowLink(doc, v) { return isOpenDraft(v) ? { href: draftLink(doc, v), label: 'Continue this draft' } : { href: `#/studio/${v.id}`, label: '' }; }
@@ -679,10 +781,58 @@ export function latestRefresh(doc) {
   const t = (ch.length ? ch : all).map(a => a.fetchedAt).filter(Boolean).sort().pop() || null;
   return { at: t, stale: !t || Date.now() - new Date(t) > STALE_MS, hold: numbersHold(doc) };
 }
+/* ---------- how fresh the Live numbers are (Wave 5) ----------
+ * One answer for the top bar, Overview's Live card and RICHARD: the Live engine's own (live-demo.js freshness), in the same four
+ * states Live shows: 'ok' (up to date), 'stale' (no successful refresh for more than a day), 'held' (not refreshing: a connection is
+ * missing, expired or on another channel, shell.js numbersHold) and 'failed' (the last refresh failed, with its reason). Should the
+ * engine not answer (not loaded yet), the same rules are read from the workspace itself. */
+export const FRESH_WORDS = { ok: 'Up to date', stale: 'Out of date', held: 'Not refreshing', failed: 'Refresh failed', pending: 'Refreshing…' };   // R49: pending = the cause is gone and the refresh runs at once (live-demo.js FRESH_LABELS)
+export function liveFreshness(doc) {
+  let f = null; try { f = typeof LD.freshness === 'function' ? LD.freshness(doc) : null; } catch (e) { console.warn('Live engine: freshness', e); f = null; }
+  const live = doc?.live || {}, hold = numbersHold(doc), lastOk = live.lastOkAt || latestRefresh0(doc);
+  if (!f || typeof f !== 'object') {
+    const key = hold ? 'held' : live.status === 'failed' ? 'failed' : !lastOk || Date.now() - Date.parse(lastOk) > STALE_MS ? 'stale' : 'ok';
+    f = { state: key, why: key === 'held' ? hold.words : key === 'failed' ? live.error || '' : key === 'stale' ? (lastOk ? 'There has been no successful refresh for more than a day.' : 'No successful refresh yet.') : '' };
+  }
+  const st = String(f.state || f.status || f.key || 'ok');
+  const key = /fail/.test(st) ? 'failed' : /held|not_?refresh|hold/.test(st) ? 'held' : /pending/.test(st) ? 'pending' : /out|stale/.test(st) ? 'stale' : 'ok';
+  const kind = f.kind || f.chip?.kind || (key === 'ok' ? 'ok' : key === 'failed' ? 'bad' : key === 'pending' ? 'info' : 'warn');
+  /* the engine's {state, words ("Not refreshing: YouTube is not connected"), reason, sentence (source · platform · dates · last
+   * refresh)}: label is the short state, why the plain reason, words the engine's whole phrase */
+  const why = f.why || f.reason || f.error || (key === 'stale' ? (f.lastOkAt ?? lastOk ? 'There has been no successful refresh for more than a day.' : 'No successful refresh yet.') : '');
+  return { key, label: f.label || f.chip?.label || FRESH_WORDS[key], kind, why, words: f.words || FRESH_WORDS[key], sentence: f.sentence || '', detail: f.detail || '',
+    fix: f.fix || null, lastOkAt: f.lastOkAt ?? lastOk ?? null, lastTryAt: f.lastTryAt ?? live.lastTryAt ?? null, hold, demo: doc?.mode === 'demo' };
+}
+/* the newest channel pull, without numbersHold (latestRefresh calls it): the refresh time when the workspace has no Live record */
+const latestRefresh0 = (doc) => (doc?.analytics || []).filter(a => a.scope === 'channel' && a.kind !== 'audience').map(a => a.fetchedAt).filter(Boolean).sort().pop() || null;
+/** "Numbers up to date · refreshed 3 hours ago" for small places (the top bar); the state is the engine's. */
+export function freshShort(doc, F = liveFreshness(doc)) {
+  if (!F.lastOkAt) return F.key === 'ok' ? 'Numbers: none yet' : `Numbers: ${F.label.toLowerCase()}`;
+  return `Numbers ${F.key === 'ok' ? 'refreshed' : 'last refreshed'} ${relTime(F.lastOkAt, doc)}`;
+}
+/** freshShort as markup for the top bar: its time is a relSpan, read again with every other one on screen (retickRel). */
+export function freshShortHtml(doc, F = liveFreshness(doc)) {
+  if (!F.lastOkAt) return esc(freshShort(doc, F));
+  return `Numbers ${F.key === 'ok' ? 'refreshed' : 'last refreshed'} ${relSpan(F.lastOkAt, doc)}`;
+}
 /** The newest channel snapshot (Live and Overview's Performance show it), or null. */
-export const channelSnapshot = (doc) => (doc.analytics || []).filter(a => a.scope === 'channel').sort((a, b) => (a.fetchedAt < b.fetchedAt ? 1 : -1))[0] || null;
-const HOLD_WORDS = { not_connected: 'is not connected', skipped: 'is not connected', expired: 'access expired', error: 'connection has a problem' };
-const GONE_WORDS = { not_connected: 'was disconnected', skipped: 'was skipped', expired: 'access expired', error: 'had a connection problem' };
+export const channelSnapshot = (doc) => (doc.analytics || []).filter(a => a.scope === 'channel' && a.kind !== 'audience').sort((a, b) => (a.fetchedAt < b.fetchedAt ? 1 : -1))[0] || null;
+/** R49: what a 28-day channel number is compared with ("Up 862% on the 28 days before"), so a big percentage is never shown without
+ *  its starting number: {from, to, shorts (how many Shorts went out in those days), viewsPrev, words ("The 28 days before were Oct 16
+ *  to Nov 12: 4,690 views, from the 4 Shorts that went out then."), before(k) (the number for metric k in those days, formatted as
+ *  Live formats it, '' when none)} or null. ONE answer for Overview's Live card and Live's channel card. Pure. */
+const PREV_OF = { views: 'viewsPrev', subscribersGained: 'subscribersPrev', avgViewPct: 'avgViewPctPrev', watchHours: 'watchHoursPrev' };
+export function prevPeriod(doc, snap) {
+  const m = snap?.metrics; if (!m?.prevFrom || !m.prevTo) return null;
+  const z = LD.zoneOf ? LD.zoneOf(doc) : undefined, day = (y) => LD.dayWords ? LD.dayWords(y) : y;
+  const shorts = LD.ymdIn ? (doc?.videos || []).filter(v => v.publishedAt && LD.ymdIn(v.publishedAt, z) >= m.prevFrom && LD.ymdIn(v.publishedAt, z) <= m.prevTo).length : 0;
+  const isN = (x) => x != null && Number.isFinite(Number(x));
+  const before = (k) => { const pk = (LD.PREV_KEY || PREV_OF)[k], x = pk ? m[pk] : null; return isN(x) ? (LD.fmtValue ? LD.fmtValue(Number(x), k, 'youtube') : num(Number(x))) : ''; };
+  const words = isN(m.viewsPrev) ? `The 28 days before were ${day(m.prevFrom)} to ${day(m.prevTo)}: ${num(Number(m.viewsPrev))} views${shorts ? `, from the ${shorts === 1 ? '1 Short' : `${shorts} Shorts`} that went out then` : ''}.` : '';
+  return { from: m.prevFrom, to: m.prevTo, shorts, viewsPrev: isN(m.viewsPrev) ? Number(m.viewsPrev) : null, words, before };
+}
+const HOLD_WORDS = { not_connected: 'is not connected', skipped: 'is not connected', expired: 'sign-in expired', error: 'connection has a problem' };
+const GONE_WORDS = { not_connected: 'was disconnected', skipped: 'was skipped', expired: 'sign-in expired', error: 'had a connection problem' };
 /**
  * Why the channel numbers cannot refresh right now (R20), or null when they can: the place they come from (the snapshot's
  * platform) is not connected, its access expired, or its connection has a problem. Then "Up to date" would be false, so Live,
@@ -738,6 +888,23 @@ export function ytConfirmedBy(doc) {
   const e = [...(doc.audit || [])].reverse().find(x => x.target === 'youtube' && /^connection\.(un)?verify$/.test(x.action || ''));
   if (e && e.action === 'connection.verify' && e.actor === 'owner') return { by: 'owner', at: e.at };
   return { by: doc.mode === 'demo' || doc.connections?.youtube?.demo ? 'example' : 'unknown', at: null };
+}
+/** R48: why the connected YouTube channel is not confirmed now, when it was cleared by a reconnect: {at, words} or null. Reconnecting
+ *  (setup.js simulateConnect) clears the confirmation on purpose, because a new sign-in could be to another channel; after a
+ *  reconnect following the simulated expired sign-in, the channel lost its "marked as the right channel" state and the top bar said
+ *  "YouTube needs you" with no line saying why. Every screen that asks him to confirm it (Settings, Overview, the top bar, RICHARD)
+ *  says this one reason. From the activity list: the "unverify" line written right after a successful connect. */
+export function unconfirmedWhy(doc) {
+  const y = doc?.connections?.youtube; if (!y || y.status !== CONN.OK || ytConfirmed(doc)) return null;
+  const au = doc.audit || []; let k = -1;
+  for (let i = au.length - 1; i >= 0; i--) if (au[i].target === 'youtube' && /^connection\.(un)?verify$/.test(au[i].action || '')) { k = i; break; }
+  if (k < 1 || au[k].action !== 'connection.unverify') return null;
+  const prev = au.slice(0, k).reverse().find(e => e.target === 'youtube' && /^connection\./.test(e.action || ''));
+  if (!prev || prev.action !== 'connection.connected' || Math.abs(Date.parse(au[k].at) - Date.parse(prev.at)) > 5e3) return null;
+  const acc = y.account || 'the connected channel';
+  const say = (t) => `You reconnected YouTube ${t}, so the channel must be confirmed again: a new sign-in could be to another channel. Nothing uploads until you confirm ${acc} is yours.`;
+  /* html: the time ticks with the clock (relSpan), for a page that stays open */
+  return { at: au[k].at, words: say(relTime(au[k].at, doc)), html: esc(say('\u0000')).replace('\u0000', relSpan(au[k].at, doc)) };
 }
 /** The confirmed channel in a sentence: "Pocket Physics (demo), the channel you confirmed" or "…, marked as the right channel in
  *  the demo's example data (not by you)". */
@@ -1005,7 +1172,11 @@ export const earlierOut = (doc, v) => jobsOut(doc, v).filter(x => !x.cur && jobT
 /** One sentence per earlier upload: "Version 2 is scheduled on YouTube Shorts: …". */
 export const earlierSentences = (doc, v) => earlierOut(doc, v).map(x => `${x.name} ${x.words}.${x.story ? ` ${x.story}` : ''}`);
 /** Something of this video still changes by itself or waits for him (Overview keeps it in the Production queue). */
-export const stillGoing = (doc, v) => (doc?.publishJobs || []).some(j => j.videoId === v?.id && [...OUT_GOING, ...PUB_OPEN, 'failed', 'missed'].includes(j.status));
+/* R49: a place its approved version is still to go to (approvedPlaceStates, the one answer "Your next step", Next upload and Needs your
+ * attention read) keeps it in the queue too, before any job exists there: the Moon Short went public on YouTube with its TikTok post
+ * still to review, and it left the Production queue while the next step and Next upload both said its TikTok was still to review. */
+export const stillGoing = (doc, v) => (doc?.publishJobs || []).some(j => j.videoId === v?.id && [...OUT_GOING, ...PUB_OPEN, 'failed', 'missed'].includes(j.status))
+  || approvedPlaceStates(doc, v).some(x => x.state !== 'done');
 /** One line per place, for lists: "YouTube Shorts: version 4: not reviewed yet; version 2: scheduled for …, private until then".
  *  The approved version first (in Publishing's words), then every earlier upload there. Places come from sendTargets, plus any
  *  place an upload went; with nothing approved, only places where something went. */
@@ -1632,7 +1803,11 @@ function approvedItem(a, doc) {
   /* R38: the upload automation's reason already names (the one that came first, with its schedule) is not named again here: the
    * next step said take A's schedule twice. What approving does not change is still said once, after the reason. */
   const cited = skip ? PUB.automationPlanFor(doc, v.id).earlierId || '' : '', shown = early.filter(x => x.j.id !== cited), one = early.length === 1;
-  const earlyTail = early.length ? ` ${one ? (shown.length ? 'It stays' : 'That upload stays') : 'They stay'} as ${one ? 'it is' : 'they are'}${keep ? ' unless you keep it private on Publishing' : ''}: version ${a.take.version} of take ${L} is a separate upload.` : '';
+  /* R44 (Wave 4 leftover): only a YouTube release still to come can be kept private. With a TikTok post among them, "They stay as
+   * they are unless you keep it private" read as if the TikTok post could be kept private too: TikTok has no scheduling and a phone
+   * post is his, in the TikTok app. So the YouTube one is named. */
+  const keepW = !keep ? '' : one ? ' unless you keep it private on Publishing' : `; the one scheduled on YouTube Shorts still goes public at its time unless you keep it private on Publishing${early.some(x => x.p === 'tiktok') ? ' (a TikTok post is yours to change in the TikTok app: TikTok has no scheduling)' : ''}`;
+  const earlyTail = early.length ? ` ${one ? (shown.length ? 'It stays' : 'That upload stays') : 'They stay'} as ${one ? 'it is' : 'they are'}${keepW}: version ${a.take.version} of take ${L} is a separate upload.` : '';
   const earlyWords = early.length && shown.length === early.length ? ` ${shown.map(x => `${x.name} ${x.words}.`).join(' ')}${earlyTail}` : shown.length ? ` ${shown.map(x => `${x.name} ${x.words}.`).join(' ')}` : '';
   const earlyAfter = early.length && shown.length < early.length ? earlyTail : '';
   const sendWords = auto ? `${auto.words}${others.length ? ` Nothing goes to ${others.join(' or ')} until you confirm it on Publishing.` : ''}`
@@ -1702,8 +1877,10 @@ export function attention(doc) {
   for (const v of (doc.videos || []).filter(x => isSent(x) && approvedTake(x) && !approvedChecks(x).length)) { const it = approvedItem({ video: v, take: approvedTake(v) }, doc); if (it) items.push(it); }
   for (const p of pubs.filter(x => x.key === 'phone')) items.push(p);
   for (const it of connItems(doc)) if (!roots.some(r => r.about === it.about)) items.push(it);
-  const r = latestRefresh(doc);
-  if (r.stale) items.push({ key: 'numbers', about: 'numbers', kind: 'warn', icon: 'clock', title: r.at ? 'Channel numbers are out of date' : 'No channel numbers yet', detail: r.at ? `Last refreshed ${relTime(r.at, doc)}. Numbers older than a day may have changed.` : 'Connect YouTube to see real numbers.', link: '#/live', label: 'Open Live' });
+  /* Wave 5: from the Live engine's one answer (liveFreshness). A connection that holds the numbers is listed above as itself. */
+  const F = liveFreshness(doc);
+  if (F.key === 'failed') items.push({ key: 'numbers', about: 'numbers', kind: 'warn', icon: 'clock', title: 'The last refresh of your numbers failed', detail: `${F.why ? endStop(F.why) + ' ' : ''}${F.lastOkAt ? `The numbers on Live are from ${when(F.lastOkAt, doc)} (${relTime(F.lastOkAt, doc)}).` : 'There are no numbers yet.'}${F.demo ? ' Demo: nothing is fetched from YouTube or TikTok.' : ''}`, link: '#/live', label: 'Open Live' });
+  else if (F.key === 'stale') items.push({ key: 'numbers', about: 'numbers', kind: 'warn', icon: 'clock', title: F.lastOkAt ? 'Your numbers are out of date' : 'No numbers yet', detail: F.lastOkAt ? `Last refreshed ${relTime(F.lastOkAt, doc)}. Numbers older than a day may have changed.` : 'Connect YouTube to see real numbers.', link: '#/live', label: 'Open Live' });
   /* setup: the first one leads Overview (its next step); one started again after it was finished is the least urgent */
   const su = setupItem(doc); if (su) items.push(su);
   return items;
@@ -1721,8 +1898,8 @@ function connItems(doc) {
     /* the channel numbers come from this connection: say they stopped refreshing (R20) */
     const held = numbersHold(doc)?.provider === p ? ` Your channel numbers on Live and Overview do not refresh until it is connected again.` : '';
     items.push({ key: 'connect', about: `connect:${p}`, kind: c.status === CONN.EXPIRED || c.status === CONN.ERROR ? 'bad' : 'warn', icon: 'plug', title: `${name}: ${w.toLowerCase()}`,
-      detail: (blocking ? blocking.why : p === 'youtube' ? 'Needed to read your channel\'s numbers and to post your Shorts.' : p === 'tiktok' ? `Needed to read your public TikTok numbers and to post through TikTok. Posting from your phone works without it. ${capFirst(TIKTOK_APP_RULE)}` : doc.mode === 'demo' ? 'Needed for real narration. Demo takes use this browser\'s own voice.' : 'Needed for narration.') + (blocking || p !== 'youtube' ? held : ''),
-      link: '#/settings/connections', label: `Connect ${name}` });
+      detail: (blocking ? blocking.why : p === 'youtube' ? 'Needed to read your channel\'s numbers and to post your Shorts.' : p === 'tiktok' ? `Needed to read your public TikTok numbers and to post through TikTok. Posting from your phone works without it. ${capFirst(TIKTOK_APP_RULE)}` : doc.mode === 'demo' ? 'Needed for real narration. Demo takes use this browser\'s own voice.' : 'Needed for narration.') + (blocking || p !== 'youtube' || c.status === CONN.EXPIRED ? held : ''),
+      link: '#/settings/connections', label: `${c.status === CONN.EXPIRED || c.status === CONN.ERROR ? 'Reconnect' : 'Connect'} ${name}` });
   }
   const y = c0(doc).youtube;
   if (y && y.status === CONN.OK && !ytConfirmed(doc)) {
@@ -1733,7 +1910,7 @@ function connItems(doc) {
     const was = (doc.publishJobs || []).find(j => (j.platform || 'youtube') === 'youtube' && j.channelId && j.channelId !== y.channelId && j.account)?.account || '';
     const other = was ? ` Your uploads${auto ? ' and automation' : ''} were set up for ${was}. If that is your channel, reconnect it in Settings instead.` : '';
     items.push({ key: 'confirm', about: 'confirm:youtube', kind: 'warn', icon: 'plug', title: 'Confirm your YouTube channel',
-      detail: `Nothing uploads until you confirm ${acc} is the right channel.${n ? ` ${n} ${n === 1 ? 'video is' : 'videos are'} waiting to go out.` : ''}${other}`,
+      detail: `${unconfirmedWhy(doc)?.words || `Nothing uploads until you confirm ${acc} is the right channel.`}${n ? ` ${n} ${n === 1 ? 'video is' : 'videos are'} waiting to go out.` : ''}${other}`,
       link: '#/settings/connections', label: 'Confirm your channel' });
   }
   return items;
@@ -1758,7 +1935,7 @@ export function healthHtml(doc, { compact = false } = {}) {
     const [w, k] = CONN_WORDS[c.status] || ['Unknown', 'idle'];
     return [w, c.status === CONN.OK || connNeedsYou(doc, c) ? k : 'idle'];
   };
-  const why = (c) => held(c).length ? `. On Publishing: ${noStop(held(c)[0].why)}` : c.status === CONN.OK || connNeedsYou(doc, c) ? '' : c.provider === 'elevenlabs' && doc.mode === 'demo'
+  const why = (c) => unconf(c) ? `. ${noStop(unconfirmedWhy(doc)?.words || 'Nothing uploads until you confirm it is the right channel')}` : held(c).length ? `. On Publishing: ${noStop(held(c)[0].why)}` : c.status === CONN.OK || connNeedsYou(doc, c) ? '' : c.provider === 'elevenlabs' && doc.mode === 'demo'
     ? '. Nothing waits on it: the demo reads takes with this browser\'s own voice' : '. Nothing waits on it right now';
   const full = conns.map(c => {
     const [w, k] = words(c);
@@ -1772,9 +1949,15 @@ export function healthHtml(doc, { compact = false } = {}) {
   const worst = bad.some(c => c.status === CONN.EXPIRED || c.status === CONN.ERROR) ? 'bad' : 'warn';
   const title = conns.map(c => PROVIDER_WORDS[c.provider] + ': ' + words(c)[0] + why(c)).join('; ');
   const SHORT = { skipped: 'skipped', not_connected: 'not connected', testing: 'checking…' };
+  /* R46: one summary never counts different states as one: while YouTube was being connected (checking) and ElevenLabs was
+   * skipped it said "2 not connected", though neither was "not connected". A connection being checked is said by name first (it
+   * is what he just pressed); the rest are counted by their own state. */
+  const busy = calm.filter(c => c.status === CONN.TESTING), rest = calm.filter(c => c.status !== CONN.TESTING);
+  const byState = (list) => { const n = {}; for (const c of list) { const w = SHORT[c.status] || words(c)[0].toLowerCase(); n[w] = (n[w] || 0) + 1; } return Object.entries(n).map(([w, k]) => `${k} ${w}`).join(', '); };
   const sum = bad.length ? chip(bad.length === 1 ? `${PROVIDER_WORDS[bad[0].provider]} needs you` : `${bad.length} connections need you`, worst)
-    : calm.length === 1 ? chip(`${PROVIDER_WORDS[calm[0].provider]}: ${SHORT[calm[0].status] || words(calm[0])[0].toLowerCase()}`, 'idle')
-    : calm.length ? chip(`${calm.length} not connected`, 'idle') : chip('All connected', 'ok');
+    : busy.length ? chip(busy.length === 1 ? `${PROVIDER_WORDS[busy[0].provider]}: checking…` : `${busy.length} being checked…`, 'idle')
+    : rest.length === 1 ? chip(`${PROVIDER_WORDS[rest[0].provider]}: ${SHORT[rest[0].status] || words(rest[0])[0].toLowerCase()}`, 'idle')
+    : rest.length ? chip(byState(rest), 'idle') : chip('All connected', 'ok');
   return full + `<a href="#/settings/connections" class="chip-link hl-sum" title="${esc(title)}">${sum}</a>`;
 }
 let lastDoc = null;
@@ -1951,12 +2134,17 @@ export function paintShell(doc, route, why) {
 
   /* say WHAT was refreshed: the channel's numbers (Live and Overview's Performance), not Research's channel list (R18) */
   saveSoon();
-  const r = latestRefresh(doc), [sk, sw] = saveState();
-  /* R20: while the connection the numbers come from is off, they cannot refresh: say so here too, as Live and Overview do */
-  const refTitle = r.at ? `Your channel's numbers (Live and Overview) were last refreshed ${when(r.at, doc)}, ${zoneWords(doc)} time${r.hold ? `. ${r.hold.words}, so they are not refreshing` : r.stale ? '. Older than a day, so they may have changed' : ''}` : 'Your channel\'s numbers have not been refreshed yet';
+  const [sk, sw] = saveState();
+  /* R46: a state that is not "up to date" comes FIRST ("Numbers: refresh failed · last refreshed 1 minute ago"), so on a narrow bar
+   * the time gives way, never the state, and never the connection chip beside it (app.css: the chip does not shrink; this does).
+   * R20: while the connection the numbers come from is off, they cannot refresh: say so here too, as Live and Overview do.
+   * Wave 5: the state is the Live engine's one answer (liveFreshness): up to date, out of date, not refreshing, refresh failed. */
+  const F = liveFreshness(doc), stateW = F.key === 'ok' ? '' : F.label.toLowerCase();
+  const refTitle = `${F.demo ? 'Demo numbers, made up for the sample channel. ' : ''}${F.lastOkAt ? `Your numbers (Live and Overview) were last refreshed ${when(F.lastOkAt, doc)}, ${zoneWords(doc)} time` : 'Your numbers have not been refreshed yet'}. ${F.label}${F.why ? `: ${noStop(F.why)}` : ''}.`;
   patch(document.querySelector('[data-p=meta]'), 'meta',
-    `<a class="opt tb-ref" href="#/live" title="${esc(refTitle)}">${r.at ? `Channel numbers refreshed ${esc(relTime(r.at, doc))}` : 'No channel numbers yet'}${r.at && r.hold ? ' <span class="tb-stale">· not refreshing</span>' : r.stale && r.at ? ' <span class="tb-stale">· out of date</span>' : ''}</a><span class="dot" aria-hidden="true"></span>
+    `<a class="opt tb-ref${stateW ? ' tb-ref-st' : ''}" href="#/live" title="${esc(refTitle)}" aria-label="${esc(refTitle)} Open Live.">${F.lastOkAt ? `<span class="tb-ref-full">${stateW ? `Numbers: <span class="tb-stale">${esc(stateW)}</span> · last refreshed ${relSpan(F.lastOkAt, doc)}` : freshShortHtml(doc, F)}</span><span class="tb-ref-short" aria-hidden="true">${stateW ? `Numbers: <span class="tb-stale">${esc(stateW)}</span>` : `Numbers ${relSpan(F.lastOkAt, doc)}`}</span>` : esc(freshShort(doc, F))}</a><span class="dot" aria-hidden="true"></span>
      <span class="tb-save" data-s="${sk}" role="status">${esc(sw)}</span>`);
+  retickRel();   // R45: every time on screen in step with the one just painted
 
   paintTheme();
 

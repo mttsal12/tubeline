@@ -241,3 +241,12 @@
 /* reading width for the lists and prose; the connection cards may use the full width (three side by side) */
 .main .rs-settings .rs-sum,.main .rs-settings>p,.main .rs-settings .rs-conns-1,.main .rs-settings .rs-learned{max-width:880px}
 .main .rs-privacy>p,.main .rs-privacy>h2{max-width:880px}
+/* Wave 5: a posting window filled in from Live (not saved until Add this window), and how a time-zone change moves the windows */
+.au-prefill:not(.rs-ok),.rs-tz-note{border-style:dashed;background:var(--blue-soft)}
+.rs-tz-note[hidden]{display:none}
+/* R45: the time-zone note in parts: what happens to each saved window, then Live's estimate in each zone, so neither is missed */
+.rs-tz-note .rs-tz-p{display:block;margin-top:var(--sp-2)}
+.rs-tz-list{margin:var(--sp-1) 0 0;padding-left:1.2em;display:grid;gap:2px}
+.rs-tz-list li{overflow-wrap:anywhere}
+/* R49: what is already ticked from the saved answer, in words */
+.rs-saved{margin:0 0 var(--sp-2);color:var(--ink-2)}.rs-saved strong{color:var(--ink)}

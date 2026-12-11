@@ -24,7 +24,9 @@
  * claim b-c5 (NASA NTRS 20140011208, Lissauer, Barnes and Chambers), says a moonless Earth's tilt "varies significantly more
  * than that of the actual Earth over 100,000 year timescales", so both now say "over about a hundred thousand years, not
  * overnight", no more than the source. b05 is 15 words, so it is re-timed by the rule above from 5 to 6 seconds: Take B runs
- * 49 seconds. Take A's countdown ("Millions of years later, that tilt could wander far more") is unchanged. */
+ * 49 seconds. Take A's countdown ("Millions of years later, that tilt could wander far more") is unchanged.
+ * 2026-12-11 (R48): each take has `kind` (contracts.js VIDEO_KINDS), the kind of Short its script is: A a countdown, B a myth check,
+ * C a demonstration (the ball-and-lamp model). Live's "Kind of video" groups Shorts by it. No words on screen changed. */
 export const SEED = {
   key: 'moon',
   title: 'What if the Moon disappeared tonight?',
@@ -33,6 +35,7 @@ export const SEED = {
   takes: [
     {
       label: 'A',
+      kind: 'Countdown',   // R48: its kind of Short (contracts.js VIDEO_KINDS), for Live's "Kind of video"
       angle: 'Countdown: what changes in the first second, hour, night and year, then over millions of years, if the Moon vanishes.',
       treatment: {
         hook: 'In the example script: “What if the Moon disappeared tonight?”',
@@ -260,6 +263,7 @@ export const SEED = {
     },
     {
       label: 'B',
+      kind: 'Myth check',   // R48: its kind of Short (contracts.js VIDEO_KINDS), for Live's "Kind of video"
       angle: 'Myth check: three claims about a vanished Moon, each given a verdict.',
       treatment: {
         hook: 'In the example script: “Myth: no Moon means a giant wave. False.”',
@@ -445,6 +449,7 @@ export const SEED = {
     },
     {
       label: 'C',
+      kind: 'Demonstration',   // R48: its kind of Short (contracts.js VIDEO_KINDS), for Live's "Kind of video"
       angle: 'See it tonight: look at the Moon, then model a Moonless Earth at home with a ball and a lamp.',
       treatment: {
         hook: 'In the example script: “Make the Moon vanish with one ball.”',

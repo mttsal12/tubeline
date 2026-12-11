@@ -469,3 +469,18 @@ body:has(.st-two .st-detail) .toasts{top:auto;bottom:var(--sp-4);justify-items:e
   white-space:pre-wrap;overflow-wrap:anywhere;line-height:1.5}
 mark.st-mine{background:var(--amber-soft);color:var(--ink);border-bottom:2px solid var(--amber);border-radius:2px;padding:0 1px;box-decoration-break:clone;-webkit-box-decoration-break:clone}
 .st-mine-k{color:var(--amber);font-weight:600}
+/* Wave 5: a change suggested from Live (a suggestion only: applied or dropped by his press) */
+.st-lsug{display:grid;gap:var(--sp-2);padding:var(--sp-3) var(--sp-4);border-radius:var(--r-lg);border:1px dashed var(--line-hi);background:var(--blue-soft)}
+.st-lsug p{margin:0}
+.st-lsug-k{font-size:var(--fs-sm);color:var(--ink-2);display:flex;flex-wrap:wrap;gap:var(--sp-2);align-items:center}
+/* R45: what it says now and what is suggested, as two labelled lines; no arrow or strike-through that reads as already changed */
+.st-lsug-dl{display:grid;grid-template-columns:max-content minmax(0,1fr);gap:var(--sp-1) var(--sp-3);margin:0}
+.st-lsug-dl dt{color:var(--ink-3);font-weight:600}
+.st-lsug-dl dd{margin:0;overflow-wrap:anywhere}
+@media (max-width:600px){.st-lsug-dl{grid-template-columns:minmax(0,1fr)}.st-lsug-dl dd{margin-bottom:var(--sp-1)}}
+.st-lsug-from{color:var(--ink-2)}
+.st-lsug-to{color:var(--ink);font-weight:600}
+/* R46: the words in a change he drafted on Live are his: flagged like every line he writes (not fact-checked) */
+.st-lsug-own{color:var(--ink-2);padding-left:var(--sp-2);border-left:2px solid var(--amber)}
+.st-title-was{margin:var(--sp-1) 0 0;overflow-wrap:anywhere}
+.st-lsug-in{margin:0 0 var(--sp-2);padding:var(--sp-2) var(--sp-3);border-radius:var(--r-md);background:var(--blue-soft);border:1px dashed var(--line-hi)}

@@ -3,7 +3,10 @@
  * Shapes are plain JSON so the same records live in the demo (browser storage) and in Supabase (jsonb + columns).
  * Bump SCHEMA and add a step to MIGRATIONS whenever a shape changes. Never delete a field that saved data may hold.
  */
-export const SCHEMA = 5;
+export const SCHEMA = 9;
+
+import { demoHistory, DEMO_KINDS } from './fixtures.js';
+import { SEED as MOON_SEED } from './seed/moon.js';
 
 /* ---- enums ---- */
 export const MODE = Object.freeze({ DEMO: 'demo', LIVE: 'live' });
@@ -31,6 +34,29 @@ export const PUB_ACTIONS = Object.freeze({ youtube: ['upload_private', 'schedule
 /* TikTok's privacy options (creator info lists the ones an account may use). Unapproved apps may only use SELF_ONLY. */
 export const TIKTOK_PRIVACY = Object.freeze(['PUBLIC_TO_EVERYONE', 'MUTUAL_FOLLOW_FRIENDS', 'FOLLOWER_OF_CREATOR', 'SELF_ONLY']);
 export const REVIEW_KINDS = Object.freeze(['rights', 'music', 'voice', 'metadata', 'claims', 'platform', 'account', 'automation']);
+/* Wave 5: Live numbers. See docs/WAVE5-BRIEF.md and docs/PROVIDERS.md 4e "Wave 5".
+ * AGES: '1h', '24h', '7d' are ages since a video went out (equal-age comparisons); '28d' is the channel's last 28 days, a calendar
+ * window (from..to), not an age. SNAP_KINDS: 'counters' = Tubeline's own snapshot of the public counters (views, likes, comments,
+ * and shares on TikTok) taken at publish + age; 'days' = totals of the YouTube Analytics day rows from..to; 'account' = account
+ * totals (TikTok followers and likes), as of fetchedAt. */
+export const AGES = Object.freeze(['1h', '24h', '7d', '28d']);
+export const SNAP_KINDS = Object.freeze(['counters', 'days', 'account', 'audience']);
+/* 'audience' (join, 2026-12-11; docs/LIVE.md section 6): the channel's audience age groups over its last 28 days, as percentages of
+ * logged-in viewers (YouTube's "Viewer demographics" report; PROVIDERS 4f confirms it). metrics: AUDIENCE_AGES keys. */
+export const AUDIENCE_AGES = Object.freeze([['age13to17', '13 to 17'], ['age18to24', '18 to 24'], ['age25to34', '25 to 34'], ['age35to44', '35 to 44'], ['age45to54', '45 to 54'], ['age55to64', '55 to 64'], ['age65plus', '65 and over']]);
+export const LIVE_STATUS = Object.freeze(['ok', 'failed', 'held']);
+/* "Try a problem (demo)" on Live: one at a time; "Put it back" clears only the one it names */
+export const LIVE_PROBLEMS = Object.freeze(['refresh_failed', 'signin_expired', 'allowance_used']);
+export const EXPERIMENT_STATUS = Object.freeze(['planned', 'running', 'waiting', 'done', 'dropped']);
+/* what one experiment changes (exactly one of these) */
+/* R48: the kinds of Short Live's "Kind of video" compares: short format names that group videos. A video records its kind
+ * (video.kind, for one that went out without a take in Tubeline, like the demo's records) and a take records its own (variant.kind,
+ * from the script it was made from); a take's kind wins. '' = not known (Live lists it as "Kind not known", never as a kind). */
+export const VIDEO_KINDS = Object.freeze(['Countdown', 'Demonstration', 'Explainer', 'Myth check']);
+export const EXPERIMENT_FIELDS = Object.freeze(['hook', 'cover', 'title', 'description', 'timing', 'cadence', 'setup']);
+/* a drafted change to a video that is already out: never sent by the demo; the owner confirms or drops it */
+export const META_FIELDS = Object.freeze(['title', 'description', 'cover']);
+export const META_STATUS = Object.freeze(['staged', 'confirmed', 'dropped']);
 /* What has to be made again when something changes. A change bumps the take's version and re-queues these stages only. */
 export const DEPENDS = Object.freeze({
   scene:        ['facts', 'storyboard', 'narration', 'captions', 'assembly', 'preflight'],   // a line of the script was edited (its scene is re-timed to its words)
@@ -137,7 +163,12 @@ export function video(x = {}) {
     seed: str(x.seed, 30),                    // demo: which hand-made seed project fills its takes ('' = none, waits for RICHARD's AI)
     copyOf: str(x.copyOf, 40),                // R34 demo: the example project this is a practice copy of ('' = not a copy)
     estimate: x.estimate && typeof x.estimate === 'object' ? { minutesDemo: num(x.estimate.minutesDemo, 0, 600, 0), lines: Array.isArray(x.estimate.lines) ? x.estimate.lines.slice(0, 12).map(costLine) : [], note: str(x.estimate.note, 300) } : null,
-    approvedAt: x.approvedAt || null
+    approvedAt: x.approvedAt || null,
+    /* Wave 5: what a video that went out WITHOUT a take in Tubeline (the demo's records) opened with, and its cover text, so
+     * RICHARD can read the hook and the cover like a take's. A video with an approved take reads them from that take. */
+    hook: str(x.hook, 240), coverText: str(x.coverText, 40),
+    /* R48: its kind of Short (VIDEO_KINDS, '' = not known) for Live's "Kind of video"; a video with an approved take reads the take's */
+    kind: oneOf(x.kind, VIDEO_KINDS, '')
   };
 }
 
@@ -145,6 +176,7 @@ export function video(x = {}) {
 export function variant(x = {}) {
   return {
     id: str(x.id, 40) || uid('var'), label: str(x.label, 2) || 'A', angle: str(x.angle, 160), version: num(x.version, 1, 999, 1),
+    kind: oneOf(x.kind, VIDEO_KINDS, ''),   // R48: its kind of Short (VIDEO_KINDS), from the script it was made from; '' = not known
     stages: Object.fromEntries(STAGES.map(s => [s, stageState((x.stages || {})[s])])),
     media: { preview: str(x.media?.preview, 300), poster: str(x.media?.poster, 300), durationSec: num(x.media?.durationSec, 0, 7200, 0) },
     script: str(x.script, 40000), title: str(x.title, 100), description: str(x.description, 5000),
@@ -247,13 +279,64 @@ export function automation(a = {}) {
     cadencePerWeek: perWeek, spendCapMonth: spendPerMonthMax, perRunCap: spendPerRunMax };   // schema 4 names, kept for old readers
 }
 
-/** Analytics snapshot. Always says where it came from and which dates it covers. */
+/** Analytics snapshot. Always says where it came from and which dates it covers.
+ *  scope: 'channel' (the channel's totals), 'video' (one video), 'account' (TikTok account totals: followers, likes).
+ *  age: AGES ('' = none, e.g. account totals). kind: SNAP_KINDS. fetchedAt: when it was read; for a 'counters' snapshot that is
+ *  the moment it was taken (publish + age), and for a missed one the moment it was due.
+ *  missing: the snapshot was due and was NOT taken; missingWhy says why in plain words. Its metrics stay empty: a missed snapshot
+ *  is never filled in from neighbouring values. Metrics never hold a click-through rate (Tubeline does not read one). */
 export function analyticsSnapshot(x = {}) {
-  return { id: str(x.id, 40) || uid('an'), scope: oneOf(x.scope, ['channel', 'video'], 'channel'), videoId: str(x.videoId, 40),
+  const scope = oneOf(x.scope, ['channel', 'video', 'account'], 'channel'), age = oneOf(x.age ?? x.metrics?.age, AGES, scope === 'channel' ? '28d' : '');
+  const missing = !!x.missing, m = x.metrics && typeof x.metrics === 'object' && !missing ? { ...x.metrics } : {};
+  delete m.age; for (const k of Object.keys(m)) if (/^ctr/i.test(k)) delete m[k];
+  return { id: str(x.id, 40) || uid('an'), scope, videoId: str(x.videoId, 40),
     from: str(x.from, 10), to: str(x.to, 10), source: oneOf(x.source, ['demo', 'youtube_data', 'youtube_analytics', 'tiktok', 'manual'], 'demo'),
     platform: oneOf(x.platform, ['youtube', 'tiktok', 'all'], 'youtube'),
     channelId: str(x.channelId, 60), account: str(x.account, 100),   // R34: whose numbers these are ('' = not recorded)
-    metrics: x.metrics && typeof x.metrics === 'object' ? x.metrics : {}, fetchedAt: x.fetchedAt || now() };
+    age, kind: oneOf(x.kind, SNAP_KINDS, scope === 'account' ? 'account' : age === '1h' || age === '24h' ? 'counters' : 'days'),
+    publishedAt: x.publishedAt || null,   // join: a 'counters' snapshot keeps when its video went out (docs/LIVE.md section 10; 003 needs it)
+    missing, missingWhy: missing ? str(x.missingWhy, 200) || 'Not taken (no reason recorded)' : '',
+    metrics: m, fetchedAt: x.fetchedAt || now() };
+}
+
+/** Wave 5: one experiment the owner created from one of RICHARD's drivers. It changes ONE thing on an upcoming video and says
+ *  what to measure, at which age, against which baseline (comparable uploads: middle value, lowest to highest, n, which ones).
+ *  status: planned (no video yet) -> running (its video is out) -> waiting (for its age) -> done (result recorded) | dropped.
+ *  result: what happened against the baseline, in plain words; never a claim of certainty. */
+export function experiment(x = {}) {
+  const ch = x.change && typeof x.change === 'object' ? x.change : {}, b = x.baseline && typeof x.baseline === 'object' ? x.baseline : {}, r = x.result && typeof x.result === 'object' ? x.result : null;
+  const n = (v) => v == null || v === '' || !Number.isFinite(Number(v)) ? null : Number(v);
+  return { id: str(x.id, 40) || uid('xp'), videoId: str(x.videoId, 40) || null,
+    createdFrom: { videoId: str(x.createdFrom?.videoId, 40), driverId: str(x.createdFrom?.driverId, 60) },
+    hypothesis: str(x.hypothesis, 300),
+    change: { field: oneOf(ch.field, EXPERIMENT_FIELDS, 'hook'), from: str(ch.from, 300), to: str(ch.to, 300) },
+    metric: str(x.metric, 40), age: oneOf(x.age, ['1h', '24h', '7d'], '24h'),
+    platform: oneOf(x.platform, PLATFORMS, 'youtube'),   // join: which platform it is measured on (a TikTok driver gives a TikTok experiment)
+    baseline: { middle: n(b.middle), low: n(b.low), high: n(b.high), n: num(b.n, 0, 1000, 0), videoIds: arr(b.videoIds, 50, 40) },
+    status: oneOf(x.status, EXPERIMENT_STATUS, 'planned'),
+    result: r ? { value: n(r.value), betterThan: num(r.betterThan, 0, 1000, 0), of: num(r.of, 0, 1000, 0), words: str(r.words, 300), at: r.at || now() } : null,
+    /* R49 (schema 9): what the takes of its Short were when the experiment was given that Short (store.js sets it whenever videoId is
+     * set; null = not recorded, as for experiments saved before schema 9). Facts only, no reading: each take's id, label, version,
+     * opening line (scene 1), cover text and length in seconds. The Live engine (live-demo.js changeMade) reads it, so a take that
+     * already had the trait before the experiment is never credited with the change. */
+    atStart: atStartRec(x.atStart),
+    demo: !!x.demo, createdAt: x.createdAt || now(), updatedAt: x.updatedAt || x.createdAt || now() };
+}
+function atStartRec(a) {
+  if (!a || typeof a !== 'object') return null;
+  return { at: a.at || null, takes: (Array.isArray(a.takes) ? a.takes : []).slice(0, 12).map(t => ({ variantId: str(t?.variantId, 40), label: str(t?.label, 2), version: num(t?.version, 1, 999, 1),
+    hook: str(t?.hook, 900), cover: str(t?.cover, 40), sec: num(t?.sec, 0, 7200, 0) })).filter(t => t.variantId) };
+}
+/** Wave 5: the state of the Live numbers' refresh. status '' = never tried. problem: a LIVE_PROBLEMS name the owner is trying
+ *  in the demo ('' = none). lastOkAt: last successful refresh; lastTryAt: last try, successful or not. */
+export function liveState(x = {}) {
+  return { lastOkAt: x.lastOkAt || null, lastTryAt: x.lastTryAt || null, status: oneOf(x.status, LIVE_STATUS, ''), error: str(x.error, 240), problem: oneOf(x.problem, LIVE_PROBLEMS, '') };
+}
+/** Wave 5: a drafted change to a video that is already out (title, description or cover). Nothing is sent: the owner confirms it
+ *  (he makes the change in YouTube Studio or the TikTok app; the demo never sends it) or drops it. */
+export function metaEdit(x = {}) {
+  return { id: str(x.id, 40) || uid('me'), videoId: str(x.videoId, 40), platform: oneOf(x.platform, PLATFORMS, 'youtube'), field: oneOf(x.field, META_FIELDS, 'title'),
+    from: str(x.from, 5000), to: str(x.to, 5000), status: oneOf(x.status, META_STATUS, 'staged'), experimentId: str(x.experimentId, 40), demo: !!x.demo, at: x.at || now() };
 }
 
 /** Audit event: every consequential action, by the owner or by RICHARD. Append-only. */
@@ -278,6 +361,9 @@ export function workspace(x = {}) {
     feedback: Array.isArray(x.feedback) ? x.feedback.map(feedback) : [],
     publishJobs: Array.isArray(x.publishJobs) ? x.publishJobs.map(publishJob) : [],
     analytics: Array.isArray(x.analytics) ? x.analytics.map(analyticsSnapshot) : [],
+    experiments: Array.isArray(x.experiments) ? x.experiments.slice(-200).map(experiment) : [],
+    live: liveState(x.live || {}),
+    metaEdits: Array.isArray(x.metaEdits) ? x.metaEdits.slice(-200).map(metaEdit) : [],
     audit: Array.isArray(x.audit) ? x.audit.slice(-500).map(auditEvent) : [],
     automation: automation(x.automation || {}),
     beta: { baselineMinutesPerVideo: x.beta?.baselineMinutesPerVideo ?? null },
@@ -351,8 +437,58 @@ export const MIGRATIONS = [
     /* automation is opt-in from Wave 4: an older 'on' the owner never chose (no opt-in time) starts off */
     if (!w.automation.optedInAt) { w.automation.enabled = false; w.automation.paused = false; }
     w.schema = 5; return w;
-  }
+  },
+  /* 5 -> 6: Wave 5 Live. Snapshots gain age, kind and missing (analyticsSnapshot moves metrics.age to age and drops any click-
+   * through rate). New: experiments, live (refresh state), metaEdits. The last refresh is the newest channel snapshot's time.
+   * Demo: the sample channel's history grows to 12 Shorts over 6 weeks (fixtures.js demoHistory), placed around the document's
+   * own vid_d1 so its dates stay where the owner saw them; the old demo snapshots (with their click-through rates and the old
+   * 7-day window that ended a day late) are replaced by the new ones. Anything the owner made is kept as it is. */
+  (old) => {
+    const w = workspace(old);
+    const ch = w.analytics.filter(a => a.scope === 'channel').map(a => a.fetchedAt).filter(Boolean).sort().pop() || null;
+    if (!old?.live) w.live = liveState(ch ? { lastOkAt: ch, lastTryAt: ch, status: 'ok' } : {});
+    const d1 = w.mode === MODE.DEMO && w.videos.find(v => v.id === 'vid_d1' && v.demo && v.publishedAt);
+    if (d1) {
+      const h = demoHistory(new Date(d1.publishedAt).setDate(new Date(d1.publishedAt).getDate() + 12)), has = (list, id) => list.some(x => x.id === id);
+      for (const v of h.videos) { const mine = w.videos.find(x => x.id === v.id); if (!mine) w.videos.push(v); else if (mine.demo) { mine.hook ||= v.hook; mine.coverText ||= v.coverText; } }
+      for (const j of h.publishJobs) if (!has(w.publishJobs, j.id) && w.videos.some(v => v.id === j.videoId)) w.publishJobs.push(j);
+      w.analytics = [...w.analytics.filter(a => a.source !== 'demo'), ...h.analytics];
+      for (const e of h.audit) if (!w.audit.some(x => x.action === e.action && x.target === e.target)) w.audit.push(e);
+      if (!old?.live) w.live = liveState(h.live);
+    }
+    w.schema = 6; return w;
+  },
+  /* 6 -> 7 (join, 2026-12-11): experiment.platform (missing = 'youtube', as before), snapshot.publishedAt and the snapshot kind
+   * 'audience'. A counters snapshot learns when its video went out (YouTube: the video's publish time; TikTok: its TikTok record's).
+   * A demo document that has no audience row gets the sample channel's made-up age groups (fixtures.js demoHistory), placed like
+   * step 5 -> 6. Nothing the owner made changes. */
+  (old) => {
+    const w = workspace(old);
+    for (const a of w.analytics) if (a.kind === 'counters' && !a.publishedAt && a.videoId) {
+      const v = w.videos.find(x => x.id === a.videoId), j = a.platform === 'tiktok' && w.publishJobs.filter(x => x.videoId === a.videoId && x.platform === 'tiktok' && x.doneAt).map(x => x.doneAt).sort()[0];
+      a.publishedAt = a.platform === 'tiktok' ? (j || null) : (v?.publishedAt || null);
+    }
+    const d1 = w.mode === MODE.DEMO && !w.analytics.some(a => a.kind === 'audience') && w.videos.find(v => v.id === 'vid_d1' && v.demo && v.publishedAt);
+    if (d1) w.analytics.push(...demoHistory(new Date(d1.publishedAt).setDate(new Date(d1.publishedAt).getDate() + 12)).analytics.filter(a => a.kind === 'audience'));
+    w.schema = 7; return w;
+  },
+  /* 7 -> 8 (R48): video.kind and variant.kind, so Live's "Kind of video" groups Shorts by real format names (it used to offer a take's
+   * whole plan, "In the example script: a fast countdown ...", and the word "Short"). Demo: the sample channel's records get their
+   * made-up kinds (fixtures.js DEMO_KINDS), and the takes of the example project and its practice copies get the kind of the example
+   * script they were made from (seed/moon.js, by take label). Nothing else changes; a kind already set is kept. */
+  (old) => {
+    const w = workspace(old);
+    if (w.mode === MODE.DEMO) for (const v of w.videos) {
+      if (v.demo && !v.kind && DEMO_KINDS[v.id]) v.kind = DEMO_KINDS[v.id];
+      if (v.seed === MOON_SEED.key) for (const t of v.variants) if (!t.kind) t.kind = MOON_SEED.takes.find(x => x.label === t.label)?.kind || '';
+    }
+    w.schema = 8; return w;
+  },
+  /* 8 -> 9 (R49): experiment.atStart, what its Short's takes were when it was given that Short. Experiments saved before have none
+   * (null: not recorded, so the older rule applies to them); nothing is guessed for them and nothing else changes. */
+  (old) => { const w = workspace(old); w.schema = 9; return w; }
 ];
+/* fixtures.js imports this file too; the cycle is safe because neither file calls the other while it loads */
 export function migrate(doc, legacy) {
   let d = doc && typeof doc === 'object' ? doc : null, v = d ? (Number(d.schema) || 0) : 0;
   if (!d) { d = MIGRATIONS[0](null, legacy); v = 1; }

@@ -37,6 +37,8 @@ const pd = (name) => (typeof PD[name] === 'function' ? PD[name] : null);
 /* R30: what goes out on the owner's word, read by the very function Publishing and Overview read it with (shell.js ownWords), so
  * the approve dialog lists the same items, in the same words and the same count */
 import * as SH from '../shell.js';
+/* R45: experiments made on Live, said in the Live engine's own words (experimentsFor, experimentView), so Studio and Live agree */
+import * as LE from '../live-demo.js';
 /* R36: what is on YouTube and TikTok (platformRecord) and what automation does (automationPlanFor): the engine's one answer */
 import * as PUB from '../publish-demo.js';
 import * as TITLES from '../titles.js';
@@ -528,10 +530,24 @@ function rowThumb(v) {
 }
 function listHtml(doc) {
   const vids = doc.videos;
-  const sub = (v) => {
+  /* R45: an experiment from Live that this video carries, in the row (the Live engine's own list). R49: what it changes is the
+   * engine's own name for it (experimentView changeName: "posting day", "opening line"), the words Live, Publishing and Overview
+   * use; a field list of its own here called a weekend experiment "the posting time" */
+  const xpw = (v) => { let l = []; try { l = LE.experimentsFor(doc, v.id).filter(o => !['done', 'dropped'].includes(o.view.status)); } catch { l = []; }
+    const o = l[0];
+    return o ? ` · experiment from Live on the ${o.view.changeName}: ${o.x.change.to || LE.ideaWords(o.x.hypothesis)}${l.length > 1 ? ` (and ${l.length - 1} more)` : ''}` : ''; };
+  /* R45: a change he drafted on Live for a video already out waits on the video's page; the list says so, so it is not missed.
+   * R46: his own words, so never "suggested" (that read as RICHARD's) */
+  const mew = (v) => { const m = (doc.metaEdits || []).filter(x => x.videoId === v.id && x.status === 'staged');
+    return m.length ? ` · ${m.length === 1 ? `a ${(SUG_FIELD[m[0].field] || m[0].field).toLowerCase()} change you drafted on Live waits for you (not made)` : `${m.length} changes you drafted on Live wait for you (not made)`}` : ''; };
+  const sub = (v) => sub0(v) + xpw(v) + mew(v);
+  const sub0 = (v) => {
     const dw = demoRowWords(v) ? ` · ${demoRowWords(v)}` : '';
     if (v.stage === 'scheduled') return uploadHold(doc) ? `Planned for ${when(v.scheduledFor, doc)}${dw} · on hold: ${uploadHold(doc).toLowerCase()}` : `Planned for ${when(v.scheduledFor, doc)}${dw}`;
-    if (v.stage === 'published') return `Published ${when(v.publishedAt, doc)}${dw}`;
+    /* R49: a place its approved version is still to go to is said, in the one answer Overview's queue and next step read (shell.js
+     * approvedPlaceStates): "Published" alone hid that its TikTok post was still to review */
+    if (v.stage === 'published') { let left = []; try { left = SH.approvedPlaceStates(doc, v).filter(x => x.state !== 'done'); } catch { left = []; }
+      return `Published ${when(v.publishedAt, doc)}${dw}${left.map(x => ` · ${x.name}: ${x.words}`).join('')}`; }
     if (isQueued(v)) return `Asked for three takes ${ago(v.productionRequestedAt)} · waits for RICHARD's AI`;
     if (isOpenDraft(v)) return `Draft${seedFor(v) ? ' · example project: you can make its three takes now' : ', not sent to production yet'}`;
     if (!v.variants.length) return 'No takes yet';
@@ -547,7 +563,7 @@ function listHtml(doc) {
       <span class="st-row-main"><a class="row-t st-row-a" href="${draftLink(doc, v)}" data-k="rowa-${v.id}">${v.title}</a><span class="row-s" style="display:block">${sub(v)}</span></span>
       <span class="row-end">${R(chip(w, k))}<button type="button" class="btn btn-primary btn-sm" data-make="${v.id}" data-k="make-${v.id}">Make three takes</button></span></div>`;
     const href = isOpenDraft(v) ? draftLink(doc, v) : `#/studio/${v.id}`, cta = isOpenDraft(v) ? 'Continue this draft' : isQueued(v) ? 'See why it waits' : '';
-    return html`<a class="row st-row" href="${href}" data-k="row-${v.id}">${R(rowThumb(v))}<span class="st-row-main"><span class="row-t">${v.title}</span><span class="row-s" style="display:block">${sub(v)}</span></span><span class="row-end">${R(cta ? html`<span class="small row-cta">${cta}</span>` : '')}${R(chip(w, k))}${chev()}</span></a>`;
+    return html`<a class="row st-row" href="${href}" data-k="row-${v.id}">${R(rowThumb(v))}<span class="st-row-main"><span class="row-t">${titleNowOf(doc, v)}</span><span class="row-s" style="display:block">${sub(v)}</span></span><span class="row-end">${R(cta ? html`<span class="small row-cta">${cta}</span>` : '')}${R(chip(w, k))}${chev()}</span></a>`;
   };
   return html`<div class="page">
     <div class="page-head"><div><div class="eyebrow">Studio</div><h1>Production</h1><p class="muted">Short vertical videos (9:16) for ${platformWords(doc)}, from chosen idea to finished take. Each video gets three different takes; you approve one.</p></div>${R(vids.some(v => v.demo) ? demoBadge() : '')}</div>
@@ -602,8 +618,11 @@ const curTake = (v) => v.variants.find(x => x.id === S.takeId) || v.variants[0];
 /* ---- regions ---- */
 /** The breadcrumb and the title: all that comes before the picture on a phone. */
 function headHtml(doc, v) {
-  return html`<nav aria-label="Breadcrumb" class="small st-crumb"><a href="#/studio">Studio</a><span class="st-crumb-here"> <span class="faint">/</span> <span class="muted" aria-current="page">${v.title}</span></span></nav>
-    <h1 class="st-title">${v.title}</h1>`;
+  /* R46: a Short whose YouTube title he changed (and marked as made) is named by the title it carries now, as Live names it; the
+   * project's own name and the change are said under it, so the old title is never shown as the current one */
+  const T = titleNowOf(doc, v), c = T !== v.title ? titleChangeOf(doc, v) : null;
+  return html`<nav aria-label="Breadcrumb" class="small st-crumb"><a href="#/studio">Studio</a><span class="st-crumb-here"> <span class="faint">/</span> <span class="muted" aria-current="page">${T}</span></span></nav>
+    <h1 class="st-title">${T}</h1>${R(c ? html`<p class="small muted st-title-was">Its title on YouTube Shorts since you marked your change as made (${when(c.at, doc)}). Before: “${c.from || v.title}”${(c.from || v.title) === v.title ? ', also the project\'s name' : ` · project “${v.title}”`}.</p>` : '')}`;
 }
 /** Where the whole video stands, what it is for and what was charged: under the title on a computer, under the player on a
  *  phone; before the take cards on both. */
@@ -614,7 +633,123 @@ function factsHtml(doc, v) {
     v.variants.length ? `${v.variants.length} takes` : isQueued(v) ? `queued ${ago(v.productionRequestedAt)}` : 'no takes yet',
     v.variants.length ? `charged so far ${money(charged)}` : '', v.approvedAt ? `approved ${ago(v.approvedAt)}` : ''].filter(Boolean);
   return html`<div class="st-facts"><div class="chips">${R(chip(w, k))}${R(v.demo ? demoBadge() : '')}${R(ex ? chip('Example project', 'demo') : '')}</div>
-    <p class="muted small">${bits.join(' · ')}</p></div>`;
+    <p class="muted small">${bits.join(' · ')}</p>${R(sugHtml(doc, v))}${R(xpHtml(doc, v))}</div>`;
+}
+/* ---- Wave 5: a change drafted on Live, shown here until he makes it or drops it ----
+ * Two kinds, both typed by the OWNER in a Live dialog ("Your new version"), so both are his words, never RICHARD's suggestion
+ * (R46: they were headed "Suggested change from Live · RICHARD's reading of the numbers", which made his own line look like
+ * RICHARD's). Like every line he writes, they are flagged "You wrote this line…" (production-demo.js OWN_LINE) and not checked:
+ *  - a drafted change to a video already out (store metaEdits, status staged): nothing was sent and nothing on the video changed.
+ *    He changes it himself in YouTube Studio or the TikTok app and marks it as made (store.confirmMetaEdit), or drops it.
+ *  - for a video not sent yet, Live opens #/studio/<video>?suggest=title|description|cover&text=<words>: the words are shown here and
+ *    go into Request changes only when he presses "Put it in Request changes"; nothing is saved until "Make these changes".
+ * What the field says NOW comes from the one rule for it (fieldNow: the Live engine's titleNow for a YouTube title), never from the
+ * value copied when the change was drafted, which a change he confirmed since has replaced. Opening the page changes nothing. */
+const SUG_FIELD = { hook: 'Opening line', title: 'Title', description: 'Description', cover: 'Cover text' };
+/* R45: the opening line is scene 1's words (Request changes, Scene words) */
+const SUG_RC = { hook: ['sceneText', 'rc-text'], title: ['title', 'rc-title'], description: ['description', 'rc-desc'], cover: ['thumb', 'rc-thumb'] };
+const takeField = (t, f) => !t ? '' : f === 'hook' ? t.scenes?.[0]?.text || '' : f === 'title' ? t.title : f === 'description' ? t.description : f === 'cover' ? t.thumbnail?.text || '' : '';
+/** R46: the title a Short carries on YouTube now: the Live engine's one answer (titleNow: the newest title change he confirmed
+ *  there, else the title it went out with). Live, Studio and RICHARD all name an out Short by it. */
+export function titleNowOf(doc, v) { if (!v) return ''; return SH.titleOnYouTube(doc, v) || v.title; }   // R47: shell.js, the one wrapper every screen uses
+/** R46: the newest change he confirmed to a Short's YouTube title ({at, from, to} from the Live engine's editsFor), or null. */
+function titleChangeOf(doc, v) { try { return LE.editsFor(doc, v.id).find(e => e.platform === 'youtube' && e.field === 'title') || null; } catch { return null; } }
+/** R46: what a field of a Short already out says now on a platform: the title by titleNowOf; another field by the newest change he
+ *  confirmed there, else the words it had when this change was drafted. */
+function fieldNow(doc, v, platform, field, drafted) {
+  if (field === 'title' && platform === 'youtube') return titleNowOf(doc, v);
+  const m = (doc.metaEdits || []).filter(x => x.videoId === v.id && x.platform === platform && x.field === field && x.status === 'confirmed').sort((a, b) => (a.at < b.at ? 1 : -1))[0];
+  return m ? String(m.to || '') : String(drafted || '');
+}
+/** R45: put words into Request changes for one field (the opening line goes into scene 1). */
+function rcPut(t, field, text) {
+  if (field === 'hook') { const sc = t.scenes?.[0]; if (!sc) return; S.rc.scene = sc.id; S.rc.sceneText = text; S.rc.drafts[sc.id] = text; return; }
+  S.rc[SUG_RC[field][0]] = text;
+}
+/* R48: the take your words go to, and what its field says now: shell.js draftTarget, the one answer Live's "Draft it in Studio" dialog
+ * names too (the approved take, else the first take that has made the field, else the first take). It never follows the take open
+ * on screen, so Live and Studio can never name two different takes. */
+const sugTake = (v, field = 'title', tr = null) => sugTarget(v, field, tr).take;
+/* R49: draftTarget with the experiment's own take that carries the change (live-demo.js carrierOf), when there is one */
+function sugTarget(v, field, tr, doc = CTX?.store?.get?.()) {
+  let car = null; try { const x = tr?.xp && (doc?.experiments || []).find(e => e.id === tr.xp); car = x ? LE.carrierOf(x, v, tr) : null; } catch { car = null; }
+  return SH.draftTarget(v, field, tr, car);
+}
+/* R49: the thing the words from Live are for (the experiment's trait, or the reading's when there is no experiment), so draftTarget
+ * picks the same take Live's dialog named: the one that does not have it yet */
+function sugTrait(doc, g) {
+  try { const x = g?.xp && (doc.experiments || []).find(e => e.id === g.xp), tr = x ? LE.xpTrait(x) : g?.drv ? LE.xpTrait({ createdFrom: { driverId: g.drv } }) : null; return tr ? { ...tr, xp: x?.id || '' } : null; } catch { return null; }
+}
+function suggestionsOf(doc, v) {
+  const out = (doc.metaEdits || []).filter(m => m.videoId === v.id && m.status === 'staged')
+    .map(m => ({ key: 'me:' + m.id, id: m.id, field: m.field, platform: m.platform, from: fieldNow(doc, v, m.platform, m.field, m.from), to: m.to, out: true, demo: m.demo, at: m.at, xp: m.experimentId || '' }));
+  if (S?.sug && S.sug.vid === v.id && SUG_FIELD[S.sug.field]) { const g0 = { xp: S.sug.xp || '', drv: S.sug.drv || '' };
+    out.push({ key: 'q', field: S.sug.field, platform: '', from: sugTarget(v, S.sug.field, sugTrait(doc, g0), doc).now, to: S.sug.text, out: false, demo: !!v.demo, ...g0 }); }
+  return out;
+}
+/** The experiment a drafted change is for, in the Live engine's words, or ''. */
+function sugXpWords(doc, id) {
+  const x = id && (doc.experiments || []).find(e => e.id === id); if (!x) return '';
+  return ` It is for the experiment “${clipWords(String(LE.ideaWords(x.hypothesis) || '').replace(/[.\s]+$/, ''), 160)}” (RICHARD's reading of the ${x.demo ? 'demo ' : ''}numbers: an estimate, not a fact).`;
+}
+function sugHtml(doc, v) {
+  const list = suggestionsOf(doc, v); if (!list.length) return '';
+  return list.map((g, i) => {
+    const T = sugTarget(v, g.field, g.out ? null : sugTrait(doc, g), doc), t = T.take, can = !!t && !!SUG_RC[g.field], inTake = !!t && T.made && T.now === String(g.to).trim(), where = g.platform ? ` on ${PLATFORM_NAMES[g.platform] || g.platform}` : '';
+    /* a Short not sent yet: the take the words go to is named, and a field that take has not made yet says so (R48) */
+    const fromDt = g.out ? `${SUG_FIELD[g.field] || g.field}${where} now` : t ? `${SUG_FIELD[g.field] || g.field} of take ${t.label} now` : `${SUG_FIELD[g.field] || g.field} now`;
+    const fromDd = g.out || !t || T.made ? (g.from ? `“${clipWords(g.from, 160)}”` : 'Nothing yet') : `Not made yet: take ${t.label} has not reached the ${STAGE_WORDS[T.step]} step (step ${T.stepN} of ${T.of})`;
+    const app = g.platform === 'tiktok' ? 'the TikTok app' : 'YouTube Studio', same = g.out && String(g.from).trim() === String(g.to).trim();
+    const how = g.out ? (same ? `It already says these words${where}: you marked a change with the same words as made.` : `This video is already out${where}. Nothing was sent and nothing on it changed: if you want it, change it yourself in ${app}, then mark it as made here.`) + (g.demo ? ' Demo: there is nothing on YouTube or TikTok to change.' : '')
+      : can ? `${T.note ? T.note + ' ' : ''}Nothing is saved until you put it in Request changes and press Make these changes there.` : 'This video has no takes yet, so there is nothing to put it in. Once its takes are made, put it in Request changes from here; nothing is saved until you press Make these changes.';
+    const takeLine = inTake ? `Take ${t.label}, version ${t.version} already has these words.${g.out ? ' What is already out keeps the old words until you change it there.' : ''}` : '';
+    return html`<section class="st-lsug" aria-labelledby="st-lsug-h${i}" data-k="sug-${g.key}" id="st-lsug-${g.id || 'q'}">
+      <p class="st-lsug-k" id="st-lsug-h${i}"><span><strong>${g.out ? 'A change you drafted on Live' : 'Your words from Live'}</strong>${g.out ? ', not made yet' : ', not saved yet'}</span>${R(g.demo ? demoBadge() : '')}</p>
+      <dl class="st-lsug-dl small"><dt>${fromDt}</dt><dd class="st-lsug-from">${fromDd}</dd>
+        <dt>Your new version${g.out ? ', not made' : ''}</dt><dd class="st-lsug-to">“${clipWords(g.to, 400)}”</dd></dl>
+      <p class="xs st-lsug-own">${OWN_LINE_WORDS()}</p>
+      <p class="xs faint">${how}${takeLine ? ' ' + takeLine : ''}${sugXpWords(doc, g.xp)}</p>
+      <div class="row-flex">${R(can && !inTake ? html`<button type="button" class="btn btn-ghost btn-sm" data-sugput="${g.key}" data-k="sugput-${g.key}">Put it in Request changes</button>` : '')}${R(g.out ? html`<button type="button" class="btn btn-ghost btn-sm" data-sugmade="${g.id}" data-k="sugmade-${g.id}">I made this change</button>` : '')}<button type="button" class="btn btn-quiet btn-sm" data-sugdrop="${g.key}" data-k="sugdrop-${g.key}">Drop it</button></div>
+    </section>`;
+  }).join('');
+}
+/* ---- R45: experiments from Live that apply to this video ----
+ * Live's experiment says which upcoming Short carries its change; this panel shows it on that Short, in the Live engine's own words
+ * (what is measured, whether the change is made yet, the result), and "Draft the change here" opens Request changes on the field the
+ * change is about (the opening line is scene 1). Nothing is saved until he presses Make these changes. Opening the page changes nothing. */
+const XP_FIELD = { hook: 'hook', title: 'title', description: 'description', cover: 'cover' };
+/* R49: whether a change can still be drafted for this experiment here, from the engine's own view of it (experimentView): only while
+ * it is still going (planned, running, waiting) and its change is not made yet. "Made in its approved take: ... opens with a
+ * question" sat right above a "Draft the change here" button. view is passed in when the caller already has it. */
+const xpOpen = (view) => !!view && (LE.XP_GOING || ['planned', 'running', 'waiting']).includes(view.status) && view.made?.state !== 'made';
+function xpDraftable(doc, v, x, view = null) {
+  const f = XP_FIELD[x.change.field], p = x.platform || 'youtube';
+  if (!f || (p === 'tiktok' && f === 'title') || !v.variants.length) return '';
+  try { if (LE.fixedOn(doc, v, p)) return ''; if (!xpOpen(view || LE.experimentView(doc, x))) return ''; } catch { return ''; }
+  return f;
+}
+function xpHtml(doc, v) {
+  let list = []; try { list = LE.experimentsFor(doc, v.id); } catch (e) { console.warn('Live engine: experiments', e); return ''; }
+  if (!list.length) return '';
+  return list.map(({ x, view }, i) => {
+    /* R45: "once its takes are made" only where that can still happen: not for a Short already out or scheduled, nor a finished one */
+    let fixed = false; try { fixed = !!LE.fixedOn(doc, v, x.platform || 'youtube'); } catch { fixed = false; }
+    const f = xpDraftable(doc, v, x, view), noTakes = !v.variants.length && XP_FIELD[x.change.field] && !fixed && xpOpen(view) && !(x.platform === 'tiktok' && x.change.field === 'title');
+    return html`<section class="st-lsug st-xp" aria-labelledby="st-xp-h${i}" data-k="xp-${x.id}" id="st-xp-${x.id}">
+      <p class="st-lsug-k" id="st-xp-h${i}"><span><strong>Experiment from Live</strong> · ${view.platformWords}</span>${R(chip(view.chip[0], view.chip[1]))}${R(x.demo ? demoBadge() : '')}</p>
+      <p class="small"><strong>${LE.ideaWords(x.hypothesis)}.</strong> The change: the ${view.changeName}${x.change.to ? `, to “${x.change.to}”` : ''}.</p>
+      ${R(view.made?.words ? html`<p class="small">${view.made.words}</p>` : '')}
+      <p class="xs faint">Measured: ${view.measureWords.charAt(0).toLowerCase() + view.measureWords.slice(1)}, against ${view.baselineWords}. ${view.words} RICHARD's reading of the ${x.demo ? 'demo ' : ''}numbers: an estimate, not a fact.${noTakes ? ' Once its takes are made, you can draft the change from here.' : ''}</p>
+      <div class="row-flex">${R(f ? html`<button type="button" class="btn btn-ghost btn-sm" data-xpdraft="${x.id}" data-k="xpdraft-${x.id}">Draft the change here</button>` : '')}<a class="btn btn-quiet btn-sm" href="#/live?xp=${encodeURIComponent(x.id)}" data-k="xplive-${x.id}">See it on Live</a></div>
+    </section>`;
+  }).join('');
+}
+/** The address keeps no ?suggest= once the suggestion is used or dropped, so a reload does not show it again. */
+function dropSugParam() {
+  const [h, q] = location.hash.split('?'); if (!q) return;
+  const sp = new URLSearchParams(q); if (!sp.has('suggest') && !sp.has('text')) return;
+  ['suggest', 'text', 'xp', 'drv'].forEach(k => sp.delete(k)); const rest = sp.toString();
+  history.replaceState(history.state, '', h + (rest ? '?' + rest : ''));
 }
 function noticeHtml(doc, v) {
   if (!v.variants.length) return '';
@@ -1228,6 +1363,7 @@ function rcHtml(doc, v, t) {
   return html`<form class="st-rc" data-rcform novalidate>
     ${R(field('st-rc-note', 'What should change? <span class="faint">(saved with your feedback)</span>', html`<textarea class="input st-ta" id="st-rc-note" rows="2" maxlength="1000" data-bind="rc.note" data-k="rc-note" placeholder="For example: the opening is slow">${r.note}</textarea>`))}
     <p class="xs faint">RICHARD's AI is not switched on, so a written request does not change the take by itself in the demo. Make the change below and it is made again now.</p>
+    ${R(r.fromXp ? html`<p class="small st-lsug-in" role="status" data-k="rc-fromxp">For the experiment from Live: the ${SUG_FIELD[r.fromXp.field].toLowerCase()} should ${r.fromXp.to}. ${r.fromXp.field === 'hook' ? 'Scene 1 is open below with its words: write the new opening line there.' : `The ${SUG_FIELD[r.fromXp.field].toLowerCase()} is below: write your new version there.`} ${r.fromXp.has ? r.fromXp.has + ' ' : ''}Nothing is saved until you press Make these changes.</p>` : '')}
     <fieldset class="st-fs"><legend>Scene words</legend>
       ${R(field('st-rc-scene', 'Scene to change', html`<select class="input" id="st-rc-scene" data-bind="rc.scene" data-k="rc-scene" aria-describedby="st-rc-pick"><option value="" ${R(!sc ? 'selected' : '')}>Choose a scene</option>${t.scenes.map((x, i) => R(html`<option value="${x.id}" ${R(x.id === r.scene ? 'selected' : '')}>Scene ${i + 1} · ${formatTime(starts[i])}${x.id === r.pick?.scene && r.pick?.why ? (r.pick.why === 'check' ? ` · the ${r.pick.name} check` : r.pick.why === 'playing' ? ' · playing now' : r.pick.why === 'ended' ? ' · where the take ended' : ' · where you paused') : ''}${editedIds.has(x.id) ? ` · your new words: ${rcLabelWords(edited.find(y => y.sc.id === x.id).text)}` : ` · ${rcLabelWords(x.text)}`}</option>`))}</select>`))}
       <p class="xs st-rc-pick" id="st-rc-pick" data-k="rc-pick">${rcPickWords(t, r)}</p>
@@ -1243,6 +1379,7 @@ function rcHtml(doc, v, t) {
       ${R(field('st-rc-psay', 'Say it as', html`<input class="input" id="st-rc-psay" maxlength="60" data-bind="rc.pSay" data-k="rc-psay" value="${r.pSay}" placeholder="${ex.sayAs ? 'For example: ' + ex.sayAs : 'How it sounds'}">`))}</div>
       ${R(t.pronunciations.length ? html`<p class="xs faint">Already set: ${t.pronunciations.map(p => `${p.word} → ${p.sayAs}`).join(', ')}</p>` : '')}${R(remakes('pronunciation'))}</fieldset>
     <fieldset class="st-fs"><legend>Title, description and cover</legend>
+      ${R(r.fromSug ? html`<p class="small st-lsug-in" role="status">${SUG_FIELD[r.fromSug.field]} filled in with your words from Live. ${OWN_LINE_WORDS()} Nothing is saved until you press Make these changes.</p>` : '')}
       ${R(field('st-rc-title', 'Title <span class="faint">(100 characters at most)</span>', html`<input class="input" id="st-rc-title" maxlength="100" data-bind="rc.title" data-k="rc-title" value="${r.title}">`))}
       ${R(field('st-rc-thumb', 'Cover text <span class="faint">(4 words or fewer reads best on a phone)</span>', coverInput('st-rc-thumb', 'rc.thumb', 'rc-thumb', r.thumb)))}
       ${R(field('st-rc-desc', 'Description <span class="faint">(hashtags go at the end)</span>', html`<textarea class="input st-ta st-ta-grow" id="st-rc-desc" rows="8" maxlength="5000" data-grow data-bind="rc.description" data-k="rc-desc">${r.description}</textarea>`))}${R(remakes('metadata'))}</fieldset>
@@ -1356,6 +1493,18 @@ function onWordOf(v, t) {
   const watch = o.watch?.words || '', lines = (o.lines || []).filter(l => !(watch && l.main === watch)).map(l => ({ ...l, note: given(l.note) }));
   return { N: lines.length, lead: lines.length ? o.lead || '' : '', lines, scenes: o.scenes || [] };
 }
+/** R49: what approving this take would do to an experiment on this Short, in the Live engine's own words (experimentView on the
+ *  workspace as it would be once approved: nothing is saved): "Not made: take A ... already opened with a question before this
+ *  experiment ..., so approving it does not test a change", or "Made in its approved take: ...". The same words Live, Publishing and
+ *  this page's experiment box show after approving. '' when no experiment that is still going applies here. */
+function xpApproveHtml(doc, v, t) {
+  let rows = [];
+  try {
+    const d2 = { ...doc, videos: doc.videos.map(x => x.id === v.id ? { ...x, approvedVariantId: t.id } : x) };
+    rows = (doc.experiments || []).filter(x => x.videoId === v.id && !['done', 'dropped'].includes(x.status)).map(x => ({ x, view: LE.experimentView(d2, x) })).filter(o => o.view.made?.words);
+  } catch (e) { console.warn('Live engine: experiment on approve', e); return ''; }
+  return rows.map(({ x, view }) => html`<p class="${view.made.state === 'made' ? 'small' : 'st-dlg-warn'}" data-k="dlg-xp-${x.id}"><strong>Experiment on this Short (${LE.ideaWords(x.hypothesis).replace(/[.\s]+$/, '')}):</strong> once approved, ${view.made.words.charAt(0).toLowerCase() + view.made.words.slice(1)}</p>`).join('');
+}
 /** Approve, asked first (R24): the take and version by name, whether you have watched it, what is still open, and what approving
  *  does. Not watched (or only part of it): "Watch it first" is the main button and "Approve anyway" the second. Escape, or Not
  *  now, approves nothing (ui.dialog runs the first action on Escape, so the first action never approves). R27: the words that go
@@ -1383,6 +1532,7 @@ function approveAsk(v, t) {
     ${R(other ? html`<p>Take ${other.label} is approved now. Approving Take ${t.label} instead replaces it as the one to send next.</p>` : '')}
     ${R(ao.rows.length ? html`<p class="st-dlg-warn" data-k="dlg-early"><strong>${ao.head}:</strong> ${ao.rows.map(r => onPlace(r.entry, r.words)).join(' ')} ${ao.tail}${keepWhere(ao.rows)}${takeDownWhere(ao.rows)}</p>` : '')}
     ${R(approveWords(v, t))}
+    ${R(xpApproveHtml(doc, v, t))}
     ${R(looks ? html`<p class="small">${looks}</p>` : '')}
     ${R(reqs ? html`<p class="small">${reqs === 1 ? 'Your written change request on this take is' : `${reqs} written change requests on this take are`} still open. Approving does not close ${reqs === 1 ? 'it' : 'them'}.</p>` : '')}
     ${R(S.rcOpen || fixing ? html`<p class="small">${S.rcOpen ? 'The Request changes form is open.' : 'A change in the final checks is open.'} Nothing typed there is made unless you press ${S.rcOpen ? 'Make these changes' : 'Make this change'}: approving approves version ${ver} as it is now.</p>` : '')}
@@ -2483,6 +2633,50 @@ function wire() {
       stDialog({ title: ask.title, body: ask.body, actions: [{ label: 'Keep it' }, { label: ask.go, primary: true, run: () => { A.deleteFeedback(id); if (!samePage(r0) || S.takeId !== tid) return; if (S.fb.editing === id) S.fb = blankFb(); const t1 = curTake(CTX.store.get().videos.find(x => x.id === S.vid)); say(setFlash(t1, ask.done)); paintDetail(); (root.querySelector('[data-k="fb-save"]') || root.querySelector('[data-region="review"] [data-focus]'))?.focus(); } }] });
       return;
     }
+    if (d.xpdraft) {
+      const x = (doc.experiments || []).find(e => e.id === d.xpdraft), f = x && v && xpDraftable(doc, v, x), tk = f && sugTake(v, f, sugTrait(doc, { xp: x.id })); if (!f || !tk) return;
+      if (tk.id !== S.takeId) { S.takeId = tk.id; resetTakeState(); player?.setTake(tk.id); }   // R49: the player shows the take too
+      if (!S.rcOpen) { S.rcOpen = true; S.rc = rcInit(tk); }
+      rcPut(tk, f, takeField(tk, f));
+      /* whether this take already has the change (the Live engine's own reading of an opening line) */
+      let has = false; try { const tr = LE.xpTrait(x); has = !!tr && tr.feature === 'hook' && LE.lineKind(takeField(tk, 'hook')) === tr.key; } catch { has = false; }
+      S.rc.fromXp = { id: x.id, field: f, to: x.change.to, has: has ? `Take ${tk.label} already ${LE.xpTrait(x).f.is(LE.xpTrait(x).key, false)}.` : '' };
+      last.review = ''; paintDetail();
+      const n = root.querySelector(`[data-k="${SUG_RC[f][1]}"]`); if (n) jumpTo(n.closest('fieldset') || n, n, 'center');
+      say(`Request changes is open on the ${SUG_FIELD[f].toLowerCase()} of Take ${tk.label}, for the experiment: ${x.change.to}. Nothing is saved until you press Make these changes.`);
+      return;
+    }
+    if (d.sugput || d.sugdrop || d.sugmade) {
+      const g = v && suggestionsOf(doc, v).find(x => x.key === (d.sugput || d.sugdrop) || (d.sugmade && x.id === d.sugmade)); if (!g) return;
+      if (d.sugput) {
+        const tk = sugTake(v, g.field, sugTrait(doc, g)); if (!tk || !SUG_RC[g.field]) return;
+        if (tk.id !== S.takeId) { S.takeId = tk.id; resetTakeState(); player?.setTake(tk.id); }   // R49: the player shows the take the words go to
+        if (!S.rcOpen) { S.rcOpen = true; S.rc = rcInit(tk); }
+        const key = SUG_RC[g.field][1]; rcPut(tk, g.field, g.to); S.rc.fromSug = { key: g.key, field: g.field };
+        last.review = ''; paintDetail();
+        const n = root.querySelector(`[data-k="${key}"]`); if (n) { jumpTo(n.closest('fieldset') || n, n, 'center'); }
+        say(`${SUG_FIELD[g.field]} filled in with your words from Live, in Request changes for Take ${tk.label}. Nothing is saved until you press Make these changes.`);
+        return;
+      }
+      if (d.sugdrop) {
+        const done = () => {
+          if (S.rc?.fromSug?.key === g.key) S.rc.fromSug = null;
+          last.facts = ''; paintDetail(); say(`Dropped your new ${SUG_FIELD[g.field].toLowerCase()} from Live. Nothing was changed${g.out ? ' or sent' : ''}.`);
+          (root.querySelector('[data-sugdrop], [data-sugput], [data-sugmade]') || root.querySelector('.st-title'))?.focus?.({ preventScroll: true }); };
+        if (!g.out) { S.sug = null; dropSugParam(); done(); return; }   // only shown from the link: nothing was saved, nothing to lose
+        /* R45: a drafted change saved from Live is dropped only after he says so (it cannot be brought back); the safe choice first */
+        const r1 = root;
+        stDialog({ title: `Drop the ${SUG_FIELD[g.field].toLowerCase()} change you drafted?`, body: html`<p>${SUG_FIELD[g.field]} of “${titleNowOf(doc, v)}”${g.platform ? ` on ${PLATFORM_NAMES[g.platform]}` : ''}, the new version you drafted on Live: “${clipWords(g.to, 300)}”.</p>
+            <p>Dropping it removes it here and from this video's page on Live. It cannot be brought back, but you can draft it again on Live. Nothing on the video changes and nothing is sent.</p>`,
+          actions: [{ label: 'Keep it' }, { label: 'Drop it', run: () => { const why = A.dropMetaEdit(g.id, 'owner'); if (!samePage(r1)) return; if (why) { CTX.toast(why, { kind: 'warn' }); return; } done(); } }] });
+        return;
+      }
+      const app = g.platform === 'tiktok' ? 'the TikTok app' : 'YouTube Studio', r0 = root;
+      stDialog({ title: `Mark the new ${SUG_FIELD[g.field].toLowerCase()} as made?`, body: html`<p>${SUG_FIELD[g.field]} of “${titleNowOf(doc, v)}”${g.platform ? ` on ${PLATFORM_NAMES[g.platform]}` : ''}: “${clipWords(g.to, 300)}”.</p>
+          <p>Only if you changed it yourself in ${app}. Tubeline does not send it: it records that you made it, in your activity list.${g.demo ? ' Demo: there is nothing on YouTube or TikTok to change.' : ''}</p>`,
+        actions: [{ label: 'Not yet' }, { label: 'Yes, I made it', primary: true, run: () => { const why = A.confirmMetaEdit(g.id, 'owner'); if (!samePage(r0)) return; if (why) { CTX.toast(why, { kind: 'warn' }); return; } last.facts = ''; paintDetail(); say(`Marked as made: the new ${SUG_FIELD[g.field].toLowerCase()}. It is in your activity list.`); } }] });
+      return;
+    }
     if ('rcopen' in d || 'editmeta' in d || 'rcvoice' in d) {
       if (!S.rcOpen) { S.rcOpen = true; S.rc = rcInit(t); }
       paintDetail();
@@ -2606,6 +2800,7 @@ function wire() {
       if (!kinds.length && !r.note.trim()) { formError(form, 'Nothing changed yet. Change something above, or write what should change.', '[data-k="rc-note"]'); return; }
       const t2 = curTake(CTX.store.get().videos.find(x => x.id === S.vid));
       A.saveFeedback({ videoId: v.id, variantId: t.id, version: t2.version, requestChanges: true, note: [r.note.trim(), what.length ? `Changed: ${list(what)}.` : ''].filter(Boolean).join('\n') });
+      if (r.fromSug?.key === 'q' && S.sug) { S.sug = null; dropSugParam(); last.facts = ''; }
       S.rcOpen = false; S.rc = null;
       const apBack = wasApproved && kinds.length && CTX.store.get().videos.find(x => x.id === S.vid)?.approvedVariantId !== t2.id ? backWords(v.id, t2) : '';
       say(setFlash(t2, kinds.length ? `Take ${label} is now version ${t2.version}. Being made again: ${stageList(remakesFor(kinds))}. Everything else is kept.${apBack}` : 'Request saved. Nothing in the take changed: RICHARD\'s AI is not switched on to act on a written request.', { remake: !!kinds.length }));
@@ -2701,6 +2896,8 @@ export default {
     if (!ctx.query.finding) try { sessionStorage.removeItem('scroll:' + location.hash); } catch { /* storage off */ }
     if (!S || S.vid !== id) S = v ? freshState(id, v, ctx.query) : { vid: id, takeId: '', open: new Set(), compare: false, fb: blankFb(), rcOpen: false, rc: null, fix: null, approveTry: '', flash: null };
     S.flash = null; S.fbErr = '';   // "Feedback updated." belongs to the moment it was done, not to a later visit
+    /* Wave 5: Live's suggestion for a video not sent yet (?suggest=<field>&text=<words>): shown only, never applied by opening */
+    if (v && SUG_FIELD[ctx.query.suggest] && String(ctx.query.text || '').trim()) S.sug = { vid: id, field: ctx.query.suggest, text: String(ctx.query.text).trim().slice(0, 5000), xp: String(ctx.query.xp || '').slice(0, 40), drv: String(ctx.query.drv || '').slice(0, 60) };
     const pickTake = (tid) => { if (S.takeId !== tid) { S.takeId = tid; resetTakeState(); } };
     if (v && ctx.query.take && v.variants.some(x => x.id === ctx.query.take)) pickTake(ctx.query.take);
     const fq = ctx.query.finding && v?.variants.find(t => t.findings.some(f => f.id === ctx.query.finding));

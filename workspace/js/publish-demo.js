@@ -36,7 +36,9 @@
  *   providerBlock(job, op, doc)      '' or why a step that needs YouTube or TikTok cannot run now: op 'cancel' (Keep it private,
  *                                    cancel a scheduled release) or 'retry'. "Connect YouTube first; until then it still goes
  *                                    public at …". The engine also guards store.ACTIONS.cancelJob and retryJob with it (below).
- *   keepPrivateWords(job, doc)       {title, lines, confirm, blocked}: the Keep it private dialog, or why it cannot be done now
+ *   keepPrivateWords(job, doc)       {title, lines, confirm, blocked}: the Keep it private dialog, or why it cannot be done now;
+ *                                    R47: its lines include keepPrivateXp(job, doc): a planned posting-time experiment on that
+ *                                    Short (from Live) and what to do so it can still run once the release is cancelled
  *   stillGoingPublic(doc, videoId?)  [{jobId, videoId, label, version, publishAt, at, line}]: uploads still scheduled to go public
  *                                    whose take is no longer approved (for "Take back approval" and Needs your attention)
  *   approvalGone(doc, job)           '' or why the version a job was set up for is no longer the approved one
@@ -58,6 +60,8 @@
  *                                    uploads with a take's title, for Studio's final check and Publishing's review alike
  *   ONE_UPLOAD_RULE, ONE_UPLOAD_WHY  R39: automation's one-upload rule in one wording (the plan's reasons and Settings)
  *   platformRecord(doc, videoId)     what is on YouTube and TikTok, per take and version, with every copy left behind
+ *   retryCopyWords(doc, jobId)       R44: what Try again does to the copies on the platform, in one true sentence (from platformRecord)
+ *   problemsOnJob(doc, job), connProblems(doc, p), problemName(key, p)  R44: the simulated problems on now, each with its own Put it back
  *   alreadyOutWords(doc, ...)        "Already out" from a take's side ("being sent now" until it arrived)
  *   approvedPlaces(doc, videoId, tg) R37: the approved take's places (done, being sent, still to do) and automation's plan, for
  *                                    Studio's summary; R39: phone (done for Tubeline, waiting for him to post it from his phone)
@@ -120,6 +124,10 @@ import * as TITLES from './titles.js';
 import { when, tz as tzOf } from './ui.js';
 import { ZONE_NAMES } from './richard.js';
 import { demoWorkspace, DEMO_CHANNEL, DEMO_TIKTOK } from './fixtures.js';
+/* R47: the Live engine, for what keeping a release private does to a planned posting-time experiment (keepPrivateXp). Loaded
+ * after this module (live-demo.js imports this one), so it is only used when a dialog is drawn, never while modules load. */
+let LIVE = null;
+import('./live-demo.js').then(m => { LIVE = m; }).catch(() => {});
 
 /* ---------- words shared with the screens ---------- */
 export const OWN_LINE = PD.OWN_LINE || 'You wrote this line. Tubeline does not check facts you write, so it cannot tell whether it is true.';
@@ -152,7 +160,7 @@ const APP_ONLY_YOU = 'TikTok only lets apps it has not approved post as “Only 
 const AUTO_MARK = 'Set up by Tubeline (automation)';           // the job log line that says automation staged it (kept for "first on platform")
 const DROP_LINE = 'The connection dropped after the file was sent (simulated).';
 /* the example project's first YouTube upload shows the brief's simulated drop: it is set when the upload starts, and said so */
-const EXAMPLE_ARM = 'Simulated problem set for its step (demo): this is the example project\'s first YouTube upload, so the simulated YouTube drops the connection after the file is sent, to show how Tubeline checks before trying again. Put it back from the problem menu to skip it.';
+const EXAMPLE_ARM = 'Simulated problem set for its step (demo): this is the example project\'s first YouTube upload, so the simulated YouTube drops the connection after the file is sent, to show how Tubeline checks before trying again. Its own Put it back, on the review screen, skips it (and only it).';
 const EXAMPLE_NOTE = 'Demo: this is the example project\'s first YouTube upload, so the simulated YouTube drops the connection after the file is sent, to show how Tubeline checks whether it arrived before trying again. Nothing is uploaded twice.';
 /** A caption file and the daily allowance, the two allowances kept apart (docs/PROVIDERS.md 4a, YouTube's quota page). */
 export const CAPTION_FILE_WORDS = 'A caption file uses 400 of the 10,000 units YouTube allows a day for everything except uploads (the cover uses 50 of the same 10,000). Uploads have their own allowance: 100 a day, 1 each.';
@@ -326,7 +334,20 @@ export function titleItemOf(job, doc) {
     return { severity: SEVERITY.INFO, message: TITLES.titleWords(c, { fresh: [], decided: true }).message, fix: 'Nothing to do: it goes out on your word. You can still change the title here.', resolved: true, resolution: clip(why, 200), at: d.at || null, where: d.where, check: c };
   }
   const w = TITLES.titleWords(c, { fresh, decided: !!d }), seeW = `${w.fix} ${FINE_NOT_SEE}`;
-  return { severity: sev, message: w.message, fix: seeW.length <= 200 ? seeW : w.fix, resolved: false, resolution: '', at: null, check: c, placeholder: w.placeholder };
+  /* R44: a near match says in one sentence why it is "Needs you" or only "Look at this": the judge's own severity and share of
+   * main words (titles.js titleCheck), so a practice copy's near title and another take's are told apart by the words they share */
+  const nw = nearWhy(c), msg = nw && `${w.message} ${nw}`.length <= 300 ? `${w.message} ${nw}` : w.message;
+  const fix = nw && msg === w.message ? (`${nw} ${w.fix}`.length <= 200 ? `${nw} ${w.fix}` : w.fix) : seeW.length <= 200 ? seeW : w.fix;
+  return { severity: sev, message: msg, fix, resolved: false, resolution: '', at: null, check: c, placeholder: w.placeholder };
+}
+/* titles.js titleCheck: a near match is 'block' when the two titles share 60% or more of their main words (overlap), else 'warn'.
+ * Said here in words only; the judge decides. */
+const NEAR_LINE = 60;
+/** R44: why a near title is "Needs you" or "Look at this", in one sentence, or '' for any other kind. */
+export function nearWhy(c) {
+  if (c?.kind !== 'near' || !c.near) return '';
+  const pct = Math.round((Number(c.near.o) || 0) * 100), block = c.severity === 'block';
+  return `${block ? 'Needs you' : 'Look at this'}, not ${block ? '“Look at this”' : '“Needs you”'}: the two titles share ${pct}% of their main words, and Tubeline asks you to decide only at ${NEAR_LINE}% or more, whichever take or copy the other title belongs to.`;
 }
 const SENT_HERE = ' This upload already went out, so there is nothing to decide here now.';
 /* R38's point, kept on Publishing after Studio's own fix line: marking the title as fine is not a choice of who can see it */
@@ -580,7 +601,7 @@ export function reviewItems(job, docOrVideo, ...rest) {
   /* ---- R40: a policy or rights problem the preflight found ("Try a problem (demo)": simulated, and said so). It needs him and
    *      stops sending, by him or by automation (a locked rule), until he changes the take in Studio (a new version is checked
    *      afresh) or marks it as fine with a reason; Put it back takes it away. ---- */
-  const flags = simFlags(doc, job), back = 'Put it back (the problem menu) takes away this simulated problem.';
+  const flags = simFlags(doc, job), back = 'Its own Put it back takes away only this simulated problem.';
   if (flags.includes('rights_flag')) add('sim-rights', 'rights', 'block', `Rights (simulated problem, demo): the preflight cannot confirm the licence of a picture in take ${t.label}, version ${t.version}. Until you deal with it, nothing is sent, by you or by automation.`,
     `Replace the picture in Studio (a new version), or mark this as fine and say how you hold the licence. ${back}`, studioLink(v, t), true);
   if (flags.includes('policy_flag')) add('sim-policy', 'platform', 'block', yt
@@ -625,7 +646,8 @@ export function reviewItems(job, docOrVideo, ...rest) {
   return items;
 }
 /** R40: the same take and version's upload on the other platform (YouTube ↔ TikTok), the newest not removed, or null. */
-function otherPlatformJob(doc, job) {
+/** The same take and version's job on the other platform (not cancelled), or null. R44: exported for the TikTok commercial hint. */
+export function otherPlatformJob(doc, job) {
   const other = job.platform === 'youtube' ? 'tiktok' : 'youtube';
   return (doc?.publishJobs || []).filter(x => x.id !== job.id && x.videoId === job.videoId && x.platform === other && x.variantId === job.variantId && x.version === job.version && x.status !== 'cancelled')
     .sort((x, y) => (ms(x.createdAt) || 0) - (ms(y.createdAt) || 0)).pop() || null;
@@ -771,7 +793,27 @@ export function keepPrivateWords(job, doc) {
   const at = job.publishAt ? atWords(job.publishAt, doc) : 'its release time';
   if (blocked) return { title: 'Keep it private?', lines: [`Not possible now. ${blocked}`], confirm: '', blocked };
   return { title: 'Keep it private?', confirm: 'Keep it private', blocked: '',
-    lines: [`Tubeline asks YouTube to cancel the release at ${at}. It stays Private: only you can see it, in YouTube Studio.`, ...(demo ? ['Demo: the simulated YouTube answers at once. Nothing was really uploaded.'] : ['Tubeline says it is cancelled once YouTube confirms it.'])] };
+    lines: [`Tubeline asks YouTube to cancel the release at ${at}. It stays Private: only you can see it, in YouTube Studio.`, ...keepPrivateXp(job, doc), ...(demo ? ['Demo: the simulated YouTube answers at once. Nothing was really uploaded.'] : ['Tubeline says it is cancelled once YouTube confirms it.'])] };
+}
+/** R47: what keeping a scheduled YouTube release private does to a planned posting-time experiment on that Short, in the Live
+ *  engine's own words for the Short as it would be afterwards (uploaded privately, no release time): ["Planned experiment on this
+ *  Short: <idea>. Kept private, it has no release time: set its release time on a Saturday or Sunday (US Central (Chicago) time) in
+ *  YouTube Studio to make the change."]. [] when there is none, or the Live engine is not loaded. Pure: nothing is changed. */
+export function keepPrivateXp(job, doc, { now = Date.now() } = {}) {
+  if (!LIVE || !job || !doc || job.platform !== 'youtube' || job.status !== 'scheduled') return [];
+  const xs = (doc.experiments || []).filter(x => x.videoId === job.videoId && (x.platform || 'youtube') === 'youtube' && !['done', 'dropped'].includes(x.status));
+  if (!xs.length) return [];
+  /* the workspace as Keep it private leaves it (store.js cancelJob): this job private, with no release time */
+  const after = { ...doc, publishJobs: (doc.publishJobs || []).map(o => o.id === job.id ? { ...o, status: 'private_done', publishAt: null, cancelledAt: new Date(now).toISOString() } : o),
+    videos: (doc.videos || []).map(v => v.id === job.videoId && v.stage === 'scheduled' ? { ...v, stage: 'approved', scheduledFor: null } : v) };
+  const out = [];
+  for (const x of xs) {
+    let xv = null, how = ''; try { xv = LIVE.experimentView(after, x, { now }); how = xv.how || ''; } catch { xv = null; }
+    /* R49: a change already made (a hook made in its approved take) needs nothing: experimentView's how can still name a Studio step */
+    if (!xv || !how || !LIVE.XP_GOING.includes(xv.status) || xv.made?.state === 'made') continue;
+    out.push(`Planned experiment on this Short: ${xv.title.replace(/[.\s]+$/, '')}. Kept private, it has no release time: ${how.charAt(0).toLowerCase()}${how.slice(1)}`);
+  }
+  return out;
 }
 /** Whether the owner played the approved cut, from what Studio keeps (ui.studioWatched; the same rule as shell.js). */
 function watchedLine(doc, t) {
@@ -897,8 +939,11 @@ export const PROBLEMS = Object.freeze([
   { key: 'policy_flag', label: 'A policy problem shows up', what: 'Simulated: the preflight flags this take as looking like many of your other takes. It needs you and stops sending, by you or by automation, until you change the take in Studio or mark it as fine with a reason. Put it back takes it away.' },
   { key: 'pc_off_tiktok', platform: 'tiktok', label: 'PC off at the TikTok time', what: 'Simulated: the demo moves the TikTok time to now, and it passes with nothing posted (in the live workspace, this happens when the PC is off at that time). The job is Missed; Tubeline asks you and never posts late on its own. The time you set is kept in its log.' }
 ]);
-export const PUT_BACK = Object.freeze({ key: 'put_back', label: 'Put it back', what: 'Undoes a simulated sign-in, channel, rights or policy problem, and takes back a problem that has not happened yet.' });
+export const PUT_BACK = Object.freeze({ key: 'put_back', label: 'Put it back', what: 'Undoes only the simulated problem it names. Anything else you tried stays on until you put it back too.' });
 const ARMED = ['drop_found', 'drop_lost', 'processing_failed'];
+const CONN_PROBLEMS = ['signin_expired', 'wrong_channel'];
+/* R44: a simulated problem's name for the platform it is on (TikTok has accounts, not channels) */
+export const problemName = (key, p) => key === 'wrong_channel' && p === 'tiktok' ? 'Another account is connected' : (PROBLEMS.find(x => x.key === key)?.label || key);
 /* R40: the simulated problems the preflight finds (review items), kept per job, take and version in ui.pubFlags (never on the job:
  * job.problem holds the problem set for an upload step, and both can be on at once). A new version is a new check: its flag is gone. */
 const FLAGS = ['rights_flag', 'policy_flag'];
@@ -909,11 +954,39 @@ export function simFlags(doc, j) {
   const f = doc?.ui?.pubFlags || {};
   return FLAGS.filter(k => { const x = f[flagKey(j, k)]; return !!x && x.variantId === j.variantId && Number(x.version) === Number(j.version); });
 }
-/** Which problems can be tried on this job now: [{key, label, what, ok, why}] plus Put it back when something can be undone. */
+/** R44: the simulated connection problems on one platform now: [{key, jobId, at}]. Each is on only while the connection still
+ *  shows it (the sign-in still expired, another channel or account still connected): a real reconnect by him in Settings ends it,
+ *  and the engine then forgets the note (forgetStale). ui.pubProblem[p] = {status, account, channelId, verifiedChannelId, error,
+ *  lastOkAt, lastTestAt (the connection before any problem), on: {signin_expired | wrong_channel: {jobId, at}}}; a note saved
+ *  before R44 has no `on`, and its problems are read from the connection itself. */
+export function connProblems(doc, p) {
+  if (doc?.mode !== 'demo') return [];
+  const was = doc?.ui?.pubProblem?.[p], c = doc?.connections?.[p] || {}; if (!was || typeof was !== 'object') return [];
+  const on = was.on && typeof was.on === 'object' ? was.on : { signin_expired: {}, wrong_channel: {} };
+  const holds = { signin_expired: c.status === CONN.EXPIRED && was.status !== CONN.EXPIRED, wrong_channel: !!c.channelId && !!was.channelId && c.channelId !== was.channelId };
+  return CONN_PROBLEMS.filter(k => on[k] && holds[k]).map(k => ({ key: k, jobId: on[k].jobId || '', at: on[k].at || '' }));
+}
+/** R44: every simulated problem on this job now, each with its own Put it back: [{key, scope: 'connection'|'step'|'review',
+ *  name, by: 'you'|'demo', back: 'put_back:<key>'}]. A connection problem is listed on the job he tried it on (its platform's
+ *  other jobs show the connection banner, whose Put it back names that job). */
+export function problemsOnJob(doc, j) {
+  if (!j || doc?.mode !== 'demo' || !j.demo) return [];
+  const p = j.platform || 'youtube', out = [];
+  for (const x of connProblems(doc, p).filter(o => !o.jobId || o.jobId === j.id)) out.push({ key: x.key, scope: 'connection', name: problemName(x.key, p), by: 'you', jobId: x.jobId, back: `put_back:${x.key}` });
+  if (ARMED.includes(j.problem)) out.push({ key: j.problem, scope: 'step', name: problemName(j.problem, p), by: armedBy(j), back: `put_back:${j.problem}` });
+  for (const k of simFlags(doc, j)) out.push({ key: k, scope: 'review', name: problemName(k, p), by: 'you', back: `put_back:${k}` });
+  return out;
+}
+/* who set the problem waiting for this upload's step: the demo itself on the example project's first YouTube upload, or he did */
+function armedBy(j) {
+  const l = [...(j?.log || [])].reverse().find(x => /^Simulated problem set for its step\b/.test(String(x?.text || '')));
+  return l && /^Simulated problem set for its step \(demo\): this is the example project/.test(String(l.text)) ? 'demo' : 'you';
+}
+/** Which problems can be tried on this job now: [{key, label, what, ok, why}], then one Put it back for each problem on now
+ *  (key 'put_back:<problem>', its label naming that problem). */
 export function problemOptions(job, doc) {
   const out = PROBLEMS.map(p => { const why = problemWhyNot(job, p.key, doc); return { ...p, ok: !why, why }; });
-  const snap = doc?.ui?.pubProblem, armed = ARMED.includes(job?.problem), flagged = simFlags(doc, job).length > 0;
-  if (snap || armed || flagged) out.push({ ...PUT_BACK, ok: true, why: '' });
+  for (const x of problemsOnJob(doc, job)) out.push({ key: x.back, label: `Put it back: ${x.name}`, what: `Undoes only “${x.name}”${x.scope === 'connection' ? ` on ${SITE[job.platform || 'youtube']}` : ''}. Anything else you tried stays on.`, ok: true, why: '', back: x.key });
   return out;
 }
 function problemWhyNot(j, key, doc) {
@@ -929,22 +1002,29 @@ function problemWhyNot(j, key, doc) {
     if (simFlags(doc, j).includes(key)) return 'It is on now. Put it back takes it away.';
     return '';
   }
+  if (CONN_PROBLEMS.includes(key)) {
+    if (connProblems(doc, j.platform || 'youtube').some(x => x.key === key)) return 'It is on now. Put it back undoes it.';
+    const c = doc.connections?.[j.platform || 'youtube'] || {};
+    const ours = connProblems(doc, j.platform || 'youtube').some(x => x.key === 'signin_expired');
+    if (c.status !== CONN.OK && !ours) return `${SITE[j.platform || 'youtube']} is not connected now, so there is no sign-in or ${j.platform === 'tiktok' ? 'account' : 'channel'} to change.`;
+  }
   return '';
 }
-/** Arm or apply one simulated problem on a job ('put_back' undoes). Returns '' or why not. Problems on a job (drop_found,
- *  drop_lost, processing_failed) wait for the step they belong to; sign-in expired and wrong channel change the demo connection
- *  through ACTIONS.setConnection, and remember the old one (ui.pubProblem) so Put it back can restore it; PC off at the TikTok
- *  time marks a phone job Missed. */
+/** Arm or apply one simulated problem on a job ('put_back:<problem>' undoes only that one; plain 'put_back' undoes the only one
+ *  on, and asks which when there are several). Returns '' or why not. Problems on a job (drop_found, drop_lost,
+ *  processing_failed) wait for the step they belong to; sign-in expired and wrong channel change the demo connection through
+ *  ACTIONS.setConnection, and remember the connection before (ui.pubProblem) so Put it back can restore just that part; PC off at
+ *  the TikTok time marks a phone job Missed. */
 export function tryProblem(store, jobId, key) {
   const doc = store.get(), A = store.ACTIONS, j = jobOf(doc, jobId), P = PROBLEMS.find(p => p.key === key);
-  if (key === PUT_BACK.key) return putBack(store, jobId);
+  if (key === PUT_BACK.key || String(key || '').startsWith(PUT_BACK.key + ':')) return putBack(store, jobId, String(key).slice(PUT_BACK.key.length + 1));
   if (!P) return 'There is no such problem.';
   const why = problemWhyNot(j, key, doc); if (why) return why;
   if (ARMED.includes(key)) { A.patchJob(j.id, { problem: key }, `Simulated problem set for its step: ${P.label.toLowerCase()} (demo).`, 'warn'); return ''; }
   /* R40: a policy or rights problem the preflight finds: a review item that needs him (reviewItems), at once */
   if (FLAGS.includes(key)) {
     A.setUi({ pubFlags: { ...(doc.ui?.pubFlags || {}), [flagKey(j, key)]: { variantId: j.variantId, version: j.version, at: iso(Date.now()) } } });
-    A.patchJob(j.id, {}, `Simulated problem: ${P.label.toLowerCase()} (demo). Nothing is sent while it is open, by you or by automation. Put it back from the problem menu.`, 'warn');
+    A.patchJob(j.id, {}, `Simulated problem: ${P.label.toLowerCase()} (demo). Nothing is sent while it is open, by you or by automation. Its own Put it back takes away only this one.`, 'warn');
     const d = store.get(), j2 = jobOf(d, j.id); if (j2) A.setReviewItems(j.id, reviewItems(j2, d));
     return ''; }
   /* R37: never "missed" while the time he set is still to come: the simulated problem moves the time to now (said in the log, with
@@ -953,33 +1033,60 @@ export function tryProblem(store, jobId, key) {
     const now = Date.now(), set = j.publishAt && ms(j.publishAt) > now ? j.publishAt : '';
     A.patchJob(j.id, { publishAt: iso(now) }, whole(`Simulated problem: ${P.label.toLowerCase()} (demo). The demo moves the TikTok time to now${set ? ` (you set ${atWords(set, doc)})` : ''}, so it passes with nothing posted. In the live workspace this happens when the PC is off at that time.`, 300), 'warn');
     const d = store.get(); missPhone(store, d, jobOf(d, j.id), true, now); return ''; }
-  /* the connection problems */
-  const p = j.platform, c = doc.connections[p];
+  /* the connection problems: the connection before any problem is kept once, and which problems are on (and where he tried them) */
+  const p = j.platform || 'youtube', c = doc.connections[p];
   const snap = { ...(doc.ui?.pubProblem || {}) };
-  if (!snap[p]) snap[p] = { status: c.status, account: c.account, channelId: c.channelId, verifiedChannelId: c.verifiedChannelId, error: c.error, lastOkAt: c.lastOkAt, lastTestAt: c.lastTestAt };
+  const before = connProblems(doc, p).length ? snap[p] : { status: c.status, account: c.account, channelId: c.channelId, verifiedChannelId: c.verifiedChannelId, error: c.error, lastOkAt: c.lastOkAt, lastTestAt: c.lastTestAt, on: {} };
+  const live = Object.fromEntries(connProblems(doc, p).map(x => [x.key, { jobId: x.jobId, at: x.at }]));
+  snap[p] = { ...before, on: { ...live, [key]: { jobId: j.id, at: iso(Date.now()) } } };
   A.setUi({ pubProblem: snap });
   if (key === 'signin_expired') A.setConnection(p, { status: CONN.EXPIRED, error: 'Sign-in expired (simulated for the demo)' }, 'system');
   else if (p === 'youtube') A.setConnection(p, { channelId: SECOND_CHANNEL.id, account: SECOND_CHANNEL.title, verifiedChannelId: '' }, 'system');
   else A.setConnection(p, { channelId: SECOND_TIKTOK.openId, account: SECOND_TIKTOK.account }, 'system');
-  A.patchJob(j.id, {}, `Simulated problem: ${P.label.toLowerCase()} (demo). Put it back from the problem menu.`, 'warn');
+  A.patchJob(j.id, {}, `Simulated problem: ${problemName(key, p).toLowerCase()} (demo). Its own Put it back undoes only this one.`, 'warn');
   return '';
 }
-function putBack(store, jobId) {
-  const doc = store.get(), A = store.ACTIONS, snap = doc.ui?.pubProblem, j = jobOf(doc, jobId); let restored = 0, disarmed = false;
-  if (snap && typeof snap === 'object') {
-    for (const p of Object.keys(snap)) { if (!doc.connections[p] || !snap[p]) continue; A.setConnection(p, { ...snap[p] }, 'system'); restored++; }
-    A.setUi({ pubProblem: null });
+/** R44: Put it back undoes only the problem it names (which = a problem key), and says which, and what is still on. */
+function putBack(store, jobId, which = '') {
+  const doc = store.get(), A = store.ACTIONS, j = jobOf(doc, jobId);
+  if (!j) return 'Pick a video first.';
+  const on = problemsOnJob(doc, j);
+  if (!on.length) return 'Nothing to put back.';
+  if (!which) { if (on.length > 1) return `More than one simulated problem is on (${and(on.map(x => `“${x.name}”`))}): pick which one to put back.`; which = on[0].key; }
+  const x = on.find(o => o.key === which); if (!x) return `“${problemName(which, j.platform)}” is not on for this ${j.platform === 'tiktok' ? 'post' : 'upload'}, so there is nothing to put back.`;
+  const p = j.platform || 'youtube', rest = () => problemsOnJob(store.get(), jobOf(store.get(), j.id)).filter(o => o.key !== which).map(o => `“${o.name}”`);
+  const still = () => { const r = rest(); return r.length ? ` Still on: ${and(r)}.` : ''; };
+  if (x.scope === 'connection') {
+    const snap = { ...(doc.ui?.pubProblem || {}) }, was = snap[p] || {};
+    if (which === 'signin_expired') A.setConnection(p, { status: was.status || CONN.OK, error: was.error || '' }, 'system');
+    else A.setConnection(p, { channelId: was.channelId, account: was.account, verifiedChannelId: was.verifiedChannelId }, 'system');
+    const left = connProblems(store.get(), p).filter(o => o.key !== which);
+    if (left.length) snap[p] = { ...was, on: Object.fromEntries(left.map(o => [o.key, { jobId: o.jobId, at: o.at }])) }; else delete snap[p];
+    A.setUi({ pubProblem: Object.keys(snap).length ? snap : null });
+    A.patchJob(j.id, {}, `Put back (demo): “${x.name}” is undone${which === 'signin_expired' ? `: the ${SITE[p]} sign-in is as it was` : `: ${SITE[p]} is connected to ${was.account || 'your ' + (p === 'tiktok' ? 'account' : 'channel')} again`}.${still()}`, 'info');
+    return '';
   }
-  if (j && ARMED.includes(j.problem)) { A.patchJob(j.id, { problem: '' }, 'Simulated problem taken back before it happened (demo).', 'info'); disarmed = true; }
-  if (j && restored) A.patchJob(j.id, {}, 'Put back (demo): the connection is as it was.', 'info');
+  if (x.scope === 'step') { A.patchJob(j.id, { problem: '' }, `Put back (demo): “${x.name}” is taken back before it happened.${still()}`, 'info'); return ''; }
   /* R40: the simulated policy or rights problem on this job is taken away, and its review says so at once */
-  const fl = doc.ui?.pubFlags || {}, mine = j ? Object.keys(fl).filter(k => k.startsWith(`${j.id}:`)) : [], had = j ? simFlags(doc, j) : [];
-  if (mine.length) {
-    A.setUi({ pubFlags: Object.fromEntries(Object.entries(fl).filter(([k]) => !mine.includes(k))) });
-    if (had.length) { A.patchJob(j.id, {}, `Put back (demo): ${and(had.map(k => `“${PROBLEMS.find(p => p.key === k)?.label || k}”`))} taken away.`, 'info');
-      const d = store.get(), j2 = jobOf(d, j.id); if (j2 && PUB_OPEN.includes(j2.status)) A.setReviewItems(j.id, reviewItems(j2, d)); }
+  const fl = doc.ui?.pubFlags || {};
+  A.setUi({ pubFlags: Object.fromEntries(Object.entries(fl).filter(([k]) => k !== flagKey(j, which))) });
+  A.patchJob(j.id, {}, `Put back (demo): “${x.name}” is taken away.${still()}`, 'info');
+  const d = store.get(), j2 = jobOf(d, j.id); if (j2 && PUB_OPEN.includes(j2.status)) A.setReviewItems(j.id, reviewItems(j2, d));
+  return '';
+}
+/** R44: a simulated connection problem whose connection no longer shows it (he reconnected or signed in again in Settings) is
+ *  forgotten by the engine, so no leftover note says it is still on. */
+function forgetStale(api) {
+  const doc = api.get(), snap = doc?.ui?.pubProblem; if (!snap || typeof snap !== 'object') return;
+  const next = {}; let changed = false;
+  for (const p of Object.keys(snap)) {
+    const on = connProblems(doc, p);
+    if (!on.length) { changed = true; continue; }
+    const was = snap[p], keep = Object.fromEntries(on.map(o => [o.key, { jobId: o.jobId, at: o.at }]));
+    if (!was.on || Object.keys(was.on).length !== on.length) changed = true;
+    next[p] = { ...was, on: keep };
   }
-  return restored || disarmed || had.length ? '' : 'Nothing to put back.';
+  if (changed) api.ACTIONS.setUi({ pubProblem: Object.keys(next).length ? next : null });
 }
 
 /* ---------- the engine ---------- */
@@ -1007,6 +1114,7 @@ const autoMem = newMem();
 /** One tick: review, move, automate. now is a time in ms (selfCheck passes a fake clock). */
 function tick(api, now = Date.now(), mem = autoMem) {
   if (!api.get()) return;
+  forgetStale(api);
   reviewAll(api);
   approvalsAll(api, now);
   zoneWatch(api, mem);
@@ -1932,6 +2040,28 @@ export function platformRecord(doc, videoId) {
   }
   return out;
 }
+/** R44: what pressing Try again does to the copies on the platform, in ONE true sentence read from platformRecord (the retry
+ *  dialog said both "puts another copy on YouTube" and "this does not make a second copy"). It counts the copies of this take and
+ *  version that arrived (and the ones YouTube could not process, which stay in YouTube Studio), and the uploads of other takes,
+ *  versions or demo records that stay as they are. studio: false leaves out the Studio copies (a screen that lists them already).
+ *  '' for a job that cannot be tried again. */
+export function retryCopyWords(doc, jobId, { studio = true } = {}) {
+  const j = jobOf(doc, jobId); if (!j || j.action === 'phone') return '';
+  const rec = platformRecord(doc, j.videoId), e = rec.entries.find(x => x.jobId === j.id); if (!e) return '';
+  const p = j.platform || 'youtube', P = SITE[p], { cur } = uploadLog(j), last = cur.tries[cur.tries.length - 1];
+  const others = rec.out.filter(x => x.platform === p && x.jobId !== j.id && x.status !== 'phone').length;
+  const besides = others ? `, beside ${others === 1 ? 'the 1 other upload' : `the ${others} other uploads`} of this project on ${P} (other takes, versions or demo records), which stay as they are` : '';
+  const left = e.leftovers.filter(x => x.version === j.version).length;
+  const ok = e.copies - left;   // copies of this version that arrived and were processed
+  const lead = last?.sent && last.arrived === false ? `Tubeline checked ${p === 'tiktok' ? 'your TikTok account' : 'your channel'}: attempt ${last.n} did not arrive, so`
+    : last && last.procFailed ? `YouTube could not process attempt ${last.n}, so`
+    : last && (last.stopped || !last.sent) ? `Attempt ${last.n} stopped before the file was sent, so`
+    : 'So';
+  const now = ok > 0 ? `there ${ok === 1 ? 'is already 1 copy' : `are already ${ok} copies`} of this version on ${P}, and trying again adds 1 more`
+    : `trying again puts 1 copy of this version on ${P}`;
+  const inStudio = studio && left ? ` (${left === 1 ? 'the copy YouTube could not process stays' : `the ${left} copies YouTube could not process stay`} in your YouTube Studio list until you delete ${left === 1 ? 'it' : 'them'} there)` : '';
+  return `${lead} ${now}${inStudio}${besides}.`;
+}
 /** R37: the heading over a video's uploads: "Already out" only for ones that arrived; one still being sent (or being checked) is
  *  "on its way", never "already out". items: platformRecord entries, or shell.js jobsOut rows (read by their record: a jobsOut
  *  row's own `going` also counts a scheduled release, which is already on YouTube). */
@@ -2609,7 +2739,11 @@ export async function selfCheck() {
       ok(c0.kind === 'same' && c0.severity === 'block' && c0.same.some(x => x.jobId === 'pub_d3') && f0?.severity === SEVERITY.BLOCK && f0.message === w0.message && f0.fix === w0.fix
         && /is word for word the title of another upload sent to /.test(f0.message) && !/shares most/.test(f0.message) && w0.placeholder === TITLES.SAME_PLACEHOLDER && w0.fix.startsWith(TITLES.SAME_FIX)
         && cn.kind === 'near' && /^The title shares most of its words with “/.test(TITLES.titleWords(cn).message) && !/word for word/.test(TITLES.titleWords(cn).message),
-        `R40: case and punctuation differences count as word for word, in Studio's own finding (${f0?.message})`); }
+        `R40: case and punctuation differences count as word for word, in Studio's own finding (${f0?.message})`);
+      /* R44: a near match says in one sentence why it is "Needs you" or "Look at this", from the judge's own severity and share */
+      const nw = nearWhy(cn), lo = { ...cn, severity: 'warn', near: { ...cn.near, o: 0.4 } }, hi = { ...cn, severity: 'block', near: { ...cn.near, o: 0.75 } };
+      ok(new RegExp(`^${cn.severity === 'block' ? 'Needs you' : 'Look at this'}, not `).test(nw) && /^Needs you, not “Look at this”: the two titles share 75% of their main words, and Tubeline asks you to decide only at 60% or more, whichever take or copy the other title belongs to\.$/.test(nearWhy(hi))
+        && /^Look at this, not “Needs you”: the two titles share 40% of their main words/.test(nearWhy(lo)) && nearWhy(c0) === '' && nearWhy(hi).length + 75 <= 300, `R44: why a near title needs him or is only to look at, in one sentence (${nw})`); seen.lines.push(nw); }
     /* 1. approve the Moon take A, stage YouTube */
     ok(A.approveTake('vid_d6', takeA().id) === '', 'the example take A is approved in the scratch copy');
     /* R39: turning automation on names each take approved before then that it leaves to him, said before he turns it on */
@@ -2674,6 +2808,28 @@ export async function selfCheck() {
     ok(J(yj).status === 'held' && /sign-in has expired \(simulated\)/.test(J(yj).holdReason) && item(yj, 'conn')?.go === '#/settings/connections', `expired sign-in holds, with a way to Settings, Connections (${J(yj).holdReason})`);
     tryProblem(api, yj, 'put_back'); run(1);
     ok(J(yj).status === 'ready' && D().connections.youtube.status === CONN.OK, 'sign-in put back: ready again');
+    /* R44: Put it back undoes only the problem it names. Both connection problems on at once: each one restores only its own part
+     * of the connection, and says so; a step problem is taken back on its own; a note is shown only on its job and platform */
+    { ok(tryProblem(api, yj, 'signin_expired') === '' && tryProblem(api, yj, 'wrong_channel') === '' && tryProblem(api, yj, 'drop_lost') === '', 'R44: sign-in, channel and a step problem all on at once'); run(1);
+      const po = problemOptions(J(yj), D()).filter(x => x.key.startsWith('put_back:')).map(x => x.label);
+      ok(po.length === 3 && po.includes('Put it back: Sign-in expires') && po.includes('Put it back: Another channel is connected') && po.includes('Put it back: Connection drops, the upload did not arrive'),
+        `R44: one Put it back per problem, each naming its problem (${po.join(' | ')})`);
+      const tk = D().publishJobs.find(j => j.platform === 'tiktok' && j.videoId === J(yj).videoId) || { ...J(yj), id: 'x', platform: 'tiktok' };
+      ok(!problemsOnJob(D(), { ...tk, problem: '' }).length && !problemsOnJob(D(), { ...J(yj), id: 'other-job', problem: '' }).length, 'R44: the notes show only on the job (and platform) they were tried on');
+      ok(tryProblem(api, yj, 'put_back:signin_expired') === '' && D().connections.youtube.status === CONN.OK && D().connections.youtube.channelId === SECOND_CHANNEL.id && J(yj).problem === 'drop_lost'
+        && /^Put back \(demo\): “Sign-in expires” is undone: the YouTube sign-in is as it was\. Still on: “Another channel is connected” and “Connection drops, the upload did not arrive”\.$/.test(lastLine(J(yj))),
+        `R44: Put it back (sign-in) undoes only the sign-in, and says what is still on (${lastLine(J(yj))})`); seen.lines.push(lastLine(J(yj)));
+      ok(tryProblem(api, yj, 'put_back:drop_lost') === '' && !J(yj).problem && D().connections.youtube.channelId === SECOND_CHANNEL.id && /^Put back \(demo\): “Connection drops, the upload did not arrive” is taken back before it happened\. Still on: “Another channel is connected”\.$/.test(lastLine(J(yj))),
+        `R44: Put it back (step) takes back only that problem (${lastLine(J(yj))})`); seen.lines.push(lastLine(J(yj)));
+      ok(tryProblem(api, yj, 'put_back:wrong_channel') === '' && D().connections.youtube.channelId === DEMO_CHANNEL.id && D().connections.youtube.verifiedChannelId === DEMO_CHANNEL.id && !D().ui.pubProblem
+        && /^Put back \(demo\): “Another channel is connected” is undone: YouTube is connected to Pocket Physics \(demo\) again\.$/.test(lastLine(J(yj))), `R44: Put it back (channel) restores the channel and its confirmation (${lastLine(J(yj))})`);
+      ok(tryProblem(api, yj, 'put_back') === 'Nothing to put back.' && tryProblem(api, yj, 'put_back:signin_expired') !== '', 'R44: nothing left to put back is said');
+      run(1);
+      /* a real reconnect (he signs in again in Settings) ends the simulated problem: its note is forgotten by the engine's next run */
+      tryProblem(api, yj, 'signin_expired'); run(1);
+      A.setConnection('youtube', { status: CONN.OK, error: '', lastOkAt: iso(Date.now()) }); ok(!problemsOnJob(D(), J(yj)).length, 'R44: after a real reconnect the note is gone at once');
+      run(1); ok(!D().ui.pubProblem && !problemOptions(J(yj), D()).some(x => x.key.startsWith('put_back')), 'R44: and the engine forgets it on its next run'); run(1);
+      ok(J(yj).status === 'ready', 'R44: ready again after the reconnect'); }
 
     /* 4. effect words */
     A.setPublishFields(yj, { publishAt: iso(Date.now() + 3 * 864e5) });
@@ -2997,10 +3153,16 @@ export async function selfCheck() {
     let refused2 = false;
     for (let i = 0; i < 20 && J(bj.id).status !== 'failed'; i++) { run(1); if (J(bj.id).status === 'uncertain' && !refused2) refused2 = A.retryJob(bj.id) !== ''; }
     ok(refused2 && J(bj.id).status === 'failed' && /did not arrive/.test(J(bj.id).error) && J(bj.id).failedStep === 'uploading', `uncertain, checked, not there: failed with retry allowed (${J(bj.id).error})`);
+    /* R44: the retry's words about copies are one true sentence (never "another copy" beside "no second copy") */
+    { const rw = retryCopyWords(D(), bj.id); seen.lines.push(rw);
+      ok(/^Tubeline checked your channel: attempt 1 did not arrive, so trying again puts 1 copy of this version on YouTube\.$/.test(rw) && !/another copy|second copy/.test(rw), `R44: retry words after a lost upload (${rw})`); }
     ok(A.retryJob(bj.id) === '' && J(bj.id).attempts === 2 && J(bj.id).status === 'uploading', 'try again: a normal retry, attempt 2');
     ok(tryProblem(api, bj.id, 'processing_failed') === '', 'processing failure armed');
     for (let i = 0; i < 20 && J(bj.id).status !== 'failed'; i++) run(1);
     ok(J(bj.id).status === 'failed' && J(bj.id).failedStep === 'processing' && /could not be processed \(simulated\)/.test(J(bj.id).error) && /YouTube Studio/.test(J(bj.id).error), 'YouTube could not process the file (simulated); the copy stays in YouTube Studio');
+    { const rw = retryCopyWords(D(), bj.id), rn = retryCopyWords(D(), bj.id, { studio: false }); seen.lines.push(rw);
+      ok(/^YouTube could not process attempt 2, so trying again puts 1 copy of this version on YouTube \(the copy YouTube could not process stays in your YouTube Studio list until you delete it there\)\.$/.test(rw)
+        && !/YouTube Studio/.test(rn) && !/another copy|second copy|does not make/.test(rw), `R44: retry words after YouTube could not process it (${rw})`); }
     const key = J(bj.id).idempotencyKey;
     ok(A.retryJob(bj.id) === '' && J(bj.id).status === 'uploading' && J(bj.id).attempts === 3, 'try again uploads it again');
     /* R38: a reload while YouTube processes it: the record says so and what was checked after the reload, and it waits for its next
@@ -3383,7 +3545,9 @@ export async function selfCheck() {
       ok(!!aj && aj.variantId === tk(V, 1).id && PUB_OPEN.includes(aj.status), `R40: automation set up take B's review and waits (${aj?.status})`);
       await sleep(); A.pauseAutomation('Self check: R40'); run(1); await sleep();
       okStudio(V, 2); ok(A.approveTake(V, tk(V, 2).id) === '', 'R40: take C approved while automation is paused'); run(1);
-      const view = (await import('./views/publishing.js')).default, el = document.createElement('div'), snap = JSON.stringify(D());
+      /* a copy of the view of its own (the query makes a separate module), so the Publishing page open in this tab keeps its own
+       * state, store and listeners: drawing and destroying the shared one left the open page deaf to his answers until he moved on */
+      const view = (await import('./views/publishing.js?publish-selfcheck')).default, el = document.createElement('div'), snap = JSON.stringify(D());
       /* drawn in the page (hidden), as the router draws it: the view paints only into a connected element */
       el.hidden = true; document.body.append(el); let txt = '';
       try { view.render(el, { store: api, params: [V], query: { p: 'youtube' }, toast() {}, go() {} }); await Promise.resolve(); txt = el.textContent; } finally { view.destroy?.(); el.remove(); }
@@ -3416,13 +3580,18 @@ export async function selfCheck() {
         `R40: a rights problem shows up at once and blocks sending (${item(yt, 'sim-rights')?.message})`);
       ok(tryProblem(api, yt, 'policy_flag') === '' && item(yt, 'sim-policy')?.severity === SEVERITY.BLOCK && item(yt, 'sim-policy').source === SOURCES.inauthentic && /YouTube's policy on inauthentic content/.test(item(yt, 'sim-policy').message)
         && tryProblem(api, tt, 'policy_flag') === '' && /TikTok keeps unoriginal or reused material out of the For You feed/.test(item(tt, 'sim-policy')?.message || '') && item(tt, 'sim-policy').source === SOURCES.ttAiLabel
-        && problemOptions(J(yt), D()).some(x => x.key === 'put_back' && x.ok), `R40: a policy problem, in each platform's own cited words (${item(tt, 'sim-policy')?.message})`);
+        && problemOptions(J(yt), D()).some(x => x.key === 'put_back:policy_flag' && x.ok && x.label === 'Put it back: A policy problem shows up'), `R40: a policy problem, in each platform's own cited words (${item(tt, 'sim-policy')?.message})`);
       seen.items.push(...items(yt), ...items(tt));
       /* marked as fine with a reason: it no longer blocks, and goes out on his word (listed with what he approves) */
       const rsv = A.resolveReviewItem(yt, 'sim-rights', 'I drew this picture myself');
       ok(rsv && item(yt, 'sim-rights').resolved && !needsYou(J(yt), D()).some(r => r.id === 'sim-rights') && needsYou(J(yt), D()).some(r => r.id === 'sim-policy')
         && onWordLines(J(yt), D()).some(l => /^Rights \(simulated problem, demo\): .*Marked as fine by you\. Your reason: “I drew this picture myself”$/.test(l)), 'R40: a rights problem marked as fine with his reason stops blocking and is listed with what goes out on his word');
-      ok(tryProblem(api, yt, 'put_back') === '' && !item(yt, 'sim-rights') && !item(yt, 'sim-policy') && /^Put back \(demo\): “A rights problem shows up” and “A policy problem shows up” taken away\.$/.test(lastLine(J(yt)))
+      /* R44: with two on, a plain Put it back asks which; each Put it back undoes only the one it names, and says what is still on */
+      ok(/^More than one simulated problem is on \(“A rights problem shows up” and “A policy problem shows up”\): pick which one to put back\.$/.test(tryProblem(api, yt, 'put_back')) && !!item(yt, 'sim-rights') && !!item(yt, 'sim-policy'),
+        'R44: a plain Put it back with two problems on asks which, and changes nothing');
+      ok(tryProblem(api, yt, 'put_back:rights_flag') === '' && !item(yt, 'sim-rights') && !!item(yt, 'sim-policy') && /^Put back \(demo\): “A rights problem shows up” is taken away\. Still on: “A policy problem shows up”\.$/.test(lastLine(J(yt)))
+        && !!item(tt, 'sim-policy'), `R44: Put it back (rights) takes away only the rights problem, on this job only (${lastLine(J(yt))})`); seen.lines.push(lastLine(J(yt)));
+      ok(tryProblem(api, yt, 'put_back:rights_flag') !== '' && tryProblem(api, yt, 'put_back:policy_flag') === '' && !item(yt, 'sim-policy') && /^Put back \(demo\): “A policy problem shows up” is taken away\.$/.test(lastLine(J(yt)))
         && tryProblem(api, tt, 'put_back') === '' && !item(tt, 'sim-policy') && !D().ui.pubFlags?.[`${yt}:rights_flag`], `R40: Put it back takes the simulated problems away (${lastLine(J(yt))})`);
       /* b. automation waits on a rights problem, and sends once he has dealt with it */
       const V = 'vid_auto2', wins = [0, 1, 2, 3, 4, 5, 6].flatMap(day => [9, 13, 17, 21].map(hour => ({ day, hour })));
@@ -3462,6 +3631,20 @@ export async function selfCheck() {
         `R40: commercial content on beside YouTube's No is asked on both reviews (${pmY?.message} | ${pmT2?.message})`);
       ok(A.resolveReviewItem(tt, 'paid-match', 'Only the TikTok version mentions my own guide') && item(tt, 'paid-match').resolved, 'R40: he can mark the difference as fine, with his reason');
       seen.items.push(...items(yt), ...items(tt)); }
+    /* R47: Keep it private on a Short with a planned posting-time experiment says what to do so it can still run (the Live engine's
+     *      own words for the Short as it is afterwards); with no experiment it says nothing more, and nothing is changed */
+    { LIVE = LIVE || await import('./live-demo.js');
+      const K = scratchDoc(), KD = () => K, kj = (K.publishJobs || []).find(o => o.status === 'scheduled' && o.platform === 'youtube');
+      if (!kj) ok(false, 'R47: a scheduled YouTube upload to keep private');
+      else {
+        const before = JSON.stringify(KD()), none = keepPrivateXp(kj, KD());
+        const dx = { ...KD(), experiments: [...(KD().experiments || []), { id: 'xp_r47', videoId: kj.videoId, platform: 'youtube', status: 'planned', hypothesis: 'Shorts that go out on a weekday may get more views at 24 hours',
+          change: { field: 'timing', from: '', to: 'go out on a weekday' }, metric: 'views', age: '24h', createdFrom: { videoId: '', driverId: 'weekday:weekday' }, zone: '', baseline: {} }] };
+        const kx = keepPrivateXp(kj, dx), kl = keepPrivateWords(kj, dx).lines;
+        ok(!none.length && kx.length === 1 && /^Planned experiment on this Short: .+\. Kept private, it has no release time: set its release time on a weekday, Monday to Friday \(.+ time\) in YouTube Studio to make the change\.$/.test(kx[0])
+          && kl.includes(kx[0]) && JSON.stringify(KD()) === before, `R47: Keep it private says what a planned posting-time experiment needs (${kx[0]})`);
+        seen.lines.push(...kx);
+      } }
   } catch (e) { fail.push('selfCheck stopped: ' + (e?.stack || e)); }
   return { ok: !fail.length, pass, fail };
 }

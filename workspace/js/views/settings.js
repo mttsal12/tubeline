@@ -7,8 +7,9 @@ import { html, raw, esc, dialog, $, when, demoBadge } from '../ui.js';
 import { SETUP_FIELDS, MODE } from '../contracts.js';
 import { learnedPreferences, suggestFirst, goodVoices } from '../production-demo.js';
 import { fieldValue, profileDetail, missingFields, whyFor, finishedBefore, answerHtml } from '../richard.js';
-import { connWhen, ytConfirmed, automationState, AUTO_STOPPED, autoWaiting, pausedLeft, windowWords, hourWords, DAY_NAMES, zoneWords, relTime, cadenceOwn, TIKTOK_APP_RULE, ytConfirmedBy, autoConnFix, autoStatusHtml, jobTakeWords, capWeekWords } from '../shell.js';
+import { connWhen, unconfirmedWhy, ytConfirmed, automationState, AUTO_STOPPED, autoWaiting, pausedLeft, windowWords, hourWords, DAY_NAMES, zoneWords, relTime, cadenceOwn, TIKTOK_APP_RULE, ytConfirmedBy, autoConnFix, autoStatusHtml, jobTakeWords, capWeekWords } from '../shell.js';
 import * as PUB from '../publish-demo.js';
+import * as LE from '../live-demo.js';
 import { fieldInputs, wireField, readField, focusIn, connectionBlock, wireConnections, usedInHtml, hasRealDraft, liveDraft, putDraft, wireDraft, snapVals, restoreForm, isDraftWrite, changedPart, disconnect } from './setup.js';
 
 let editing = '';            // the field being edited inline, kept across store repaints
@@ -85,8 +86,13 @@ function confirmedBox(d) {
   if (c.by !== 'example') return '<p class="rs-msg rs-ok"><strong>Confirmed:</strong> this is the channel Tubeline will upload to. Every upload checks it again.</p>';
   return `<div class="rs-msg rs-warn" role="group" aria-label="Confirm the channel"><p><strong>Marked as the right channel in the demo's example data, not by you.</strong> Tubeline will only ever upload here. Is it your channel?</p><div class="rs-row"><button type="button" class="btn btn-primary rs-sm" data-verify="yes" data-k="verify-yes">Yes, this is my channel</button><button type="button" class="btn btn-ghost rs-sm" data-verify="no" data-k="verify-no">No, use another</button></div></div>`;
 }
+/* R48: after a reconnect the channel must be confirmed again (setup.js clears it on purpose): the box says why, in shell.js
+ * unconfirmedWhy's words, the same reason the top bar and Overview give */
+const ASK_CHANNEL = /(<p><strong>Is this the right channel\?<\/strong> Tubeline will only ever upload here\.)(<\/p>)/;
 function connCard(d, provider) {
-  const card = nameConnButtons(connectionBlock(d, provider)).replace(WHEN_LINE, (m, a, b) => a + connWhen(d.connections[provider], d) + b).replace(provider === 'youtube' ? CHECKED : /$^/, () => confirmedBox(d)), use = CONN_FOR[provider]?.(d) || '';
+  const un = provider === 'youtube' ? unconfirmedWhy(d) : null;
+  const card = nameConnButtons(connectionBlock(d, provider)).replace(WHEN_LINE, (m, a, b) => a + connWhen({ provider, ...d.connections[provider] }, d) + b).replace(provider === 'youtube' ? CHECKED : /$^/, () => confirmedBox(d))
+    .replace(un ? ASK_CHANNEL : /$^/, (m, a, b) => `${a} ${un.html}${b}`), use = CONN_FOR[provider]?.(d) || '';
   const at = card.lastIndexOf('<div class="rs-row">');
   return at > 0 ? card.slice(0, at) + use + card.slice(at) : card + use;
 }
@@ -215,6 +221,128 @@ function learnedHtml(d) {
 let auErr = '';                       // why "Turn automation on" was refused, kept across repaints until it can start
 let auPainted = '';                   // the Automation section as last painted: a publishing step that changes nothing here repaints nothing
 const auNew = { day: 2, hour: 17 };   // the window being added (Tuesday, 5 pm), kept across repaints
+/* Wave 5: Live's "Use this window" opens #/settings/automation?window=<day>-<hour> (day 0 = Sunday … 6 = Saturday, hour 0-23, in
+ * his time zone). It only fills in the window being added (auNew) and says so; nothing is saved until he presses Add this window.
+ * Opening the page changes no data. auPrefill = {day, hour, from} while the filled-in window is still the one in the boxes. */
+let auPrefill = null;
+const DAY_KEYS = { sun: 0, mon: 1, tue: 2, wed: 3, thu: 4, fri: 5, sat: 6 };
+/** "2-17", "tue-17" or "tuesday-17" -> {day, hour}, or null. */
+export function parseWindowParam(x) {
+  const m = /^\s*([a-z]+|\d)\s*[-:]\s*(\d{1,2})\s*$/i.exec(String(x || '')); if (!m) return null;
+  const day = /^\d$/.test(m[1]) ? Number(m[1]) : DAY_KEYS[m[1].slice(0, 3).toLowerCase()], hour = Number(m[2]);
+  return Number.isInteger(day) && day >= 0 && day <= 6 && Number.isInteger(hour) && hour >= 0 && hour <= 23 ? { day, hour } : null;
+}
+/** R46: a saved window that is one of Live's estimated windows NOW says so, with what it rests on, worked out again on every paint
+ *  by the Live engine's own rule (windowFromLive; the same words as the note that filled it in). Nothing about where a window came
+ *  from is saved, so a window he picked himself that happens to match is said as matching, never as "from Live". '' otherwise. */
+function liveWin(d, w) {
+  let fl = null; try { fl = LE.windowFromLive(d, { day: w.day, hour: w.hour, platform: 'youtube' }); } catch (e) { console.warn('Live engine: window', e); return ''; }
+  if (fl?.ok) return `Matches Live now. ${fl.words}.`;
+  return noLongerLive(d, w);
+}
+/* R48: after a change of time zone a saved window that matched Live's estimate in the zone before silently lost its "Matches Live now"
+ * note, though the save preview had said so. It now says it no longer matches, and what Live suggests now, in the engine's own words
+ * (postingWindows and windowFromLive, worked out again on every paint; nothing is saved by showing it). The zone before is the one he
+ * saved over (ui.zoneWas, written when he pressed Save), else the engine's own record of the change (publish-demo.js "automation.zone"). */
+function zoneBefore(d) {
+  const z = d.profile?.timezone, w = d.ui?.zoneWas;
+  if (w && typeof w === 'object' && w.to === z && w.from && w.from !== z) return w.from;
+  const e = [...(d.audit || [])].reverse().find(x => x.action === 'automation.zone');
+  const m = e && /^zone:(.+)>(.+)$/.exec(e.target || '');
+  return m && m[2] === z && m[1] !== z ? m[1] : '';
+}
+function noLongerLive(d, w) {
+  const from = zoneBefore(d); if (!from) return '';
+  let before = null, now = null;
+  try { before = LE.postingWindows(d, { platform: 'youtube', zone: from }).windows.find(x => x.oneClick && x.day === w.day && x.hour === w.hour) || null; now = LE.postingWindows(d, { platform: 'youtube' }).windows.filter(x => x.oneClick); } catch (e) { console.warn('Live engine: posting windows', e); return ''; }
+  if (!before) return '';
+  const same = now.filter(x => x.videoId && x.videoId === before.videoId), list = same.length ? same : now;
+  const say = (x) => `${x.words}, from ${x.n === 1 ? '1 YouTube Shorts upload' : `${x.n} YouTube Shorts uploads`} on ${DAY_NAMES[x.night ?? x.day]}s`;
+  return `No longer matches Live's estimate: it matched in ${zoneLabel(from)} time, before you changed your time zone. ${list.length ? `In ${zoneWords(d)} time Live now suggests ${list.map(say).join('; ')} (RICHARD's estimate).` : `Live suggests no window in ${zoneWords(d)} time now.`}`;
+}
+/** The note under the boxes while a window from Live is filled in: what it is, and that it is not saved. */
+function prefillHtml(d) {
+  const w = auPrefill; if (!w) return '';
+  /* R45: a TikTok time is never turned into an automation window (automation posts to YouTube Shorts only): said, nothing filled in */
+  if (w.refused) return html`<p class="rs-msg rs-warn au-prefill" id="au-prefill" role="status" data-k="au-prefill"><strong>${w.refused}</strong> Pick a day and time yourself if you want one.</p>`;
+  if (w.day !== auNew.day || w.hour !== auNew.hour) return '';
+  const a = d.automation, z = zoneWords(d), have = a.windows.some(x => x.day === w.day && x.hour === w.hour);
+  /* the window is looked up again with Live's own rule (live-demo.js windowFromLive): its platform and n come from there, not the link */
+  let fl = null; try { fl = w.from === 'live' ? LE.windowFromLive(d, { day: w.day, hour: w.hour, platform: 'youtube' }) : null; } catch (e) { console.warn('Live engine: window', e); }
+  const src = fl?.ok ? `Filled in from Live: ${fl.words}` : w.from === 'live' ? `Filled in from a link from Live (${fl?.why || 'not one of RICHARD\'s estimated windows now'})` : 'Filled in from the link you followed';
+  return html`<p class="rs-msg ${have ? 'rs-ok' : ''} au-prefill" id="au-prefill" role="status" data-k="au-prefill"><strong>${have ? `${windowWords(w)} is already one of your posting windows.` : fl?.ok ? `${src}. Times are ${z} time.` : `${src}: ${windowWords(w)}, ${z} time.`}</strong>
+    ${have ? ' Nothing to add.' : ` It is not saved: press Add this window to add it${a.windows.length ? ' to your windows' : ''}, or pick another day and time.${a.enabled ? '' : ' Posting windows are used only by automation, which is off.'}`}</p>`;
+}
+/* ---- a change of time zone (Wave 5, Wave 4 leftover): how the posting windows move ----
+ * Windows are clock times in his time zone (publish-demo.js nextWindow). Saving another zone keeps the clock times, so each window
+ * moves to a different moment. While he picks a zone in "Time zone", Settings says how, before he saves; Live's recommended windows
+ * are worked out in his time zone too. */
+const zfmt = new Map();
+function zoneParts(t, zone) {
+  let f = zfmt.get(zone);
+  if (!f) { f = new Intl.DateTimeFormat('en-US', { timeZone: zone, weekday: 'short', hour: 'numeric', minute: '2-digit', hourCycle: 'h23' }); zfmt.set(zone, f); }
+  const o = {}; for (const x of f.formatToParts(new Date(t))) o[x.type] = x.value;
+  return { day: ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'].indexOf(o.weekday), hour: Number(o.hour) % 24, minute: Number(o.minute) };
+}
+/** The next moment a window happens in a zone (ms), or null. */
+function nextIn(w, zone, now = Date.now()) {
+  const t0 = Math.floor(now / 9e5) * 9e5;
+  for (let i = 0; i < 4 * 24 * 8; i++) { const t = t0 + i * 9e5, p = zoneParts(t, zone); if (p.day === w.day && p.hour === w.hour && p.minute === 0) return t; }
+  return null;
+}
+const clockWords = (p) => p.minute ? `${((p.hour + 11) % 12) + 1}:${String(p.minute).padStart(2, '0')} ${p.hour < 12 ? 'am' : 'pm'}` : hourWords(p.hour);
+const zoneLabel = (z) => { try { return zoneWords({ profile: { timezone: z } }); } catch { return String(z || '').replace(/_/g, ' '); } };
+/** What saving zone `to` does to the posting windows (null when it is the same zone or not a real zone):
+ *  {head, saved: [lines], savedLead, live: {lead, was, now, note}, tail}. R45: the saved windows keep their clock times, so each
+ *  one is said as the moment it becomes in the zone he has now ("Saturdays at 5 pm London time is Saturday 11 am Chicago time"), and
+ *  one that is one of Live's estimated windows now says it stops being one. Live's estimated windows are NOT the same windows moved:
+ *  the engine (live-demo.js postingWindows) works them out again from when each upload went out, read in the new zone, so uploads can
+ *  fall on another day and the days regroup; both lists are given with how many uploads each rests on. */
+export function zoneMove(d, to) {
+  const from = d.profile.timezone; if (!to || !from || to === from) return null;
+  try { new Intl.DateTimeFormat('en-US', { timeZone: to }); } catch { return null; }
+  const F = zoneLabel(from), T = zoneLabel(to), ws = sortWins(d.automation?.windows || []);
+  const head = `If you save ${T} time:`;
+  /* Live's estimated windows, from the engine's one rule, worked out in each zone */
+  let live = { lead: 'Live\'s recommended posting windows (RICHARD\'s estimate) are worked out in your time zone, so they would be worked out again.', was: [], now: [], note: '' };
+  let liveNow = [];
+  try {
+    const W0 = LE.postingWindows(d), W1 = LE.postingWindows(d, { zone: to }); liveNow = W0.windows;
+    /* R47: the uploads a window rests on are counted by the day the engine gives them (w.night; R48: their calendar day, dayOfWeek,
+     * so w.night is always w.day). Said in Live's own words ("from 4 YouTube Shorts uploads on Saturdays",
+     * as windowFromLive and Live's card say it), so Settings and Live can never give the same uploads two different days. */
+    const say = (w) => `${w.words}${w.n ? `, from ${w.n === 1 ? '1 YouTube Shorts upload' : `${w.n} YouTube Shorts uploads`} on ${DAY_NAMES[w.night ?? w.day]}s` : `, a guess: no YouTube Shorts uploads on ${DAY_NAMES[w.night ?? w.day]}s`}`;
+    const was = W0.windows.map(say), now = W1.windows.map(say);
+    if (was.length && now.length) {
+      const same = was.join('|') === now.join('|');
+      live = same ? { lead: 'Live\'s recommended posting windows (RICHARD\'s estimate) stay the same:', was, now: [], note: '' }
+        : { lead: `Live's recommended posting windows (RICHARD's estimate) are worked out again from when each upload went out, read in ${T} time. They are not your windows moved: an upload can fall on another day there, so the days and how many uploads each rests on change.`,
+          was, now, note: '' };
+    }
+  } catch (e) { console.warn('Live engine: posting windows', e); }
+  const saved = ws.map(w => { const t = nextIn(w, from); if (t == null) return '';
+    const back = nextIn(w, to), p = back == null ? null : zoneParts(back, from), same = p && p.day === w.day && p.hour === w.hour && !p.minute;
+    const wasLive = liveNow.some(x => x.oneClick && x.day === w.day && x.hour === w.hour);
+    return same ? `${windowWords(w)} is the same moment in both zones.`
+      : `${windowWords(w)} stays ${windowWords(w)}, now ${T} time: that is ${DAY_NAMES[p.day]} ${clockWords(p)} ${F} time, not ${hourWords(w.hour)}.${wasLive ? ` It is one of Live's estimated windows in ${F} time, so the time Live estimated is no longer the one used.` : ''}`; }).filter(Boolean);
+  return { head, from: F, to: T, saved, savedLead: ws.length ? `Your posting windows keep their clock times, so each one goes out at a different moment:` : 'You have no posting windows yet, so none move.',
+    live, tail: `Every time in the workspace is shown in ${T} time. Uploads already scheduled keep their moment.` };
+}
+/** zoneMove in one paragraph of plain words ('' when nothing moves). */
+export function zoneMoveWords(d, to) {
+  const z = zoneMove(d, to); if (!z) return '';
+  const L = z.live, lw = L.now.length ? ` In ${z.from} time: ${L.was.join('; ')}. In ${z.to} time: ${L.now.join('; ')}.` : L.was.length ? ` ${L.was.join('; ')}.` : '';
+  return [z.head, z.savedLead, ...z.saved, L.lead + lw, z.tail].join(' ');
+}
+/** zoneMove as markup for the note under Time zone (every word escaped). */
+function zoneMoveHtml(d, to) {
+  const z = zoneMove(d, to); if (!z) return '';
+  const ul = (a) => a.length ? `<ul class="rs-tz-list">${a.map(x => `<li>${esc(x)}</li>`).join('')}</ul>` : '';
+  const L = z.live;
+  return `<strong>${esc(z.head)}</strong> ${esc(z.savedLead)}${ul(z.saved)}<span class="rs-tz-p">${esc(L.lead)}</span>`
+    + (L.now.length ? `<span class="rs-tz-p">Now, in ${esc(z.from)} time:</span>${ul(L.was)}<span class="rs-tz-p">In ${esc(z.to)} time:</span>${ul(L.now)}` : ul(L.was))
+    + `<span class="rs-tz-p">${esc(z.tail)}</span>`;
+}
 const PER_WEEK = [1, 2, 3, 4, 5, 6, 7, 10, 14];
 const SPEND_RUN = [0, 1, 2, 5, 10, 20, 50], SPEND_MONTH = [0, 10, 20, 40, 50, 100, 200];
 const DAY_ORDER = [1, 2, 3, 4, 5, 6, 0];   // Monday first, as the week is counted
@@ -323,7 +451,7 @@ function automationHtml(d) {
     : y?.status === 'error' ? html`<p class="au-val">${y.account || 'Your channel'}: the YouTube connection has a problem</p><p class="rs-small">${a.enabled ? 'Automation sends nothing until it is sorted out.' : 'Automation can start only once it is sorted out.'} <a href="#/settings/connections">Open Connections</a></p>`
     : !y || y.status !== 'connected' ? html`<p class="au-val">YouTube is not connected.</p><p class="rs-small">${a.enabled ? 'Automation sends nothing until' : 'Automation can start only once'} your channel is connected and confirmed. <a href="#/settings/connections">Open Connections</a></p>`
     : confirmed ? html`<p class="au-val">${y.account}${raw(demo ? ' <span class="chip chip-demo"><i aria-hidden="true"></i>Demo channel</span>' : '')}</p><p class="rs-small">${ytConfirmedBy(d).by === 'owner' ? 'Confirmed by you as the right channel.' : ytConfirmedBy(d).by === 'example' ? 'Marked as the right channel in the demo\'s example data, not by you.' : 'Confirmed as the right channel.'} It is the only place automation sends to.${raw(ytConfirmedBy(d).by === 'example' ? ' <a href="#/settings/connections">Confirm it yourself in Connections</a>' : '')}</p>`
-    : html`<p class="au-val">${y.account || 'The connected channel'}, not confirmed yet</p><p class="rs-small">${a.enabled ? 'Automation sends nothing' : 'Automation cannot start'} until you confirm it is the right channel. <a href="#/settings/connections">Confirm it in Connections</a></p>`;
+    : html`<p class="au-val">${y.account || 'The connected channel'}, not confirmed yet</p><p class="rs-small">${unconfirmedWhy(d) ? `${unconfirmedWhy(d).words} ` : ''}${a.enabled ? 'Automation sends nothing' : 'Automation cannot start'} until you confirm it is the right channel. <a href="#/settings/connections">Confirm it in Connections</a></p>`;
   const otherHtml = other && !s.stopped ? html`<p class="rs-msg rs-warn">YouTube is now connected to a different channel from the one automation was turned on for. Automation never sends to a different channel on its own: turn it off and on again to use this one.</p>` : '';
   const wins = sortWins(a.windows);
   const opt = (v, label, sel) => `<option value="${esc(String(v))}"${sel ? ' selected' : ''}>${esc(label)}</option>`;
@@ -356,13 +484,15 @@ function automationHtml(d) {
         <fieldset class="au-wins" aria-describedby="au-wins-h"><legend class="rs-label">Posting windows</legend>
           <p class="rs-small" id="au-wins-h">When automation may set a Short to go public, in your time zone (${z}). It uses the next free one.</p>
           ${raw(wins.length ? html`<ul class="au-list au-winlist">${wins.map(w => { const i = a.windows.findIndex(x => x.day === w.day && x.hour === w.hour);
-            return raw(html`<li><span>${windowWords(w)}</span><button type="button" class="btn btn-quiet rs-sm" data-au-delwin="${i}" data-k="au-delwin-${w.day}-${w.hour}" aria-label="Remove the window ${windowWords(w)}">Remove</button></li>`); })}</ul>`
+            const lw = liveWin(d, w);
+            return raw(html`<li><span>${windowWords(w)}${raw(lw ? html`<span class="rs-small au-winfrom" style="display:block">${lw}</span>` : '')}</span><button type="button" class="btn btn-quiet rs-sm" data-au-delwin="${i}" data-k="au-delwin-${w.day}-${w.hour}" aria-label="Remove the window ${windowWords(w)}">Remove</button></li>`); })}</ul>`
             : html`<p class="rs-small au-none">No windows yet.</p>`)}
           <div class="au-add">
             <label for="au-day" class="sr-only">Day</label><select id="au-day" name="day" data-k="au-day">${raw(DAY_ORDER.map(n => opt(n, DAY_NAMES[n] + 's', n === auNew.day)).join(''))}</select>
             <label for="au-hour" class="sr-only">Time</label><select id="au-hour" name="hour" data-k="au-hour">${raw(Array.from({ length: 24 }, (_, h) => opt(h, 'at ' + hourWords(h), h === auNew.hour)).join(''))}</select>
-            <button type="button" class="btn btn-ghost rs-sm" data-au-addwin data-k="au-addwin"${a.windows.length >= 21 ? ' disabled' : ''}>Add this window</button>
+            <button type="button" class="btn btn-ghost rs-sm" data-au-addwin data-k="au-addwin"${a.windows.length >= 21 ? ' disabled' : ''}${raw(auPrefill ? ' aria-describedby="au-prefill"' : '')}>Add this window</button>
           </div>
+          ${raw(prefillHtml(d))}
         </fieldset>
         <label for="au-maxrun">At most each time it runs</label>
         <select id="au-maxrun" name="maxPerRun" data-k="au-maxrun">${raw([1, 2, 3].map(n => opt(n, `${n} ${n === 1 ? 'upload' : 'uploads'}`, n === a.maxPerRun)).join(''))}</select>
@@ -419,17 +549,34 @@ function practiceHtml(d) {
     <p class="rs-small" style="margin:0">${copies.length ? `${copies.length} of 3 practice copies made.` : 'Up to 3 practice copies.'}${left <= 0 && !open ? ' To try again after that, reset the demo data below.' : ''}</p>
   </div>`;
 }
+/** The address keeps no ?window= once the filled-in window is added or changed, so a reload does not fill it in again. */
+function dropWindowParam() {
+  const [h, q] = location.hash.split('?'); if (!q) return;
+  const sp = new URLSearchParams(q); if (!sp.has('window')) return;
+  /* R46: everything Live's "Use this window" link put in the address goes with it (it kept "?platform=youtube&n=4") */
+  ['window', 'from', 'platform', 'n'].forEach(k => sp.delete(k)); const rest = sp.toString();
+  history.replaceState(history.state, '', h + (rest ? '?' + rest : ''));
+}
 /** Wire the section (called once per paint). */
 function wireAutomation(sec, { store, toast }) {
   const A = store.ACTIONS, f = $('[data-au-form]', sec);
   if (!f) return;
   f.addEventListener('change', (e) => {
     const t = e.target, a = store.get().automation;
-    if (t.name === 'day' || t.name === 'hour') { auNew[t.name] = Number(t.value); return; }   // the window being added: saved with Add this window
+    if (t.name === 'day' || t.name === 'hour') {   // the window being added: saved with Add this window
+      auNew[t.name] = Number(t.value);
+      const n = sec.querySelector('#au-prefill'); if (n && auPrefill && (auPrefill.day !== auNew.day || auPrefill.hour !== auNew.hour)) { auPrefill = null; dropWindowParam(); n.remove(); sec.querySelector('[data-k="au-addwin"]')?.removeAttribute('aria-describedby'); }
+      return; }
     if (['perWeek', 'maxPerRun', 'spendPerRunMax', 'spendPerMonthMax'].includes(t.name)) {
       const n = Number(t.value); if (n === a[t.name]) return;
-      A.setAutomation({ [t.name]: n }, 'owner');
-      toast(`Saved: ${({ perWeek: `at most ${capShorts(n)}`, maxPerRun: `at most ${n} each time it runs`, spendPerRunMax: `spend limit per run ${dollars(n).toLowerCase()}`, spendPerMonthMax: `spend limit per month ${dollars(n).toLowerCase()}` })[t.name]}.`, { kind: 'ok' });
+      const why = A.setAutomation({ [t.name]: n }, 'owner');
+      /* R47: the store's line says only which setting changed ("Changed automation: perWeek"); this one says what it is now (Overview
+       * shows the two as this one row, as for "Ask me first") */
+      const z = zoneWords(store.get()), LIMIT_LINE = { perWeek: `Set automation's weekly limit: at most ${capShorts(n)} (Monday to Sunday, ${z} time)`,
+        maxPerRun: `Set automation's limit per run: at most ${n} each time it runs`, spendPerRunMax: `Set automation's spend limit per run: ${dollars(n).toLowerCase()}`,
+        spendPerMonthMax: `Set automation's spend limit per month: ${dollars(n).toLowerCase()}` };
+      if (!why) A.logAudit('owner', 'automation.named', t.name, LIMIT_LINE[t.name], '#/settings/automation');
+      toast(why || `Saved: ${({ perWeek: `at most ${capShorts(n)}`, maxPerRun: `at most ${n} each time it runs`, spendPerRunMax: `spend limit per run ${dollars(n).toLowerCase()}`, spendPerMonthMax: `spend limit per month ${dollars(n).toLowerCase()}` })[t.name]}.`, { kind: why ? 'warn' : 'ok' });
     }
   });
   $('[data-au-stand]', sec)?.addEventListener('change', (e) => {
@@ -516,11 +663,22 @@ function automationClick(b, el, ctx) {
   if (b.matches('[data-au-addwin]')) {
     const w = { day: auNew.day, hour: auNew.hour };
     if (a.windows.some(x => x.day === w.day && x.hour === w.hour)) { toast(`${windowWords(w)} is already a window.`); return true; }
-    A.setAutomation({ windows: [...a.windows, w] }, 'owner'); toast(`Added: ${windowWords(w)}.`, { kind: 'ok' }); back('au-addwin'); return true;
+    const fromLive = auPrefill && auPrefill.day === w.day && auPrefill.hour === w.hour, src = fromLive ? auPrefill.from : ''; auPrefill = null; dropWindowParam();
+    /* R47: the activity names the window and where it came from. The store's line says only "Changed automation: windows"; this one,
+     * right after it, says which window, in his time zone, and, when Live filled it in, Live's own words for the estimate it rests on
+     * (windowFromLive, worked out again now: the same words as the note that filled it in). Overview shows the two as this one row. */
+    let fl = null; try { fl = src === 'live' ? LE.windowFromLive(d, { day: w.day, hour: w.hour, platform: 'youtube' }) : null; } catch (e) { console.warn('Live engine: window', e); }
+    const line = fl?.ok ? `Added a posting window from Live's estimate (“Use this window”): ${fl.words.replace(/^RICHARD's estimated posting window: /, '')}. Times are ${z} time`
+      : `Added a posting window: ${windowWords(w)}, ${z} time${fromLive ? src === 'live' ? `. It was filled in from a link from Live, but it is not one of RICHARD's estimated windows now` : '. It was filled in from the link you followed' : ''}`;
+    const why = A.setAutomation({ windows: [...a.windows, w] }, 'owner');
+    if (!why) A.logAudit('owner', 'automation.named', 'windows', line, '#/settings/automation');
+    toast(why || `Added: ${windowWords(w)}${fromLive ? ', the window filled in from Live' : ''}.`, { kind: why ? 'warn' : 'ok' }); back('au-addwin'); return true;
   }
   if (b.dataset.auDelwin != null) {
     const i = Number(b.dataset.auDelwin), w = a.windows[i]; if (!w) return true;
-    A.setAutomation({ windows: a.windows.filter((_, j) => j !== i) }, 'owner'); toast(`Removed: ${windowWords(w)}.`, { kind: 'ok' }); back('au-day'); return true;
+    const why = A.setAutomation({ windows: a.windows.filter((_, j) => j !== i) }, 'owner');
+    if (!why) A.logAudit('owner', 'automation.named', 'windows', `Removed a posting window: ${windowWords(w)}, ${z} time`, '#/settings/automation');
+    toast(why || `Removed: ${windowWords(w)}.`, { kind: why ? 'warn' : 'ok' }); back('au-day'); return true;
   }
   if (b.matches('[data-au-on]')) {
     const miss = auMissing(d);
@@ -692,7 +850,7 @@ function render(el, ctx) {
   const rows = SETUP_FIELDS.map(f => {
     const val = fieldValue(p, f.k);
     if (editing === f.k) return `<li class="rs-sum-row rs-editing"><form class="rs-form rs-field" data-field="${f.k}" aria-label="Edit ${esc(f.label)}" novalidate>
-        <h3>${esc(f.label)}</h3><p class="rs-small">${esc(whyFor(f.k))}</p><p class="rs-msg rs-draft" data-draft-note role="status" hidden></p>${fieldInputs(f.k, p)}
+        <h3>${esc(f.label)}</h3><p class="rs-small">${esc(whyFor(f.k))}</p><p class="rs-msg rs-draft" data-draft-note role="status" hidden></p>${fieldInputs(f.k, p)}${f.k === 'timezone' ? '<p class="rs-msg rs-tz-note" data-tz-note role="status" aria-live="polite" hidden></p>' : ''}
         <p class="rs-msg rs-warn" id="rs-err-${f.k}" data-field-err role="alert"${fieldErr?.k === f.k ? '' : ' hidden'}>${fieldErr?.k === f.k ? esc(fieldErr.text) : ''}</p>
         <div class="rs-row"><button class="btn btn-primary rs-sm" type="submit" data-k="save">Save</button><button class="btn btn-ghost rs-sm" type="button" data-cancel data-k="cancel">Cancel</button></div></form></li>`;
     return `<li class="rs-sum-row"><div><h3>${esc(f.label)}</h3><p class="rs-val">${answerHtml(d, f.k, missing)}</p>${usedInHtml(f.k)}${hasRealDraft(d, f.k) ? '<p class="rs-small rs-draft-hint"><strong>Not saved yet:</strong> you started changing this answer. Press Edit to finish or discard it.</p>' : ''}</div>
@@ -748,6 +906,11 @@ function render(el, ctx) {
     if (draft) { restoreForm(form, { vals: draft.vals }); const n = $('[data-draft-note]', form); n.hidden = false;
       n.innerHTML = '<span>This shows the change you started earlier. It is not saved as your answer until you press Save.</span> <button type="button" class="btn btn-ghost rs-sm" data-discard data-k="discard">Discard it</button>'; }
     wireDraft(form, store, k0, base);
+    /* Wave 5: picking another time zone says, before Save, how the posting windows move (and that Live's windows follow it) */
+    const tzNote = $('[data-tz-note]', form);
+    if (tzNote) { const show = () => { let z = ''; try { const rf = readField('timezone', form); z = rf.error ? '' : rf.patch?.timezone || ''; } catch { z = ''; }   // one Save would refuse says nothing here
+        const w = zoneMoveHtml(store.get(), z); if (tzNote._w !== w) { tzNote._w = w; tzNote.innerHTML = w; } tzNote.hidden = !w; };
+      form.addEventListener('change', show); form.addEventListener('input', show); show(); }
     form.addEventListener('submit', (e) => { e.preventDefault(); const k = form.dataset.field, { patch, error, focus } = readField(k, form);
       if (error) { fieldErr = { k, text: error }; const m = $('[data-field-err]', form); if (m) { m.textContent = error; m.hidden = false; } else toast(error, { kind: 'warn' });
         const g = focus && focus.matches?.('fieldset') ? focus : null; if (g) { g.setAttribute('aria-describedby', m?.id || ''); g.setAttribute('aria-invalid', 'true'); }
@@ -757,7 +920,11 @@ function render(el, ctx) {
        * as there, pressing Save on an answer as it was records nothing and says so */
       const p0 = store.get().profile, changed = changedPart(patch, p0, k);
       editing = ''; fieldErr = null; form.dataset.done = '1'; putDraft(store, k, null); leaveDeep(k);
-      if (changed) { A.setProfile(changed, 'owner', profileDetail(changed, p0, 'Set')); toast('Saved.', { kind: 'ok' }); }
+      if (changed) { const zw = changed.timezone ? zoneMoveWords(store.get(), changed.timezone) : '';
+        A.setProfile(changed, 'owner', profileDetail(changed, p0, 'Set'));
+        /* R48: the zone he saved over, so a posting window that matched Live there can say it no longer does (noLongerLive) */
+        if (changed.timezone && p0.timezone && changed.timezone !== p0.timezone) A.setUi({ zoneWas: { from: p0.timezone, to: changed.timezone, at: new Date().toISOString() } });
+        toast(zw && (store.get().automation.windows || []).length ? `Saved. Your posting windows keep their clock times, now in ${zoneLabel(changed.timezone)} time. See Settings, Automation.` : 'Saved.', { kind: 'ok' }); }
       else { render(el, { ...ctx, _painted: true }); toast('No change to save.'); }
       const back = () => { const b = $(`[data-k="edit-${k}"]`, el); if (b && document.activeElement !== b) keepPlace(el, k, before, b); };
       back(); requestAnimationFrame(back); });
@@ -841,6 +1008,9 @@ function render(el, ctx) {
         form.closest('li')?.scrollIntoView({ block: 'start' }); keepPlace(el, q, null, pick || form);
         return;
       }
+      /* Wave 5: a window filled in from Live: show it with its Add button focused, so one press adds it */
+      const add = auPrefill && sk === 'automation' ? el.querySelector('[data-k="au-addwin"]') : null;
+      if (add) { (el.querySelector('.au-wins') || add).scrollIntoView({ block: 'center' }); add.focus({ preventScroll: true }); return; }
       const btn = q ? el.querySelector(`[data-k="edit-${q}"]`) : null, row = btn?.closest('li'), t = row || el.querySelector('#rs-' + sk); if (!t) return;
       t.scrollIntoView({ block: row ? 'center' : 'start' }); (btn || t).focus({ preventScroll: true });
     }, 0);
@@ -867,7 +1037,13 @@ const view = {
   render(el, ctx) {
     mounted = { el, ctx };
     /* a new visit: no answer open, except the one a deep link (#/settings/answer/<question>) asks to change (R27) */
-    editing = deepAnswer(ctx.params); fieldErr = null; auErr = ''; el._html = ''; render(el, ctx);
+    editing = deepAnswer(ctx.params); fieldErr = null; auErr = '';
+    /* Wave 5: ?window=<day>-<hour> (Live's "Use this window") fills in the window being added; nothing is saved */
+    const pw = ctx.params?.[0] === 'automation' ? parseWindowParam(ctx.query?.window) : null;
+    const pf = String(ctx.query?.platform || 'youtube'), ref = pw && pf !== 'youtube' ? LE.windowFromLive(ctx.store.get(), { ...pw, platform: pf }) : null;
+    auPrefill = !pw ? null : ref && !ref.ok ? { ...pw, from: 'live', refused: ref.why } : { ...pw, from: ctx.query.from || 'live' };
+    if (pw && !auPrefill.refused) { auNew.day = pw.day; auNew.hour = pw.hour; }
+    el._html = ''; render(el, ctx);
     /* R40: what the Automation section says also changes with time alone (a release time passing, the next window, "Last ran …"):
      * every few seconds while this page is open it is worked out again, and the page repainted only if that section changed */
     clearInterval(auTick); auTick = setInterval(() => { const m = mounted; if (!m?.el.isConnected) return;

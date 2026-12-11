@@ -5,15 +5,16 @@
  * vertical videos only (owner, 2026-12-07), so Overview never loads ../source/data.js. Times count calendar days in the
  * owner's time zone (shell.js relTime), and where a video goes and how long it runs comes from shell.js videoTarget.
  */
-import { html, raw, esc, chip, demoBadge, thumb, when, num, money, pct, delta, tz } from '../ui.js';
-import { ICONS, videoCover, coverWords, videoFormat, videoTarget, answerWords, platformWords, outTitle, outTitleNote, titleOwn, titleOwnHtml, approvalWatch, afterSeeds, inSentence, cadenceOwn, cadenceFilledWords, channelSnapshot, numbersHold, holdSentence, videoBucket, ago, relTime, zoneWords, dayNumber, dayStart, isQueued, isOpenDraft, draftLink, queueCounts, videoChip, videoRowLink, attention, firstSetupOpen, approvedChecks, approvedWaiting, makingNow, seedDraft, blockingProviders, nextUpload, latestRefresh, uploadHold, waitingUploads, STAGE_WORDS, VSTAGE_WORDS, VIS_WORDS,
+import { html, raw, esc, chip, demoBadge, thumb, when, num, money, pct, delta, tz, dialog } from '../ui.js';
+import { ICONS, videoCover, coverWords, videoFormat, videoTarget, answerWords, platformWords, outTitle, outTitleNote, titleOnYouTube, titleWas, titleOwn, titleOwnHtml, approvalWatch, afterSeeds, inSentence, cadenceOwn, cadenceFilledWords, channelSnapshot, numbersHold, holdSentence, videoBucket, ago, relTime, zoneWords, dayNumber, dayStart, isQueued, isOpenDraft, draftLink, queueCounts, videoChip, videoRowLink, attention, firstSetupOpen, approvedChecks, approvedWaiting, makingNow, seedDraft, blockingProviders, nextUpload, latestRefresh, relSpan, uploadHold, waitingUploads, STAGE_WORDS, VSTAGE_WORDS, VIS_WORDS,
   nextUploads, automationState, AUTO_STOPPED, autoWaiting, pausedLeft, jobFor, jobStateWords, windowWords, PUB_WORDS, PROVIDER_WORDS,
-  jobIsCurrent, jobTake, jobVersionWords, jobCover, jobCoverWords, jobOnWord, jobOnWordHtml, jobsOut, earlierOut, placeLines, stillGoing, approvedTake,
-  plainZones, snapChannel, sendTargets, autoConnFix, isAutoJob, autoStatusHtml, titleShared, uploadName, approvalGoneWords, approvedPlaceStates, placeProblemNext, autoNext, jobTakeWords, capWeekWords } from '../shell.js';
+  jobIsCurrent, prevPeriod, jobTake, jobVersionWords, jobCover, jobCoverWords, jobOnWord, jobOnWordHtml, jobsOut, earlierOut, placeLines, stillGoing, approvedTake,
+  plainZones, snapChannel, liveFreshness, sendTargets, autoConnFix, isAutoJob, autoStatusHtml, titleShared, uploadName, approvalGoneWords, approvedPlaceStates, placeProblemNext, autoNext, jobTakeWords, capWeekWords } from '../shell.js';
 import { PLATFORM_NAMES } from '../contracts.js';
 import { STAGES, VIDEO_STAGE, SETUP_FIELDS, CONN } from '../contracts.js';
 import { demoWorkspace } from '../fixtures.js';
 import { seedFor, estimate as productionEstimate, requestState, requestParts, takeStatusWords } from '../production-demo.js';
+import * as LE from '../live-demo.js';
 
 const DAY = 864e5;
 /** Two titles that read the same (case, quotes and spaces aside). */
@@ -169,7 +170,9 @@ function bandHtml(doc, na) {
 /** R24: the thing "Your next step" shows is not listed here again (it repeated the red box word for word): matched by what
  *  it is about (shell.js attention() `about`, nextAction `about`), and the count says how many OTHER things need him. */
 function attentionHtml(doc, na) {
-  const all = attention(doc).filter(i => !firstSetupOpen(doc) || i.icon !== 'plug');   // connections are part of the first setup until it is finished
+  /* connections still to make are part of the first setup until it is finished; R45: a sign-in that expired (or a connection with a
+   * problem) is not a setup step, so it is listed even then: it stops the numbers and the uploads now */
+  const all = attention(doc).filter(i => !firstSetupOpen(doc) || i.icon !== 'plug' || (i.key === 'connect' && i.kind === 'bad'));
   const items = na?.about ? all.filter(i => i.about !== na.about) : all, shown = items.length < all.length;
   const n = items.length, sub = n ? `${n}${shown ? ' more' : ''} ${n === 1 ? 'thing' : 'things'}${shown ? ' after your next step above' : ''}${n > 1 ? ', most urgent first' : ''}`
     : shown ? 'Nothing else besides your next step above' : 'All clear';
@@ -194,7 +197,9 @@ function upFacts(doc, u) {
   const j = u.job, demo = !!(j?.demo || u.video?.demo), D = demo ? ' (demo)' : '', at = u.at ? `${when(u.at, doc)} (${relTime(u.at, doc)})` : '';
   if (u.kind === 'scheduled') {
     const conn = doc.connections?.youtube?.status === 'connected';
-    return { chip: [`Scheduled on YouTube${D}`, 'ok'], when: at, vis: 'Private now. YouTube makes it public at that time by itself; this page and your PC can be off.',
+    /* R44 (Wave 4 leftover): in the demo nothing is on YouTube: the simulated YouTube releases it only while this page is open (the
+     * Schedule confirm dialog's own words, publish-demo.js), never "this page and your PC can be off" */
+    return { chip: [`Scheduled on YouTube${D}`, 'ok'], when: at, vis: demo ? `Private now. ${SIM_RELEASE}.` : 'Private now. YouTube makes it public at that time by itself; this page and your PC can be off.',
       note: [j?.auto ? 'Scheduled by Tubeline (automation).' : '', demo ? 'Demo record: nothing is really on YouTube, so there is no link.' : '', !conn && !demo ? 'YouTube is not connected, so to keep it private, do that in YouTube Studio.' : ''].filter(Boolean).join(' ') };
   }
   if (u.kind === 'moving') { const [w, k] = PUB_WORDS[j.status] || [j.status, 'info'];
@@ -292,6 +297,9 @@ function uploadHtml(doc) {
     <a class="small" href="#/publishing">Open Publishing</a>
   </section>`;
 }
+/* R44: a demo release scheduled on the simulated YouTube happens only while this page is open (the Schedule dialog's words) */
+const SIM_RELEASE = 'Demo: the simulated YouTube makes it public only while this page is open';
+const simRelease = (u) => u.kind === 'scheduled' && !!(u.job?.demo || u.video?.demo);
 function upCompactHtml(doc) {
   const rows = upRows(doc), first = rows.find(u => u.kind);
   /* R39: with several approved takes for one place, the first is named and the rest counted (the card above lists each) */
@@ -299,12 +307,12 @@ function upCompactHtml(doc) {
   /* R37: a title another project shares is named with its project (practice copies of the example) */
   const named = (u) => { if (u.p === 'tiktok') return u.video.title; const ti = u.job?.title || outTitle(u.video); return titleShared(doc, u.video, ti) ? `${ti} (project “${u.video.title}”)` : ti; };
   const line = (u) => { const f = upFacts(doc, u); if (!f) return `${u.name}: ${none(u)}`;
-    return `${u.name}: ${named(u)} · ${f.when || f.chip[0]} · ${f.chip[0]}`; };
+    return `${u.name}: ${named(u)} · ${f.when || f.chip[0]} · ${f.chip[0]}${simRelease(u) ? `. ${SIM_RELEASE}` : ''}`; };
   const demo = rows.some(u => u.job?.demo || u.video?.demo);
   const words = rows.map(line);
   return html`<a class="card up-mini" href="${first ? `#/publishing/${first.video.id}?p=${first.p}` : '#/publishing'}" aria-label="Next upload. ${words.join('. ')}. Times in ${zoneWords(doc)} time.">
     <span class="k">Next upload${raw(demo ? ' · <span class="chip chip-demo"><i aria-hidden="true"></i>Demo data</span>' : '')}</span>
-    ${raw(rows.map(u => { const f = upFacts(doc, u); return html`<span class="s"><strong>${u.name}:</strong> ${f ? `${named(u)} · ${f.when || ''}${f.when ? ' · ' : ''}${f.chip[0]}` : none(u)}</span>`; }).join(''))}</a>`;
+    ${raw(rows.map(u => { const f = upFacts(doc, u); return html`<span class="s"><strong>${u.name}:</strong> ${f ? `${named(u)} · ${f.when || ''}${f.when ? ' · ' : ''}${f.chip[0]}${simRelease(u) ? `. ${SIM_RELEASE}` : ''}` : none(u)}</span>`; }).join(''))}</a>`;
 }
 /* ---------- automation at a glance (Wave 4): off, on with its next posting window, or paused ---------- */
 function autoHtml(doc) {
@@ -378,7 +386,11 @@ function weekHtml(doc) {
   const item = (r) => { const v = r.v, ytE = r.es.filter(e => e.p === 'youtube'), t0 = ytE.find(e => e.j)?.j?.title || (ytE.length ? outTitle(v) : v.title), other = ytE.filter(e => e.j && e.j.title && e.j.title !== t0);
     /* R37: a title another project shares (a practice copy) is named with its project */
     const proj = ytE.length && titleShared(doc, v, t0) ? html`<span class="xs faint" style="display:block">Project “${v.title}”</span>` : '';
-    return raw(html`<li><a href="#/publishing/${v.id}${r.es[0]?.p ? `?p=${r.es[0].p}` : ''}">${t0}</a>${raw(proj)}${r.es.map(e => raw(html`<span class="xs faint" style="display:block">${entry(v, e)}${other.includes(e) ? ` · posted as “${e.j.title}”` : ''}</span>`))}${raw(!r.es.some(e => e.j) && v.demo ? html`<span class="xs faint" style="display:block">Demo record</span>` : '')}</li>`); };
+    /* R47: a YouTube title he changed and marked as made is the one it carries now (shell.js titleOnYouTube, as Live, Studio and
+     * Publishing name it), with the one it went out with beside it */
+    const tw = ytE.some(e => e.j) ? titleWas(doc, v) : null, shown = tw ? tw.to : t0;
+    const was = tw ? html`<span class="xs faint" style="display:block">Title changed on YouTube Shorts ${when(tw.at, doc)} (you marked it as made): ${tw.words}</span>` : '';
+    return raw(html`<li><a href="#/publishing/${v.id}${r.es[0]?.p ? `?p=${r.es[0].p}` : ''}">${shown}</a>${raw(was)}${raw(proj)}${r.es.map(e => raw(html`<span class="xs faint" style="display:block">${entry(v, e)}${other.includes(e) ? ` · posted as “${e.j.title}”` : ''}</span>`))}${raw(!r.es.some(e => e.j) && v.demo ? html`<span class="xs faint" style="display:block">Demo record</span>` : '')}</li>`); };
   return html`<section class="card stack ov-week" aria-labelledby="ov-wk" data-slot="week">
     <div class="sec-h"><h2 id="ov-wk" style="font-size:var(--fs-lg)">Uploads this week</h2>${raw(w.rows.some(r => r.v.demo) ? demoBadge() : '')}</div>
     <p class="xs faint">${range} · ${zoneWords(doc)} · each video counts once, wherever it went</p>
@@ -445,42 +457,78 @@ function queueHtml(doc) {
   return html`<section class="sec" aria-labelledby="ov-q">
     <div class="sec-h"><div><h2 id="ov-q">Production queue</h2><div class="sub">${subline}</div>${raw(open.some(v => !['scheduled', 'published'].includes(v.stage)) ? html`<div class="sub">Videos not sent anywhere yet follow your answer to “Where you post and how long”: “${answerWords(doc)}”.</div>` : '')}</div><div class="right">${raw(list.some(v => v.demo) ? demoBadge() : '')}<a class="btn btn-ghost btn-sm" href="#/studio">Open Studio</a></div></div>
     ${raw(list.length ? html`<div class="rows">${list.map(v => { const [w, k] = rowChip(v), lk = videoRowLink(doc, v); return raw(html`<a class="row" href="${lk.href}">${raw(videoCover(v))}
-      <span><span class="row-t">${outTitle(v)}</span>${raw(outTitleNote(v) ? html`<span class="row-s" style="display:block">${outTitleNote(v)}</span>` : '')}<span class="row-s" style="display:block">${sub(v)}</span></span>
+      <span><span class="row-t">${titleOnYouTube(doc, v)}</span>${raw(titleNoteHtml(doc, v))}<span class="row-s" style="display:block">${sub(v)}</span></span>
       <span class="row-end">${raw(lk.label ? html`<span class="small row-cta">${lk.label}</span>` : '')}${raw(chip(w, k))}${raw(ICONS.chev.replace('<svg', '<svg class="chev"'))}</span></a>`); })}</div>`
       : html`<div class="card empty"><p>No videos in production. Ideas from Research become videos here.</p></div>`)}
   </section>`;
 }
-/* Short videos: views, how much of each video people watched, subscribers and watch time. No click-through rate:
- * Shorts are mostly swiped to in a feed, not clicked from a thumbnail. */
-const METRICS = [
-  { k: 'views', label: 'Views', v: m => m.views, p: m => m.viewsPrev, f: num },
-  { k: 'avgViewPct', label: 'Average viewed', v: m => m.avgViewPct, p: m => m.avgViewPctPrev, f: pct, points: true },
-  { k: 'subscribers', label: 'Subscribers gained', v: m => m.subscribersGained, p: m => m.subscribersPrev, f: num },
-  { k: 'watchHours', label: 'Watch hours', v: m => m.watchHours, p: m => m.watchHoursPrev, f: num }
-];
-export function deltaWords(cur, prev, points) {
-  if (cur == null || prev == null) return { cls: 'flat', text: 'No earlier period to compare', icon: '' };
-  if (points) { const d = Math.round((cur - prev) * 10) / 10; return d === 0 ? { cls: 'flat', text: 'Same as previous 28 days', icon: '' } : { cls: d > 0 ? 'up' : 'down', text: `${d > 0 ? 'Up' : 'Down'} ${Math.abs(d)} points vs previous 28 days`, icon: d > 0 ? ICONS.arrowUp : ICONS.arrowDown }; }
-  const d = delta(cur, prev); if (d == null) return { cls: 'flat', text: 'No earlier period to compare', icon: '' };
-  const r = Math.round(d); return r === 0 ? { cls: 'flat', text: 'Same as previous 28 days', icon: '' } : { cls: r > 0 ? 'up' : 'down', text: `${r > 0 ? 'Up' : 'Down'} ${Math.abs(r)}% vs previous 28 days`, icon: r > 0 ? ICONS.arrowUp : ICONS.arrowDown };
+/** R47: the line under a Short's name in a list: a YouTube title he changed (and marked as made) says so, with the title it went
+ *  out with ("was …") and its project; otherwise the approved take's title note (shell.js outTitleNote). */
+function titleNoteHtml(doc, v) {
+  const tw = titleWas(doc, v);
+  if (tw) return html`<span class="row-s" style="display:block">Its title on YouTube Shorts since you marked your change as made (${when(tw.at, doc)}) · ${tw.words}${v.title !== tw.to && v.title !== tw.from ? ` · project “${v.title}”` : ''}</span>`;
+  return outTitleNote(v) ? html`<span class="row-s" style="display:block">${outTitleNote(v)}</span>` : '';
 }
+/* join: the old METRICS list and deltaWords are gone. The 28-day numbers and their change against the 28 days before are the Live
+ * engine's (live-demo.js changeVsPrev), the same words Live shows. */
 export const channelSnap = channelSnapshot;   // shell.js owns it now: the top bar and numbersHold read the same snapshot
 export const SOURCE_WORDS = { demo: 'Demo data', youtube_data: 'YouTube (public numbers)', youtube_analytics: 'YouTube Analytics', tiktok: 'TikTok (public numbers)', manual: 'Entered by you' };
 /** Which platform a snapshot covers, in words. */
 export const SNAP_PLATFORM = { youtube: 'YouTube Shorts only', tiktok: 'TikTok only', all: 'YouTube Shorts and TikTok added together' };
-function perfHtml(doc) {
-  const s = channelSnap(doc), r = latestRefresh(doc);
-  if (!s) return html`<section class="sec" aria-labelledby="ov-perf"><div class="sec-h"><h2 id="ov-perf">Performance</h2></div><div class="card empty"><p>No numbers yet. Connect YouTube or TikTok in Settings and Tubeline will show the last 28 days.</p><a class="btn btn-ghost" href="#/settings/connections">Open connections</a></div></section>`;
-  const m = s.metrics, tk = (doc.profile.platforms || []).includes('tiktok') && s.platform === 'youtube', h = numbersHold(doc, s);
-  /* R34: whose numbers these are, always: with another channel connected they are not that channel's */
-  const sc = snapChannel(s), whose = sc ? `${sc.title}'s numbers` : '';
-  /* R20: while the connection these numbers come from is off they cannot refresh, and may be from before it was disconnected */
-  return html`<section class="sec" aria-labelledby="ov-perf">
-    <div class="sec-h"><div><h2 id="ov-perf">Performance</h2><div class="sub">${whose ? `${whose} · ` : ''}Last 28 days (${shortDate(s.from)} – ${shortDate(s.to)}) · ${SNAP_PLATFORM[s.platform] || 'YouTube Shorts only'} · ${SOURCE_WORDS[s.source]} · refreshed ${relTime(s.fetchedAt, doc)}${h ? ' · not refreshing' : r.stale ? ' · out of date' : ''}${tk ? ` · no TikTok numbers ${s.source === 'demo' ? 'in the demo' : 'yet'}` : ''}</div></div>
-      <div class="right">${raw(s.source === 'demo' ? demoBadge() : '')}${raw(h ? chip('Not refreshing', 'warn') : r.stale ? chip('Stale', 'warn') : '')}</div></div>
-    ${raw(h ? html`<p class="note warn">${raw(ICONS.alert)}<span>${holdSentence(doc, h, s)} <a href="#/settings/connections">Connect ${h.name}</a></span></p>` : '')}
-    <div class="grid grid-4">${METRICS.map(x => { const c = x.v(m), p = x.p(m), d = deltaWords(c, p, x.points); return raw(html`<a class="card metric" href="#/live?metric=${x.k}&range=28d">
-      <span class="k">${x.label}</span><span class="v">${x.f(c)}</span><span class="line" aria-hidden="true"></span><span class="d ${d.cls}">${raw(d.icon)}${d.text}</span></a>`); })}</div>
+/* ---------- Live (Wave 5): how fresh the numbers are, the channel side by side, and the newest experiment ----------
+ * Replaces the old Performance block, which said "no TikTok numbers in the demo" and showed watch hours (PROVIDERS 4e lists no
+ * watch time). Freshness is the Live engine's one answer (shell.js liveFreshness), the words Live and the top bar use. YouTube
+ * and TikTok are side by side, never added together. Every demo number says it is made up, with its source, platform and dates. */
+/** The newest experiment (by when it was created), or null. */
+export const newestExperiment = (doc) => [...(doc.experiments || [])].sort((a, b) => (a.createdAt < b.createdAt ? 1 : -1))[0] || null;
+const SRC_DEMO = 'Demo numbers, made up for the sample channel';
+/* join: every number, change and experiment line here is the Live engine's own (live-demo.js channel28, accountTotals, changeVsPrev,
+ * experimentView), so Overview and Live can never say two different things about the same fact */
+const capFirst = (w) => w ? w.charAt(0).toUpperCase() + w.slice(1) : '';
+function liveHtml(doc) {
+  const F = liveFreshness(doc), demo = doc.mode === 'demo', src = (a) => a?.source === 'demo' ? SRC_DEMO : SOURCE_WORDS[a?.source] || '';
+  const yt = LE.channel28(doc, 'youtube'), tk = LE.accountTotals(doc, 'tiktok');
+  const posts = doc.profile.platforms?.length ? doc.profile.platforms : ['youtube', 'tiktok'];
+  const sc = yt ? snapChannel(yt) : null;
+  /* R45: "just now" here and "1 minute ago" in the top bar: both are shell.js relSpan, which every open screen re-reads together */
+  const refreshed = F.lastOkAt ? html`last successful refresh ${when(F.lastOkAt, doc)} (${raw(relSpan(F.lastOkAt, doc))})` : 'not refreshed yet';
+  /* R45: the engine's own phrase ("Not refreshing: YouTube sign-in expired"), as Live and the top bar say it; "Not refreshing. your …" is gone */
+  const stateNote = F.key === 'ok' ? '' : html`<p class="note${F.key === 'pending' ? '' : ' warn'}">${raw(F.key === 'pending' ? ICONS.clock : ICONS.alert)}<span><strong>${noStop(F.words)}.</strong>${F.lastOkAt ? ` The numbers below are from ${when(F.lastOkAt, doc)}.` : ''} <a href="${F.fix?.href || (F.key === 'held' ? '#/settings/connections' : '#/live')}">${F.fix?.label || (F.key === 'held' ? `Connect ${F.hold?.name || 'it'} again` : 'See it on Live')}</a></span></p>`;
+  /* R49: a change against the 28 days before carries its starting number ("Up 862% on the 28 days before, from 4,690"), and the card
+   * says what those days were (shell.js prevPeriod, the sentence Live's channel card says), so a big percentage is never read
+   * without the small start it comes from */
+  const ytCard = yt ? (() => { const m = yt.metrics, pp = prevPeriod(doc, yt), row = (k) => { const d = LE.changeVsPrev(m, k), label = LE.metricAbout('youtube', k).label, b = pp && d.cls && d.cls !== 'flat' ? pp.before(k) : '';
+      return html`<div class="ov-ln"><dt>${label}</dt><dd><span class="num">${m[k] == null ? '—' : LE.fmtValue(m[k], k, 'youtube')}</span>${raw(d.words ? html` <span class="xs d ${d.cls}">${capFirst(d.words)}${b ? `, from\u00a0${b}` : ''}</span>` : '')}</dd></div>`; };
+    const big = pp?.viewsPrev > 0 && Number(m.views) >= 2 * pp.viewsPrev;
+    return html`<a class="card ov-lv-card" href="#/live?platform=youtube" aria-labelledby="ov-lv-yt">
+      <span class="k" id="ov-lv-yt">YouTube Shorts${sc ? ` · ${sc.title}` : ''}</span>
+      <span class="xs faint">${src(yt)} · last 28 days (${LE.dayWords(yt.from)} to ${LE.dayWords(yt.to)}) · YouTube Analytics day rows</span>
+      <dl class="ov-lns">${raw(['views', 'engagedViews', 'avgViewPct', 'subscribersGained'].map(row).join(''))}</dl>${raw(pp?.words ? html`<span class="xs faint ov-lv-base">${pp.words}${big ? ' That start was much smaller than now, so the percentages are large.' : ''}</span>` : '')}</a>`; })()
+    : html`<div class="card ov-lv-card"><span class="k">YouTube Shorts</span><p class="small muted">No numbers yet.${posts.includes('youtube') ? ' Connect YouTube in Settings and Tubeline reads them.' : ''}</p></div>`;
+  const tkCard = tk ? html`<a class="card ov-lv-card" href="#/live?platform=tiktok" aria-labelledby="ov-lv-tk">
+      <span class="k" id="ov-lv-tk">TikTok${tk.account ? ` · ${tk.account}` : ''}</span>
+      <span class="xs faint">${src(tk)} · account totals from the account, as of ${when(tk.fetchedAt, doc)}</span>
+      <dl class="ov-lns"><div class="ov-ln"><dt>${LE.metricAbout('tiktok', 'followers').label}</dt><dd class="num">${tk.metrics.followers == null ? '—' : num(tk.metrics.followers)}</dd></div><div class="ov-ln"><dt>${LE.metricAbout('tiktok', 'accountLikes').label}</dt><dd class="num">${tk.metrics.likes == null ? '—' : num(tk.metrics.likes)}</dd></div></dl>
+      <span class="xs faint">TikTok shares numbers only for public posts. Per-post numbers and the comparisons are on Live.</span></a>`
+    : html`<div class="card ov-lv-card"><span class="k">TikTok</span><p class="small muted">No numbers yet.${posts.includes('tiktok') ? ' TikTok shares numbers only for public posts, once TikTok is connected.' : ''}</p></div>`;
+  const x = newestExperiment(doc), xv = x ? LE.experimentView(doc, x) : null, nr = LE.newestResult?.(doc) || null;   // R45: the newest result too
+  const xpInner = x ? html`<span class="k" id="ov-lv-xp">Newest experiment ${raw(chip(xv.chip[0], xv.chip[1]))}${raw(x.demo ? demoBadge() : '')}</span>
+      <span class="small ov-lv-hyp">${xv.title}</span>
+      <span class="xs faint">Changes the ${xv.changeName} of ${xv.appliesWords} · measures ${xv.measureWords.charAt(0).toLowerCase() + xv.measureWords.slice(1)}</span>
+      <span class="small">${xv.words}</span>${raw(xv.made?.words ? html`<span class="xs">${xv.made.words}</span>` : '')}
+      <span class="xs faint">Baseline: ${xv.baselineWords}. An estimate, not a certainty.</span>${raw(nr && nr.x.id !== x.id ? html`<span class="xs ov-lv-res">Newest result, on ${nr.view.appliesWords} (${nr.view.title.charAt(0).toLowerCase() + nr.view.title.slice(1)}): ${nr.view.words.replace(/^Result: /, '')}</span>` : '')}` : '';
+  /* R48: an experiment that can't run says "Drop it, or try the same idea on your next Short" (the engine's words), so its two buttons
+   * are here too, as on Live (the engine's canRetry decides both; the same actions and the same dialogs). A card with buttons is not
+   * one big link: it links to the experiment on Live instead. */
+  const xpCard = x && xv.canRetry ? html`<div class="card ov-lv-card ov-lv-xp" role="group" aria-labelledby="ov-lv-xp">${raw(xpInner)}
+      <div class="row-flex ov-lv-xp-acts"><button type="button" class="btn btn-primary btn-sm" data-act="ov-xp-next" data-id="${x.id}" aria-label="Try it on the next Short: ${xv.title}">Try it on the next Short</button><button type="button" class="btn btn-quiet btn-sm" data-act="ov-xp-drop" data-id="${x.id}" aria-label="Drop it: ${xv.title}">Drop it</button><a class="small" href="#/live?xp=${encodeURIComponent(x.id)}">See it on Live</a></div></div>`
+    : x ? html`<a class="card ov-lv-card ov-lv-xp" href="#/live?xp=${encodeURIComponent(x.id)}" aria-labelledby="ov-lv-xp">${raw(xpInner)}</a>`
+    : html`<div class="card ov-lv-card ov-lv-xp"><span class="k">Experiments</span><p class="small muted">None yet. On Live, RICHARD suggests one change to test for a Short, and you create the experiment.</p><a class="small" href="#/live">Open Live</a></div>`;
+  return html`<section class="sec" aria-labelledby="ov-live">
+    <div class="sec-h"><div><h2 id="ov-live">Live</h2><div class="sub">${demo ? `${SRC_DEMO} · ` : ''}${raw(refreshed)} · YouTube Shorts and TikTok side by side, never added together</div></div>
+      <div class="right">${raw(demo ? demoBadge() : '')}${raw(chip(F.label, F.kind))}<a class="btn btn-ghost btn-sm" href="#/live">Open Live</a></div></div>
+    ${raw(stateNote)}
+    <div class="grid grid-3 ov-lv">${raw(ytCard)}${raw(tkCard)}${raw(xpCard)}</div>
   </section>`;
 }
 function betaHtml(doc) {
@@ -553,7 +601,7 @@ export function eventWords(e, doc) {
   const [ns, verb] = e.action.split('.'), who = PROVIDER[e.target] || e.target;
   if (ns === 'connection') {
     const acc = e.detail ? ` (${e.detail})` : '';
-    return ({ connected: `Connected ${who}${acc}`, skipped: `Skipped connecting ${who} for now`, not_connected: `Disconnected ${who}`, expired: `${who} access expired`, error: `${who} connection had a problem`,
+    return ({ connected: `Connected ${who}${acc}`, skipped: `Skipped connecting ${who} for now`, not_connected: `Disconnected ${who}`, expired: `${who} sign-in expired`, error: `${who} connection had a problem`,
       testing: `Checked the ${who} connection`, verify: `Confirmed ${e.detail || 'the channel'} is the right channel`, unverify: `Marked ${e.detail || 'the channel'} as not confirmed`, update: `Updated the ${who} connection` })[verb] || `Changed the ${who} connection`;
   }
   if (e.action === 'idea.batch') { const n = parseInt(e.detail, 10) || 5; return `${n} ${sampleBatch(doc, e.target) ? 'sample' : 'new'} ${n === 1 ? 'idea' : 'ideas'} added`; }
@@ -600,6 +648,9 @@ function jobOfEvent(doc, e, place, { ver = 0, line = '' } = {}) {
 }
 /** “Title that was sent” (take B, version 1 of “Project”), named as the Automation cards name an upload (shell.js uploadName). */
 function sentName(doc, v, j) {
+  /* R44 (Wave 4 leftover): a TikTok post has no title (shell.js NOT_ON_TIKTOK), so its row is named by the project, never by the
+   * YouTube title the upload record keeps */
+  if ((j.platform || 'youtube') === 'tiktok') { const tk = jobTakeWords(doc, j); return `“${v.title}”${tk ? ` (${tk})` : ''}`; }
   const ti = j.title || v.title, tk = jobTakeWords(doc, j), proj = !titleShared(doc, v, ti) && normWords(ti) !== normWords(v.title) ? ` of “${v.title}”` : '';
   return `${uploadName(doc, v, ti)}${tk ? ` (${tk}${proj})` : proj ? ` (project “${v.title}”)` : ''}`;
 }
@@ -608,7 +659,8 @@ function publishWords(e, doc) {
   if (verb === 'confirm') {
     const m = CONFIRM_RE.exec(d); if (!m) return '';
     const [, auto, act, where, title, ver, demo] = m, lead = auto ? 'Automation sent' : 'Confirmed sending';
-    const j = v ? jobOfEvent(doc, e, PLACE_KEY[where], { ver: Number(ver) }) : null, Q = j ? sentName(doc, v, j) : `“${title}” (version ${ver})`;
+    /* R44: a TikTok post is named by its project (it has no title), also when its upload record is gone */
+    const j = v ? jobOfEvent(doc, e, PLACE_KEY[where], { ver: Number(ver) }) : null, Q = j ? sentName(doc, v, j) : `“${where === 'TikTok' && v ? v.title : title}” (version ${ver})`;
     const sim = demo ? ' (demo: simulated, nothing left this browser)' : '';
     return ({ 'Upload privately': `${lead} ${Q} to ${where}, to upload as Private`, Schedule: `${lead} ${Q} to ${where}: Private, then public at ${auto ? 'your next free posting window' : 'the release time you set'}`,
       Publish: `${lead} ${Q} to ${where}, to publish right away (public)`, 'Post from your phone': `Got ${Q} ready for you to post from your phone. Nothing was sent to TikTok`,
@@ -639,6 +691,8 @@ function automationWords(e) {
   if (verb === 'resume') return 'Resumed automation';
   /* R40: which "Ask me first" rule he switched, and what it now does (Settings writes it with the change) */
   if (verb === 'ask') return d || 'Changed an “Ask me first” rule';
+  /* R47: which posting window he added or removed (and, from Live, the estimate it rests on), or what a limit is now */
+  if (verb === 'named') return d || `Changed automation: ${AUTO_FIELDS[e.target] || e.target}`;
   /* the engine's own lines start with its name, which the row already shows under the line */
   const own = /^Tubeline \(automation\):? ?([\s\S]+)$/.exec(d);
   if (own) return own[1][0].toUpperCase() + own[1].slice(1);
@@ -733,7 +787,10 @@ export function activityLink(doc, e) {
  * was saved with: a refresh can start on its own when Research opens, and sample ideas are hand-written examples,
  * so crediting them to the owner ("You") or to RICHARD would claim something that did not happen. */
 export function creditOf(doc, e) {
-  if (e.action === 'idea.batch' || e.action === 'research.refresh' || e.action === 'analytics.refresh') return 'system';
+  if (e.action === 'idea.batch' || e.action === 'research.refresh') return 'system';
+  /* R45: what a refresh of the Live numbers came to is Tubeline's doing, even when he pressed Refresh now ("You: Live numbers are
+   * not refreshing" credited a failure to him); only a refresh that worked after his press is his ("You refreshed the Live numbers") */
+  if (REFRESH_ACTIONS.includes(e.action)) return e.action === 'analytics.refresh' && e.actor === 'owner' && /^You refreshed/.test(e.detail || '') ? 'owner' : 'system';
   if (phonePost(e)) return /\(demo record\)/.test(e.detail || '') ? 'sample' : 'owner';
   /* the demo ships with a few made-up studio and publishing events about its sample videos: nobody in this
    * workspace did them, so they are credited to the demo, not to "You" or RICHARD */
@@ -803,7 +860,7 @@ export function connectionWords(g) {
     const had = g.before === CONN.OK;   // it was already connected: a test or a reconnect, not a new connection
     if (!g.result) return had ? `Started checking the ${name} connection` : `Started connecting ${name}`;
     if (g.result === CONN.ERROR) return `${name} connection had a problem`;
-    if (g.result === CONN.EXPIRED) return `${name} access expired`;
+    if (g.result === CONN.EXPIRED) return `${name} sign-in expired`;
     if (had && g.unverify) return g.verify ? `Reconnected ${name} and confirmed ${what} again` : `Reconnected ${name}${acc}, so ${what} had to be confirmed again`;
     if (had) return g.verify ? `Checked the ${name} connection and confirmed ${what}` : `Checked the ${name} connection: connected to ${g.account || name}`;
     return g.verify ? `Connected ${name} and confirmed ${what}` : `Connected ${name}${acc}`;
@@ -840,6 +897,32 @@ function repeatWarns(doc) {
   return out;
 }
 const andList =(a) => a.length < 2 ? a.join('') : a.slice(0, -1).join(', ') + ' and ' + a[a.length - 1];
+/* ---------- refreshes of the Live numbers in the activity list (R45) ----------
+ * The store writes a line only when a refresh changes the state (or he pressed Refresh now), so the 5-minute refreshes that change
+ * nothing leave no line, and the demo's seeded "Channel numbers refreshed … 3 hours ago" stayed the newest one while the top bar said
+ * "refreshed just now". The newest try is part of the workspace (doc.live.lastTryAt): when it is newer than every refresh line, the
+ * list shows it as one row, worked out on each paint from the Live engine's own answer (shell.js liveFreshness): never saved. */
+const REFRESH_ACTIONS = ['analytics.refresh', 'analytics.held', 'analytics.refresh_failed'];
+const REFRESH_DEMO = ' (demo: the demo numbers were read again; nothing was fetched from YouTube or TikTok)';
+/** The row for the newest refresh of the Live numbers when no saved line says it, or null. */
+export function latestRefreshRow(doc) {
+  const L = doc?.live || {}, at = L.lastTryAt; if (!at || !L.status) return null;
+  const newest = (doc.audit || []).filter(e => REFRESH_ACTIONS.includes(e.action)).map(e => e.at).sort().pop() || '';
+  if (newest && newest >= at) return null;
+  const F = liveFreshness(doc), demo = doc.mode === 'demo';
+  const text = L.status === 'ok' ? `Refreshed the Live numbers${demo ? REFRESH_DEMO : ''}`
+    : L.status === 'held' ? `Live numbers are not refreshing: ${inSentence(noStop(F.why || L.error || 'a connection is missing'))}`
+    : `Refreshing the Live numbers failed: ${inSentence(noStop(F.why || L.error || 'no reason was given'))}`;
+  return { actor: 'system', at, text, link: '#/live', derived: true };
+}
+const noStop = (w) => String(w || '').replace(/[.\s]+$/, '');
+/** R45: a refresh that did not work after he pressed Refresh now is Tubeline's row, and says it followed his press, so it is not
+ *  read as the same line twice (the refresh after "Try a problem" says the same reason). '' for every other event. */
+function refreshPressWords(e) {
+  if (e.actor !== 'owner' || !['analytics.held', 'analytics.refresh_failed'].includes(e.action)) return '';
+  const d = String(e.detail || ''), m = /^(?:Refreshing the Live numbers failed|Live numbers are not refreshing): ([\s\S]*)$/.exec(d);
+  return m ? `${e.action === 'analytics.held' ? 'Refresh now, pressed by you, could not run' : 'Refresh now, pressed by you, failed'}: ${m[1]}` : '';
+}
 /** Every row of the activity list, newest first. No limit by default: the list keeps everything the workspace keeps (R21:
  *  a cap of 40 rows pushed the demo's own "Published …" out after a normal session, while Publishing and Live still list it). */
 export function activityRows(doc, limit = Infinity) {
@@ -858,9 +941,13 @@ export function activityRows(doc, limit = Infinity) {
   /* R40: switching an "Ask me first" rule is logged twice (the store's "Changed automation: askBefore", which cannot say which rule,
    * and Settings' own line right after it, which names the rule and what it now does): one row, the one that names the rule */
   const askNamed = ev.filter(x => x.action === 'automation.ask');
+  /* R47: the same for a posting window added or removed and a limit set: the store's "Changed automation: windows" and Settings'
+   * own line right after it, which names the window or the new limit: one row, the named one */
+  const named = ev.filter(x => x.action === 'automation.named'), namedFor = (e) => named.some(x => x.actor === e.actor && e.detail === `Changed automation: ${x.target}` && Math.abs(new Date(x.at) - new Date(e.at)) < 5000);
   for (const e of ev) {
     if (e.action === 'publish.stage' && e.actor === 'system' && autoStage.some(x => x.target === e.target && Math.abs(new Date(x.at) - new Date(e.at)) < 5000)) continue;
     if (e.action === 'automation.update' && e.detail === 'Changed automation: askBefore' && askNamed.some(x => x.actor === e.actor && Math.abs(new Date(x.at) - new Date(e.at)) < 5000)) continue;
+    if (e.action === 'automation.update' && namedFor(e)) continue;
     if (watchOf.has(e) || repeats.has(e)) continue;
     const prev = rows[rows.length - 1];
     /* the engine says why it stopped once per page load: the same line again, with nothing between, is one row (from the first time) */
@@ -872,7 +959,7 @@ export function activityRows(doc, limit = Infinity) {
       rows.push({ conn: e.target, actor: e.actor, at: e.at, text: g ? connectionWords(g) : eventWords(e), link: e.link || '#/settings/connections', e }); continue;
     }
     rows.push(isAnswer(e) ? { run: [e], actor: e.actor, at: e.at, e }
-      : { actor: creditOf(doc, e), at: e.at, text: plainZones(eventWords(e, doc)), link: activityLink(doc, e), item: isItem(e), e });
+      : { actor: creditOf(doc, e), at: e.at, text: plainZones(refreshPressWords(e) || eventWords(e, doc)), link: activityLink(doc, e), item: isItem(e), e });
   }
   const out = rows.flatMap(r => {
     if (!r.run) return [r];
@@ -888,7 +975,59 @@ export function activityRows(doc, limit = Infinity) {
     return [{ setup: true, actor: r.actor, at: r.at, link: '#/settings', e: r.e,
       text: `${r.actor === 'richard' ? 'Saved' : 'Updated'} ${all.length} setup answers: ${andList(order.map(k => `“${QUESTION_LABEL[k] || k}”`))}${inSetup ? '. Answers you kept as they were are not listed' : ''}` }];
   });
-  return out.slice(0, limit);          // newest first, in order, so no step of the journey is skipped
+  const lr = latestRefreshRow(doc);
+  if (lr) { const i = out.findIndex(r => String(r.at) < lr.at); out.splice(i < 0 ? out.length : i, 0, lr); }
+  return foldRefreshes(doc, out).slice(0, limit);          // newest first, in order, so no step of the journey is skipped
+}
+/* ---------- R46: refreshes of the Live numbers do not bury his own actions ----------
+ * Every "Try a problem", "Put it back" and Refresh now, and every refresh that changed the state, was its own row, and one press
+ * often made two (his "Tried a problem: a refresh that fails" and Tubeline's "Refreshing the Live numbers failed: …" a second
+ * later): after a few minutes on Live, 36 rows. Nothing saved is changed or dropped; the list only groups them:
+ *  - what Tubeline did with the numbers (or the YouTube connection) within FOLLOW_MS after his press on Live, or after he connected
+ *    YouTube again, is part of that row ("… Then: refreshing the Live numbers failed: …");
+ *  - Tubeline's own refresh rows with nothing of his between them are one row, the newest, saying how many earlier ones it stands
+ *    for; his own successful Refresh now presses in a row are one row too, with how many times. */
+const FOLLOW_MS = 15000;
+const LIVE_PRESS = /^analytics\.(problem|problem_off|refresh|held|refresh_failed)$/;
+const isPress = (r) => !r.derived && r.e?.actor === 'owner' && LIVE_PRESS.test(r.e.action || '');
+/* his press on Live, or his connecting YouTube again (the numbers then refresh, and a sign-in problem tried on Live ends) */
+const leads = (r) => isPress(r) || (!!r.conn && r.conn === 'youtube' && r.actor === 'owner');
+const isTubelineRefresh = (r) => r.derived || (r.e && r.e.actor === 'system' && (REFRESH_ACTIONS.includes(r.e.action) || r.e.action === 'analytics.problem_off'));
+/* only plain refresh rows are grouped: "the sign-in problem tried on Live is over" keeps its own row */
+const isFoldable = (r) => !r.then && (r.derived || (r.e && r.e.actor === 'system' && REFRESH_ACTIONS.includes(r.e.action)));
+const isTubelineYoutube = (r) => !!r.conn && r.conn === 'youtube' && r.actor === 'system';
+const lowFirst = (w) => { const x = noStop(w); return /^(YouTube|TikTok|ElevenLabs|RICHARD|Live)\b/.test(x) ? x : x.charAt(0).toLowerCase() + x.slice(1); };
+export function foldRefreshes(doc, rows) {
+  /* 1. a press takes in what Tubeline did right after it (newer rows come first, so they sit just above it) */
+  const out = [];
+  for (let i = rows.length - 1; i >= 0; i--) {   // oldest first, so a press is seen before what followed it
+    const r = rows[i], p = out[out.length - 1];
+    if (p && leads(p) && (isTubelineRefresh(r) || isTubelineYoutube(r)) && Date.parse(r.at) - Date.parse(p.pressAt) <= FOLLOW_MS && Date.parse(r.at) >= Date.parse(p.pressAt)) {
+      p.then = [...(p.then || []), lowFirst(r.text)]; continue;
+    }
+    out.push({ ...r, pressAt: r.at });
+  }
+  for (const r of out) if (r.then) r.text = `${noStop(r.text)}. Then: ${r.then.join('; then: ')}`;
+  /* 2. runs of Tubeline's own refreshes, and runs of his own successful Refresh now presses, are one row each */
+  const fin = [];
+  for (const r of out.reverse()) {                // back to newest first
+    const p = fin[fin.length - 1];
+    const sysRun = p && isFoldable(p) && isFoldable(r);
+    const ownRun = p && isPress(p) && !p.then && isPress(r) && !r.then && p.e.action === 'analytics.refresh' && r.e.action === 'analytics.refresh' && p.actor === 'owner' && r.actor === 'owner';
+    if (sysRun || ownRun) { p.folded = (p.folded || 0) + 1 + (r.folded || 0); continue; }
+    fin.push(r);
+  }
+  /* 3. the newest refresh, when no saved line says it (latestRefreshRow), that came to the same as the row under it: one row, which
+   *    says it was tried again (it read as a second failure) */
+  if (fin.length > 1 && fin[0].derived && !fin[0].folded) {
+    const d = fin[0], u = fin[1], same = lowFirst(d.text) === (u.then ? u.then[u.then.length - 1] : lowFirst(u.text));
+    if (same) { u.again = d.at; fin.shift(); }
+  }
+  for (const r of fin) if (r.again) r.text = `${noStop(r.text)}. Tried again ${relTime(r.again, doc)}, with the same result`;
+  for (const r of fin) if (r.folded) r.text = isPress(r)
+    ? `${noStop(r.text)}. You pressed Refresh now ${r.folded + 1} times in a row; this is the newest`
+    : `${noStop(r.text)}. Also ${r.folded} earlier automatic ${r.folded === 1 ? 'refresh' : 'refreshes'} of the Live numbers, grouped into this row`;
+  return fin;
 }
 const FEED_FIRST = 8;                    // rows shown before "Show … earlier"
 const AUDIT_KEEP = 500;                  // store.js keeps the latest 500 events (contracts.js trims old saves to the same)
@@ -897,7 +1036,7 @@ function feedRow(doc, r, first) {
   const by = whoName[r.actor] || 'Tubeline';
   /* the first earlier row takes focus when the list opens: its link, or the row itself when it has no link */
   return html`<li${raw(first && !r.link ? ' tabindex="-1" data-first-older' : '')}><span class="who ${r.actor === 'richard' ? 'richard' : ''}" aria-hidden="true">${r.actor === 'owner' ? (doc.profile.name || 'You')[0] : who[r.actor] || 'T'}</span>
-      <span><span class="sr-only">${by}: </span>${raw(r.link ? html`<a href="${r.link}"${raw(first ? ' data-first-older' : '')}>${plainZones(r.text)}</a>` : esc(plainZones(r.text)))}<span class="t" style="display:block">${by} · <time datetime="${r.at}" title="${when(r.at, doc)}">${relTime(r.at, doc)}</time></span></span></li>`;
+      <span><span class="sr-only">${by}: </span>${raw(r.link ? html`<a href="${r.link}"${raw(first ? ' data-first-older' : '')}>${plainZones(r.text)}</a>` : esc(plainZones(r.text)))}<span class="t" style="display:block">${by} · <time datetime="${r.at}" data-rel-at="${r.at}" title="${when(r.at, doc)}">${relTime(r.at, doc)}</time></span></span></li>`;
 }
 /** The list, newest first. Earlier rows open below the first eight, and the button that opens them stays at the END of the
  *  list, so "Show fewer" is never in the middle of it (R21). */
@@ -915,13 +1054,13 @@ function activityHtml(doc, open) {
 
 function paint(root, ctx) {
   const doc = ctx.doc, na = nextAction(doc);
-  const m = html`<div class="page">
+  const m = html`<div class="page ov-page">
     <div class="hero">
       <div class="stack" style="gap:var(--sp-6)">${raw(bandHtml(doc, na))}${raw(attentionHtml(doc, na))}${raw(upCompactHtml(doc))}</div>
       <div class="stack side" style="gap:var(--sp-4);align-content:start">${raw(uploadHtml(doc))}${raw(autoHtml(doc))}${raw(weekHtml(doc))}</div>
     </div>
     ${raw(queueHtml(doc))}
-    ${raw(perfHtml(doc))}
+    ${raw(liveHtml(doc))}
     ${raw(betaHtml(doc))}
     ${raw(activityHtml(doc, !!root._moreOpen))}
   </div>`;
@@ -945,6 +1084,13 @@ export default {
     });
     root.addEventListener('click', (e) => {
       if (e.target.closest('[data-act=rebase]')) { root._focus = 'base-input'; ctx.store.ACTIONS.setBaseline(null); }
+      /* R48: the newest experiment can't run: the same two choices as on Live, with the same words; Escape keeps it as it is */
+      const xb = e.target.closest('[data-act=ov-xp-next], [data-act=ov-xp-drop]');
+      if (xb) { const id = xb.dataset.id, x0 = (ctx.store.get().experiments || []).find(x => x.id === id); if (!x0) return; const xv0 = LE.experimentView(ctx.store.get(), x0);
+        if (xb.dataset.act === 'ov-xp-next') dialog({ title: 'Try it on the next Short?', body: html`<p>A new experiment with the same idea is created for your next Short: “${xv0.title}”. It measures ${xv0.measureWords.charAt(0).toLowerCase() + xv0.measureWords.slice(1)}, against the same baseline. You choose which Short under Experiments on Live when you know it.</p><p>This one, on ${xv0.appliesWords}, is marked as dropped: it could not run, so it keeps no result. Nothing on any video changes.</p>`,
+          actions: [{ label: 'Keep it as it is' }, { label: 'Try it on the next Short', run: () => { root._focus = 'xp'; const r = LE.tryOnNext(ctx.store, id); if (r.why) { root._focus = ''; ctx.toast(r.why, { kind: 'warn' }); } else ctx.toast('Created for your next Short. The one that could not run is dropped.', { kind: 'ok' }); } }] });
+        else dialog({ title: 'Drop this experiment?', body: '<p>It stays in the list on Live as dropped, with no result. Nothing on any video changes.</p>', actions: [{ label: 'Keep it' }, { label: 'Drop it', run: () => { root._focus = 'xp'; const w = ctx.store.ACTIONS.updateExperiment(id, { status: 'dropped' }, 'owner'); if (w) { root._focus = ''; ctx.toast(w, { kind: 'warn' }); } else ctx.toast('Dropped. It stays on Live with no result.', { kind: 'ok' }); } }] });
+        return; }
       /* Recent activity: open or close the earlier rows. Opening puts focus on the first earlier row (where the button was);
        * closing keeps focus on the button, which is back under the first eight rows, and brings it into view. */
       if (e.target.closest('[data-act=feed-more]')) {
@@ -968,5 +1114,7 @@ export default {
     if (key) { const all = [...root.querySelectorAll('a[href], button, li[tabindex]')]; (all.find(x => (x.getAttribute('href') || '') === key[0] && (x.dataset.act || '') === key[1] && x.textContent.trim().slice(0, 60) === key[3]) || all.find(x => key[0] && x.getAttribute('href') === key[0]) || all.find(x => key[2] && x.dataset.focus === key[2]))?.focus({ preventScroll: true }); }
     if (f === 'saved') root.querySelector('[data-focus-target=saved]')?.focus({ preventScroll: true });
     if (f === 'base-input') document.getElementById('ov-base')?.focus({ preventScroll: true });
+    /* after the dialog has closed (it gives focus back to the button it came from, which this paint replaced) */
+    if (f === 'xp') setTimeout(() => { const c = root.querySelector('.ov-lv-xp'); (c?.matches('a') ? c : c?.querySelector('button, a'))?.focus({ preventScroll: true }); }, 0);
   }
 };

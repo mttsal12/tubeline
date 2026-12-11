@@ -4,7 +4,7 @@
  * - Live mode hands saving to an adapter (js/live.js) that talks to Supabase under row-level security.
  * - All changes go through ACTIONS. RICHARD may only call actions, and consequential ones need a confirmed proposal.
  */
-import { migrate, workspace, auditEvent, channelProfile, providerConnection, CONN, MODE, SETUP_FIELDS, research as researchRec, idea as ideaRec, ideaBatch, video as videoRec, variant as variantRec, stageState, scene as sceneRec, claim as claimRec, costLine, preflightFinding, feedback as feedbackRec, STAGES, DEPENDS, JOB, SEVERITY, publishJob as publishJobRec, reviewItem as reviewItemRec, automation as automationRec, PUB_OPEN, PUB_MOVING, PUB_ACTIONS, PLATFORMS, PLATFORM_NAMES } from './contracts.js';
+import { migrate, workspace, auditEvent, channelProfile, providerConnection, CONN, MODE, SETUP_FIELDS, research as researchRec, idea as ideaRec, ideaBatch, video as videoRec, variant as variantRec, stageState, scene as sceneRec, claim as claimRec, costLine, preflightFinding, feedback as feedbackRec, STAGES, DEPENDS, JOB, SEVERITY, publishJob as publishJobRec, reviewItem as reviewItemRec, automation as automationRec, analyticsSnapshot as snapRec, experiment as experimentRec, liveState as liveRec, metaEdit as metaEditRec, LIVE_PROBLEMS, PUB_OPEN, PUB_MOVING, PUB_ACTIONS, PLATFORMS, PLATFORM_NAMES } from './contracts.js';
 import { demoWorkspace } from './fixtures.js';
 
 const KEY = 'tl-workspace-v1', LEGACY = 'autopilot-v1';
@@ -66,6 +66,9 @@ export const ACTIONS = {
     if (skipped && !doc.setup.skipped.includes(skipped)) doc.setup.skipped.push(skipped);
     commit('setup');
   },
+  /** R49: the owner answered a setup question (Continue or Save on it): it is no longer marked skipped. No activity line (the answer
+   *  itself is logged by setProfile when it changed). */
+  setupAnswered(k) { const i = (doc.setup.skipped || []).indexOf(k); if (i < 0) return; doc.setup.skipped.splice(i, 1); commit('setup'); },
   setupFinish(detail = '') { doc.setup.done = true; audit('owner', 'setup.finish', 'workspace', detail || 'Setup finished', '#/settings'); commit('setup'); },
   setupRestart(actor = 'owner') { const miss = new Set(missingSetupFields().map(f => f.k)); const keep = (doc.setup.skipped || []).filter(k => SETUP_FIELDS.some(f => f.k === k) ? miss.has(k) || k === 'boundaries' && !doc.profile.boundaries.length || k === 'availability' && !doc.profile.availability : doc.connections[k]?.status !== 'connected');
     doc.setup = { step: 0, done: false, skipped: keep, startedAt: new Date().toISOString() }; audit(actor, 'setup.restart', 'workspace', 'Setup restarted', '#/setup'); commit('setup'); },
@@ -282,6 +285,102 @@ export const ACTIONS = {
     audit(actor, 'automation.pause', 'workspace', 'Paused automation' + (reason ? ': ' + reason : ''), '#/settings/automation'); commit('automation'); return true; },
   resumeAutomation(actor = 'owner') { const a = doc.automation; if (!a.enabled || !a.paused) return false; a.paused = false; a.pausedAt = null; a.pausedReason = '';
     audit(actor, 'automation.resume', 'workspace', 'Resumed automation', '#/settings/automation'); commit('automation'); return true; },
+  /* ---- Wave 5: Live. Numbers, experiments and drafted changes change only through these. ---- */
+  /** A refresh of the Live numbers was tried. {ok, error, at, status, snapshots}: ok = it worked; error = the plain reason it did
+   *  not; status 'held' = not refreshing because a connection is missing, expired or on another channel (nothing was tried);
+   *  snapshots = what was read (live mode: upserted by id). In the demo a successful refresh re-reads the demo data: the numbers
+   *  that come from day rows and account totals move their refresh time; snapshots taken at an age keep theirs.
+   *  The activity list gets a line when the owner pressed Refresh now, and whenever the state changes (it worked again, it failed,
+   *  it stopped); the every-5-minutes refreshes that change nothing add no line, so the list is not flooded. Returns the state. */
+  refreshLive({ ok = false, error = '', at = new Date().toISOString(), status, snapshots } = {}, actor = 'system') {
+    const was = doc.live, st = status === 'held' ? 'held' : ok ? 'ok' : 'failed';
+    const why = st === 'ok' ? '' : String(error || (st === 'held' ? 'A connection is missing' : 'No reason was given')).slice(0, 240);
+    doc.live = liveRec({ ...was, lastTryAt: at, lastOkAt: st === 'ok' ? at : was.lastOkAt, status: st, error: why });
+    if (st === 'ok') {
+      if (Array.isArray(snapshots)) for (const x of snapshots) { const r = snapRec(x), i = doc.analytics.findIndex(a => a.id === r.id); if (i >= 0) doc.analytics[i] = r; else doc.analytics.push(r); }
+      else if (doc.mode === MODE.DEMO) for (const a of doc.analytics) if (a.source === 'demo' && (a.kind === 'days' || a.kind === 'account' || a.kind === 'audience')) a.fetchedAt = at;
+    }
+    const demo = doc.mode === MODE.DEMO ? ' (demo: the demo numbers were read again; nothing was fetched from YouTube or TikTok)' : '';
+    if (actor !== 'system' || st !== was.status || why !== was.error) {
+      const detail = st === 'ok' ? `${actor === 'system' ? 'Refreshed' : 'You refreshed'} the Live numbers${was.status && was.status !== 'ok' ? ': working again' : ''}${demo}`
+        : st === 'held' ? `Live numbers are not refreshing: ${why}` : `Refreshing the Live numbers failed: ${why}${doc.mode === MODE.DEMO && !/\(demo\)$/.test(why) ? ' (demo)' : ''}`;
+      audit(actor, st === 'ok' ? 'analytics.refresh' : st === 'held' ? 'analytics.held' : 'analytics.refresh_failed', 'channel', detail, '#/live');
+    }
+    commit('live'); return doc.live;
+  },
+  /** "Try a problem (demo)" on Live, or "Put it back" (null). Only records which problem is being tried; the Live engine acts on
+   *  it (R45: for "sign-in expired" the engine also marks the YouTube connection expired through setConnection, so Settings,
+   *  Overview, the top bar and Publishing all show it, and a reconnect in Settings ends it). Demo only. Returns '' or why not. */
+  setLiveProblem(name = null, actor = 'owner') {
+    if (doc.mode !== MODE.DEMO) return 'Problems can only be tried in the demo.';
+    const was = doc.live.problem, next = name && LIVE_PROBLEMS.includes(name) ? name : '';
+    if (name && !next) return 'There is no such problem to try.';
+    if (next === was) return '';
+    const W = { refresh_failed: 'a refresh that fails', signin_expired: 'a sign-in that expired', allowance_used: 'the daily allowance used up' };
+    doc.live = liveRec({ ...doc.live, problem: next });
+    /* R45: the sign-in problem ends by itself when he reconnects YouTube in Settings (the Live engine then clears it, actor 'system') */
+    const off = actor === 'system' && was === 'signin_expired' ? 'The sign-in problem tried on Live is over: YouTube is connected again (demo)' : `Put it back on Live (demo): ${W[was] || 'the problem'} is gone`;
+    audit(actor, next ? 'analytics.problem' : 'analytics.problem_off', 'channel', next ? `Tried a problem on Live (demo): ${W[next]}` : off, '#/live');
+    commit('live'); return '';
+  },
+  /** The owner created an experiment from one of RICHARD's drivers. Returns its id. */
+  createExperiment(x = {}, actor = 'owner') {
+    const e = experimentRec({ ...x, id: undefined, atStart: takesAtStart(x.videoId), demo: x.demo ?? doc.mode === MODE.DEMO, createdAt: new Date().toISOString(), updatedAt: new Date().toISOString(), result: null });
+    if (!e.hypothesis) return '';
+    doc.experiments.push(e); const v = e.videoId && vid(e.videoId), hyp = /[.!?]$/.test(e.hypothesis) ? e.hypothesis : e.hypothesis + '.';
+    audit(actor, 'experiment.create', e.videoId || 'workspace', `Created an experiment: ${hyp} It changes the ${XP_FIELD[e.change.field]}${v ? ` of "${v.title}"` : ' of your next video'} and measures ${e.metric || 'the result'} ${AGE_WORDS[e.age]} after it goes out.`, '#/live?xp=' + e.id);
+    commit('experiments'); return e.id;
+  },
+  /** Change an experiment: its upcoming video, status (planned, running, waiting, done, dropped) or result (written by the engine
+   *  when the video reaches the measured age; actor 'system'). Its id, origin and creation time never change. Returns '' or why not. */
+  updateExperiment(id, patch = {}, actor = 'owner') {
+    const e = doc.experiments.find(x => x.id === id); if (!e) return 'No such experiment.';
+    /* join (docs/LIVE.md section 10): once it has left "planned", its plan, baseline and video stay as they were when it started */
+    if (e.status !== 'planned' && ['videoId', 'change', 'baseline', 'hypothesis', 'metric', 'age', 'platform'].some(k => k in patch && JSON.stringify(k === 'change' || k === 'baseline' ? { ...e[k], ...patch[k] } : patch[k] ?? null) !== JSON.stringify(e[k] ?? null)))
+      return 'This experiment has started, so its plan, baseline and video stay as they are. Drop it and create a new one to test something else.';
+    const keep = { id: e.id, createdFrom: e.createdFrom, createdAt: e.createdAt, demo: e.demo };
+    /* R49: when its Short is set or changed, what that Short's takes are at this moment is recorded (takesAtStart); never from the patch */
+    const atStart = 'videoId' in patch && (patch.videoId || null) !== (e.videoId || null) ? takesAtStart(patch.videoId) : e.atStart;
+    const next = experimentRec({ ...e, ...patch, ...keep, atStart, change: patch.change ? { ...e.change, ...patch.change } : e.change, baseline: patch.baseline ? { ...e.baseline, ...patch.baseline } : e.baseline, updatedAt: new Date().toISOString() });
+    const ch = [];
+    if (next.status !== e.status) ch.push(next.status === 'done' && next.result ? `finished: ${next.result.words}` : `now ${XP_STATUS[next.status]}`);
+    else if (next.result && JSON.stringify(next.result) !== JSON.stringify(e.result)) ch.push(`result: ${next.result.words}`);
+    if (next.videoId !== e.videoId) { const v = next.videoId && vid(next.videoId); ch.push(v ? `applies to "${v.title}"` : 'no longer tied to a video'); }
+    if (JSON.stringify(next.change) !== JSON.stringify(e.change) || next.hypothesis !== e.hypothesis || next.metric !== e.metric || next.age !== e.age) ch.push('its plan was changed');
+    if (!ch.length) return '';
+    Object.assign(e, next);
+    audit(actor, 'experiment.update', e.videoId || 'workspace', `Experiment "${e.hypothesis.slice(0, 120)}": ${ch.join('; ')}`, '#/live?xp=' + e.id);
+    commit('experiments'); return '';
+  },
+  /** Draft a change to a video that is already out (title, description or cover). Nothing is sent and nothing on the video changes:
+   *  the owner confirms or drops it. Returns its id ('' if the video is not out on that platform). */
+  stageMetaEdit(x = {}, actor = 'owner') {
+    /* out = live or sent privately; a scheduled one only once its time has come. Wider than live-demo.js outOn (public only), which
+     Live uses to offer this button, so anything Live offers is accepted here. */
+    const v = vid(x.videoId), out = v && doc.publishJobs.some(j => j.videoId === v.id && j.platform === x.platform && (['live', 'private_done'].includes(j.status) || (j.status === 'scheduled' && j.publishAt && Date.parse(j.publishAt) <= Date.now())));
+    if (!out) return '';
+    if (x.platform === 'tiktok' && x.field === 'title') return '';   // a TikTok post has no title (docs/LIVE.md section 10)
+    const m = metaEditRec({ ...x, id: undefined, status: 'staged', demo: v.demo, at: new Date().toISOString() });
+    if (m.from === m.to) return '';
+    doc.metaEdits.push(m);
+    audit(actor, 'meta.stage', v.id, `Drafted a change to the ${META_WORDS[m.field]} of "${v.title}" on ${PLATFORM_NAMES[m.platform]}: "${m.to.slice(0, 120)}". Nothing was sent.`, `#/live?video=${v.id}`);
+    commit('meta'); return m.id;
+  },
+  /** The owner confirmed a drafted change (he makes it himself in YouTube Studio or the TikTok app; the demo never sends it). */
+  confirmMetaEdit(id, actor = 'owner') {
+    const m = doc.metaEdits.find(x => x.id === id); if (!m || m.status !== 'staged') return 'Nothing to confirm.';
+    if (actor !== 'owner') return 'Only you can confirm a change.';
+    const v = vid(m.videoId); m.status = 'confirmed'; m.at = new Date().toISOString();
+    audit(actor, 'meta.confirm', m.videoId, `Confirmed the change to the ${META_WORDS[m.field]} of "${v?.title || ''}" on ${PLATFORM_NAMES[m.platform]}: "${m.to.slice(0, 120)}"${m.demo ? ' (demo: nothing was sent to YouTube or TikTok)' : ''}`, `#/live?video=${m.videoId}`);
+    commit('meta'); return '';
+  },
+  dropMetaEdit(id, actor = 'owner') {
+    const m = doc.metaEdits.find(x => x.id === id); if (!m || m.status !== 'staged') return 'Nothing to drop.';
+    const v = vid(m.videoId); m.status = 'dropped'; m.at = new Date().toISOString();
+    audit(actor, 'meta.drop', m.videoId, `Dropped the drafted change to the ${META_WORDS[m.field]} of "${v?.title || ''}" on ${PLATFORM_NAMES[m.platform]}. Nothing was sent.`, `#/live?video=${m.videoId}`);
+    commit('meta'); return '';
+  },
+
   /** Engine only: automation ran (when, for the "last run" line). */
   automationRan() { doc.automation.lastRunAt = new Date().toISOString(); commit('automation'); },
 
@@ -395,8 +494,21 @@ export const ACTIONS = {
     audit(actor, 'studio.unapprove', v.id, `Took back approval of take ${t?.label || ''}`, `#/studio/${v.id}`); commit('studio'); }
 };
 
+/* ---- Wave 5 words ---- */
+const XP_FIELD = { hook: 'hook', cover: 'cover', title: 'title', description: 'description', timing: 'posting time', cadence: 'posting rhythm', setup: 'channel setup' };
+const XP_STATUS = { planned: 'planned', running: 'running', waiting: 'waiting for its age', done: 'done', dropped: 'dropped' };
+const AGE_WORDS = { '1h': '1 hour', '24h': '24 hours', '7d': '7 days' };
+const META_WORDS = { title: 'title', description: 'description', cover: 'cover' };
+
 /* ---- Studio helpers ---- */
 const vid = (id) => doc.videos.find(x => x.id === id);
+/* R49: an experiment's atStart (contracts.js experiment): the Short's takes as they are when the experiment is given it. Facts only:
+ * scene 1's words, the cover text and the length; the Live engine reads them. null when no Short is given. */
+function takesAtStart(id) {
+  const v = id && vid(id); if (!v) return null;
+  return { at: new Date().toISOString(), takes: (v.variants || []).map(t => ({ variantId: t.id, label: t.label, version: t.version, hook: String(t.scenes?.[0]?.text || ''),
+    cover: String(t.thumbnail?.text || ''), sec: Math.round(t.media?.durationSec || (t.scenes || []).reduce((a, sc) => a + (Number(sc.dur) || 0), 0) || 0) })) };
+}
 const take = (v, id) => v?.variants.find(x => x.id === id);
 const job = (id) => doc.publishJobs.find(j => j.id === id);
 /** One line in a publish job's own log (newest last, 60 kept). */

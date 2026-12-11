@@ -387,7 +387,7 @@ export function buildTakes(video, doc) {
     const claims = (x.claims || []).map(c => { const k = clone(c); if (!k.source?.url && k.status !== 'opinion') k.status = 'unsupported'; return k; });
     const scenes = clone(x.scenes || []);
     return variantRec({
-      id: `var_${video.id}_${label.toLowerCase()}`.slice(0, 40), label, angle: x.angle, version: 1, stages: {},
+      id: `var_${video.id}_${label.toLowerCase()}`.slice(0, 40), label, angle: x.angle, version: 1, stages: {}, kind: x.kind || '',
       treatment: clone(x.treatment || {}), scenes, claims, title: x.title, description: x.description, thumbnail: clone(x.thumbnail || {}),
       script: scenes.map(s => s.text).join('\n\n'), media: { durationSec: takeSeconds({ scenes }) },
       voice, pronunciations: clone(x.pronunciations || []), provenance: provenanceFor(voice), cost: 0,
@@ -1359,6 +1359,53 @@ export const titleOf = (take, video, doc) => ({ videoId: video?.id || videoOf(ta
 export const titleIdFor = (take, c) => 'pf_' + hash16(take.id + '|originality|' + TITLES.checkKey(c));
 /** Studio's title finding of the take's version shown, or null. */
 export const titleFindingOf = (take) => (take?.findings || []).find(f => f.check === 'originality' && f.version === take.version) || null;
+/* ---------- R47: what a field of a Short that is not out yet says now: ONE answer for Live and Studio ----------
+ * Live's "Draft it in Studio" dialog and Studio's card for words from Live used to work this out each on their own, and for a Short
+ * with no takes they said "no words to change" and "Nothing yet" for the title, while the same screens named the Short by its
+ * title. draftNow decides it once: with a take, that take's words for the field; with no takes, the title is the Short's own title
+ * (the one every screen names it by: shell.js outTitle, which has no approved take to read then) and the opening line,
+ * description and cover text have no words yet. Both screens show its words and compare "the same words" against its text.
+ * Reading it changes nothing. */
+export const NOW_FIELD_NAMES = Object.freeze({ hook: 'opening line', title: 'title', description: 'description', cover: 'cover text' });
+/** A take's words for one field: the opening line is scene 1's words; the others are stored whole (fieldText). '' for no take. */
+export const takeFieldWords = (t, f) => !t || !NOW_FIELD_NAMES[f] ? '' : f === 'hook' ? String(t.scenes?.[0]?.text || '') : fieldText(t, f);
+/** The take a Short's words are read from when no take is named: the approved take, else the newest take, else null. */
+export const nowTakeOf = (video) => { const vs = video?.variants || []; return vs.find(x => x.id === video?.approvedVariantId) || vs[vs.length - 1] || null; };
+/** {text, take, label, from: 'take'|'short'|'none', quote, line}: `text` is what "now" is (the words to prefill and to compare
+ *  against), `quote` the short form for a list ("Take A: “…”"), `line` the whole sentence ("Now (take A): “…”"). Pass the take a
+ *  screen puts the words into (Studio: the take it shows); without one, nowTakeOf decides. */
+export function draftNow(video, field, take = nowTakeOf(video)) {
+  const name = NOW_FIELD_NAMES[field] || 'words', t = take || null;
+  if (t) {
+    const text = takeFieldWords(t, field), lab = String(t.label || '').trim(), who = lab ? `take ${lab}` : 'this take';
+    const quote = text ? `${lab ? `Take ${lab}` : 'This take'}: “${text}”` : `${lab ? `Take ${lab}` : 'This take'} has no ${name}`;
+    return { text, take: t, label: lab, from: 'take', quote, line: text ? `Now (${who}): “${text}”` : `Now (${who}): it has no ${name}.` };
+  }
+  const own = field === 'title' ? String(video?.title || '').trim() : '';
+  if (own) return { text: own, take: null, label: '', from: 'short', quote: `“${own}”, the Short's own title (it has no takes yet)`,
+    line: `Now: “${own}”, the Short's own title. It has no takes yet; once they are made, each take has its own title.` };
+  return { text: '', take: null, label: '', from: 'none', quote: `None yet: it has no takes yet`, line: `Now: it has no takes yet, so it has no ${name} yet.` };
+}
+/* ---------- R49: where a Short stands on takes: ONE answer for Studio's facts line, its empty card and its list ----------
+ * Studio's facts line said "no takes yet" under a demo record that went out days ago (the sample channel's history was made up
+ * before takes were tracked in Tubeline), while its list row and its empty card each worked the same fact out on their own.
+ * takesState decides it once. A Short that is scheduled or published with no takes is a record, never "not made yet".
+ * {key: 'takes' | 'record' | 'none', n, short (for a line of facts), head (a card's heading), line (a whole sentence)}.
+ * Queued for RICHARD's AI and open drafts are told apart by the screen first (shell.js isQueued, isOpenDraft); this is what is
+ * left. Reading it changes nothing. */
+export const SENT_STAGES = Object.freeze(['scheduled', 'published']);
+export function takesState(video) {
+  const n = (video?.variants || []).length;
+  if (n) return { key: 'takes', n, short: `${n} ${n === 1 ? 'take' : 'takes'}`, head: `${n} ${n === 1 ? 'take' : 'takes'}`, line: '' };
+  if (SENT_STAGES.includes(video?.stage)) {
+    const out = video.stage === 'scheduled' ? 'was booked' : 'went out';
+    return video.demo
+      ? { key: 'record', n: 0, short: 'demo record: made up for the sample channel, with no takes in Tubeline', head: 'No takes in Tubeline',
+        line: `This demo record was made up for the sample channel before takes were tracked in Tubeline, so it has no takes here. Nothing was really uploaded.` }
+      : { key: 'record', n: 0, short: 'no takes in Tubeline', head: 'No takes in Tubeline', line: `This video ${out} before takes were tracked in Tubeline, so it has no takes here.` };
+  }
+  return { key: 'none', n: 0, short: 'no takes yet', head: 'No takes yet', line: 'This video has no takes yet.' };
+}
 const SENT_ALREADY = ' This take and version already went out, so there is nothing to decide here now.';
 const TT_NO_TITLE = ' This video is only for TikTok, which posts no title, so nothing waits on this.';
 export const OWN_LINE = 'You wrote this line. Tubeline does not check facts you write, so it cannot tell whether it is true.';
@@ -2870,6 +2917,22 @@ export function selfCheck(seed = SEEDS.moon) {
     doc.videos[0].variants = takes;   // the checks read a take as part of its video (its example script), as on the page
     ok(!!PLAYER?.captionCues, 'captions are read from the player (player.js loaded)');
     ok(takes.length === 3 && takes.map(t => t.label).join('') === 'ABC', 'three takes A, B, C');
+    {   /* R47: what a field says now, before and after the takes are made (Live's dialog and Studio's card read it) */
+      const bare = { id: 'vid_bare', title: seed.title, variants: [], approvedVariantId: '' };
+      const nT = draftNow(bare, 'title'), nH = draftNow(bare, 'hook'), nD = draftNow(bare, 'description'), nC = draftNow(bare, 'cover');
+      ok(nT.from === 'short' && nT.text === seed.title && nT.line.includes(`“${seed.title}”`) && !/no words|Nothing yet/i.test(nT.line + nT.quote),
+        `with no takes the title now is the Short's own title (${nT.line})`);
+      ok([nH, nD, nC].every(n => n.from === 'none' && n.text === '' && /no takes yet/.test(n.line)), 'with no takes the opening line, description and cover text have no words yet');
+      /* R49: a demo record that went out is never "no takes yet" */
+      const rec = takesState({ ...bare, stage: 'published', demo: true }), bk = takesState({ ...bare, stage: 'scheduled' }), none = takesState({ ...bare, stage: 'draft' });
+      ok(rec.key === 'record' && !/yet/.test(rec.short + rec.head + rec.line) && /demo record/.test(rec.short) && /Nothing was really uploaded/.test(rec.line)
+        && bk.key === 'record' && /was booked/.test(bk.line) && none.key === 'none' && none.short === 'no takes yet' && takesState(v()).short === '3 takes',
+        `a published or scheduled record with no takes says so; only a Short not out yet has "no takes yet" (${rec.short})`);
+      const lastT = takes[2], nL = draftNow(v(), 'title'), nA = draftNow(v(), 'hook', takes[0]);
+      ok(nL.take === lastT && nL.text === lastT.title && nL.line === `Now (take C): “${lastT.title}”` && nA.text === takes[0].scenes[0].text && nA.label === 'A'
+        && draftNow(v(), 'cover', takes[1]).text === String(takes[1].thumbnail?.text || '') && draftNow(v(), 'description', takes[1]).text === takes[1].description,
+        'with takes, a field now is the named take\'s words (no take named: the approved take, else the newest)');
+    }
     ok(takes.every(t => t.version === 1 && STAGES.every(s => t.stages[s].status === JOB.QUEUED)), 'all stages queued at version 1');
     ok(takes.every(t => ['script', 'voice', 'image', 'caption', 'font'].every(k => t.provenance.some(p => p.kind === k))), 'provenance for script, voice, images, captions, fonts');
     ok(new Set(takes.map(t => t.treatment.hook)).size === 3 && new Set(takes.map(t => t.treatment.structure)).size === 3 && new Set(takes.map(t => t.treatment.visualApproach)).size === 3, 'hooks, structures and visual approaches all differ');

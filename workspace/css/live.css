@@ -1,0 +1,415 @@
+/* Live (Wave 5): numbers, equal-age comparisons, RICHARD's readings, experiments and posting windows. tokens.css variables only.
+ * Smoked glass like the rest of the workspace. Nothing moves on its own: sections fade in once as they come into view (opacity and
+ * transform only), and that is off under reduced motion. Refreshing changes words in place: the button and the line under it
+ * keep their size, so nothing jumps. Status is never colour alone: every chip, bar and missing number has its words.
+ * Phones: no wide tables; the comparison table becomes one row per Short with each value labelled. */
+
+.lv{gap:var(--sp-6);overflow-anchor:none}
+.lv .btn:focus-visible,.lv-dlg-kv .btn:focus-visible{box-shadow:var(--focus)}
+.lv h3{font-size:var(--fs-lg)}
+.lv h4{font-size:var(--fs-md);font-family:var(--body);font-weight:600}
+.lv h5{font-size:var(--fs-sm);font-family:var(--body);font-weight:600;color:var(--ink-2);margin:0}
+.lv-src{font-size:var(--fs-xs);color:var(--ink-3);margin:0;line-height:1.5;overflow-wrap:anywhere}
+.lv-why{font-size:var(--fs-xs);color:var(--ink-3)}
+.lv-miss{display:inline-flex;align-items:center;gap:6px;font-size:var(--fs-xs);font-weight:600;color:var(--amber)}
+.lv-miss::before{content:"";width:10px;height:10px;border-radius:2px;border:1.5px dashed currentColor;flex:none}
+.lv-empty p{margin:0}
+
+/* ---------- header ---------- */
+/* R47: the header is two fixed columns. The right one (chips, Refresh now, the line under it) has one width, and the line under the
+ * button is ONE line in a fixed slot (a long reason is cut short with "…"; all of it is in its title, is read out, and is in the
+ * strip below), so the button never moves, whatever the state says */
+.lv-head{display:grid;grid-template-columns:minmax(0,1fr) 19rem;align-items:start;gap:var(--sp-3) var(--sp-6)}
+.lv-head-r{display:grid;gap:var(--sp-2);justify-items:end;min-width:0}
+.lv-head-chips{display:flex;gap:var(--sp-2);justify-content:flex-end;align-items:center;min-height:26px}
+.lv-refresh{display:grid;justify-items:end;gap:var(--sp-1);width:100%;min-width:0}
+.lv-refresh .btn{min-width:148px}
+.lv-refresh .btn svg{width:16px;height:16px}
+.lv-refresh .btn[aria-busy=true] svg{opacity:.5}
+/* R48: two lines, always that height (so the button never moves); a refresh problem says its state in a few words there (its whole
+ * reason is in the strip under the facts), and only a longer answer of the page's own is clamped */
+.lv-said-w{height:40px;width:100%;min-width:0;overflow:hidden}
+.lv-said{display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;font-size:var(--fs-xs);line-height:20px;color:var(--ink-3);overflow:hidden;text-align:right;overflow-wrap:anywhere}
+.lv-said.is-ok{color:var(--green)}
+.lv-said.is-bad{color:var(--amber)}
+.lv-facts{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:var(--sp-4);margin:0;padding:var(--sp-4) var(--sp-5)}
+.lv-facts dt{font-size:var(--fs-xs);color:var(--ink-3);font-weight:600}
+.lv-facts dd{margin:2px 0 0;font-size:var(--fs-sm);color:var(--ink);overflow-wrap:anywhere}
+/* R47: the state strip is always there (up to date, out of date, not refreshing, refresh failed, checking again), in one place: icon,
+ * words, and its buttons at the right end on wide screens, so a problem takes the room "Up to date" had */
+.lv-state{display:grid;grid-template-columns:18px minmax(0,1fr) auto;align-items:center;column-gap:var(--sp-3);row-gap:var(--sp-2);min-height:3.75rem}
+.lv-state>svg{align-self:start;margin-top:2px}
+.lv-state p{margin:0;line-height:1.5}
+.lv-state-a{justify-content:flex-end;flex-wrap:wrap}
+.lv-state.is-ok svg{color:var(--green)}
+.lv-state.is-busy svg{color:var(--ink-3)}
+
+/* ---------- platform switch ---------- */
+.lv-switch{display:grid;gap:var(--sp-2)}
+.lv-seg-row{display:flex;align-items:center;gap:var(--sp-3);flex-wrap:wrap}
+.lv-seg-l{font-size:var(--fs-xs);font-weight:600;color:var(--ink-2)}
+.lv-seg{display:inline-flex;justify-self:start;gap:2px;padding:3px;border-radius:var(--r-pill);background:var(--s1);border:1px solid var(--line);
+  -webkit-backdrop-filter:blur(var(--blur)) saturate(var(--sat));backdrop-filter:blur(var(--blur)) saturate(var(--sat))}
+.lv-seg-o{display:inline-flex;align-items:center;min-height:36px;padding:0 var(--sp-4);border-radius:var(--r-pill);font-size:var(--fs-sm);font-weight:600;color:var(--ink-2);text-decoration:none;
+  transition:background-color var(--t-fast) var(--ease),color var(--t-fast) var(--ease)}
+.lv-seg-o:hover{color:var(--ink);background:var(--s2)}
+.lv-seg-o[aria-current=true]{background:var(--s3);color:var(--ink);box-shadow:inset 0 0 0 1px var(--line-hi)}
+.lv-seg-o:focus-visible{box-shadow:var(--focus)}
+.lv-switch p{margin:0;max-width:90ch}
+
+/* ---------- channel cards ---------- */
+.lv-chs{display:grid;gap:var(--sp-4)}
+.lv-chs.is-two{grid-template-columns:repeat(2,minmax(0,1fr))}
+.lv-ch{display:grid;gap:var(--sp-3);align-content:start}
+.lv-ch-h{display:flex;align-items:center;justify-content:space-between;gap:var(--sp-2);flex-wrap:wrap}
+.lv-ch>p{margin:0}
+.lv-nums{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,124px),1fr));gap:var(--sp-3);margin:0}
+.lv-nums>div{padding:var(--sp-3);border-radius:var(--r-md);background:var(--s2);border:1px solid var(--line);display:grid;gap:2px;align-content:start}
+.lv-nums dt{font-size:var(--fs-xs);color:var(--ink-2);font-weight:600}
+.lv-nums dd{margin:0}
+.lv-nums dd.num{font-family:var(--display);font-size:var(--fs-xl);font-weight:700;color:var(--ink);letter-spacing:-.01em}
+.lv-nums.is-sm dd.num{font-size:var(--fs-lg)}
+.lv-not{border-top:1px solid var(--line);padding-top:var(--sp-3)}
+.lv-not h4{font-size:var(--fs-sm);color:var(--ink-2);margin-bottom:var(--sp-2)}
+.lv-not ul{list-style:none;margin:0;padding:0;display:grid;gap:var(--sp-1)}
+.lv-not li{display:grid;grid-template-columns:minmax(0,13em) minmax(0,1fr);gap:var(--sp-3);font-size:var(--fs-sm)}
+.lv-not li>span:first-child{color:var(--ink-2)}
+.lv-not li>.faint{font-size:var(--fs-xs);line-height:1.6}
+
+/* join: audience age groups (shares, labelled demo) and how YouTube's own numbers differ in the live workspace */
+.lv-aud{border-top:1px solid var(--line);padding-top:var(--sp-3);display:grid;gap:var(--sp-2)}
+.lv-aud h4{font-size:var(--fs-sm);color:var(--ink-2);margin:0}
+.lv-aud-t{border-collapse:collapse;width:100%;font-size:var(--fs-sm)}
+.lv-aud-t th{font-weight:500;color:var(--ink-2);text-align:left;padding:2px var(--sp-3) 2px 0;white-space:nowrap;width:7.5em}
+.lv-aud-t td{display:flex;align-items:center;gap:var(--sp-2);padding:2px 0}
+.lv-aud-t .num{min-width:3.4em;text-align:right;font-variant-numeric:tabular-nums}
+.lv-aud-bar{position:relative;flex:1;height:8px;border-radius:var(--r-pill);background:var(--s2)}
+.lv-aud-bar i{position:absolute;inset:0 auto 0 0;border-radius:inherit;background:var(--ink-3);min-width:2px}
+.lv-how{border-top:1px solid var(--line);padding-top:var(--sp-3);font-size:var(--fs-sm)}
+.lv-how summary{cursor:pointer;color:var(--ink-2)}
+.lv-how ul,.lv-how-l{margin:var(--sp-2) 0 0;padding-left:1.2em;display:grid;gap:var(--sp-1);color:var(--ink-2)}
+.lv-det-top{flex-wrap:wrap;gap:var(--sp-2)}
+
+/* ---------- comparison ---------- */
+.lv-main{display:grid;gap:var(--sp-6)}
+.lv-main-l{display:grid;gap:var(--sp-6);min-width:0}
+.lv-main-r{min-width:0}
+@media (min-width:1180px){
+  .lv-main.has-det{grid-template-columns:minmax(0,1.15fr) minmax(380px,1fr);align-items:stretch}   /* the right cell is as tall as the left, so the panel can stay in view */
+  .lv-main.has-det .lv-det{position:sticky;top:calc(var(--top-h) + var(--sp-4));max-height:calc(100vh - var(--top-h) - var(--sp-8));overflow:auto;overscroll-behavior:contain}
+}
+.lv-ctls{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,12.5rem),1fr));gap:var(--sp-3)}
+.lv-ctl-n{margin:0;font-weight:400;min-height:40px;display:flex;align-items:center}
+.lv-ctl{display:grid;gap:var(--sp-1);align-content:start;font-size:var(--fs-xs);font-weight:600;color:var(--ink-2)}
+.lv-ctl select{font-size:var(--fs-sm)}
+.lv-ctl select:focus-visible{box-shadow:var(--focus)}
+.lv-cmp{display:grid;gap:var(--sp-3);min-width:0;container:lvc / inline-size}
+.lv-cmp+.lv-cmp{margin-top:var(--sp-4)}
+.lv-cmp-h{display:grid;gap:var(--sp-1)}
+.lv-sum{margin:0;font-size:var(--fs-sm);color:var(--ink);display:flex;flex-wrap:wrap;gap:var(--sp-2);align-items:center}
+.lv-sum.is-few{color:var(--ink-2)}
+
+/* the chart: one bar per Short, as a list of links (a screen reader reads title, then value) */
+.lv-chart{margin:0;display:grid;gap:var(--sp-2)}
+.lv-bars{list-style:none;margin:0;padding:0;display:grid;gap:2px}
+.lv-bar a{display:grid;grid-template-columns:minmax(0,1.3fr) minmax(64px,1fr) minmax(5.5em,auto);align-items:center;gap:var(--sp-3);min-height:32px;padding:2px var(--sp-2);border-radius:var(--r-sm);
+  color:inherit;text-decoration:none;transition:background-color var(--t-fast) var(--ease)}
+.lv-bar a:hover{background:var(--s2)}
+.lv-bar a:focus-visible{box-shadow:var(--focus)}
+.lv-bar-t{font-size:var(--fs-sm);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.lv-bar-track{position:relative;height:12px;border-radius:var(--r-pill);background:var(--s2)}
+.lv-bars[style*="--mid"] .lv-bar-track::after{content:"";position:absolute;top:-4px;bottom:-4px;left:var(--mid);width:2px;margin-left:-1px;background:var(--ink-2);border-radius:1px}
+.lv-bar-track i{position:absolute;inset:0 auto 0 0;border-radius:inherit;background:linear-gradient(90deg,color-mix(in srgb,var(--red-btn) 70%,transparent),var(--red));min-width:3px}
+.lv-bar-v{font-size:var(--fs-sm);font-weight:600;text-align:right;white-space:nowrap}
+.lv-bar.is-missing .lv-bar-track,.lv-bar.is-collecting .lv-bar-track,.lv-bar.is-private .lv-bar-track,.lv-bar.is-not_out .lv-bar-track{background:transparent;border:1.5px dashed var(--line-hi)}
+.lv-bar:not(.is-ok) .lv-bar-track i{display:none}   /* no number, no bar: never a sliver that reads as a small value */
+.lv-bar.is-private .lv-bar-v{color:var(--ink-2);font-weight:500;font-size:var(--fs-xs)}
+.lv-bar.is-missing .lv-bar-v,.lv-bar.is-collecting .lv-bar-v{color:var(--amber);font-weight:500;font-size:var(--fs-xs)}
+.lv-bar.is-sel a{background:var(--s3);box-shadow:inset 3px 0 0 var(--red)}
+.lv-bar.is-hl a,.lv-tbl tr.is-hl>*{background:var(--red-soft)}
+.lv-bar.is-hl a,.lv-tbl tr.is-hl>th{box-shadow:inset 3px 0 0 var(--red)}
+.lv-bar.is-hl2 a,.lv-tbl tr.is-hl2>*{background:var(--s2)}
+.lv-bar.is-hl2 a,.lv-tbl tr.is-hl2>th{box-shadow:inset 3px 0 0 var(--line-hi)}
+.lv-bar.is-hl .lv-bar-t::before,.lv-tbl tr.is-hl th a::before{content:"In the group · ";color:var(--red);font-weight:600;font-size:var(--fs-xs)}
+.lv-bar.is-hl2 .lv-bar-t::before,.lv-tbl tr.is-hl2 th a::before{content:"Compared with · ";color:var(--ink-3);font-weight:600;font-size:var(--fs-xs)}
+
+/* the table (desktop); rows on phones */
+.lv-tbl-d>summary{cursor:pointer;font-size:var(--fs-sm);font-weight:600;color:var(--ink-2);min-height:32px;display:inline-flex;align-items:center;border-radius:var(--r-sm);padding:0 var(--sp-1)}
+.lv-tbl-d>summary:focus-visible{box-shadow:var(--focus)}
+.lv-tbl-w{overflow-x:auto;margin-top:var(--sp-2);border:1px solid var(--line);border-radius:var(--r-md)}
+.lv-tbl{width:100%;border-collapse:collapse;font-size:var(--fs-sm)}
+.lv-tbl th,.lv-tbl td{text-align:left;padding:var(--sp-2) var(--sp-3);border-top:1px solid var(--line);vertical-align:top}
+.lv-tbl thead th{border-top:0;background:var(--s2);font-size:var(--fs-xs);color:var(--ink-2);font-weight:600;white-space:nowrap}
+.lv-tbl thead a{color:inherit;text-decoration:none;display:inline-flex;min-height:28px;align-items:center;border-radius:4px}
+.lv-tbl thead a:hover{color:var(--ink);text-decoration:underline;text-underline-offset:3px}
+.lv-tbl thead a:focus-visible,.lv-tbl tbody a:focus-visible{box-shadow:var(--focus)}
+.lv-tbl thead th[aria-sort=ascending],.lv-tbl thead th[aria-sort=descending]{color:var(--ink)}
+.lv-tbl tbody th{font-weight:600}
+.lv-tbl tbody th a{color:var(--ink);text-decoration:none}
+.lv-tbl tbody th a:hover{text-decoration:underline;text-underline-offset:3px}
+.lv-tbl .is-n{text-align:right}
+.lv-tbl th.is-t{min-width:14em}
+.lv-tbl td.is-d{white-space:nowrap}
+.lv-tbl td.is-n .lv-miss,.lv-tbl td.is-n .lv-why{display:block;text-align:right}
+.lv-tbl tr.is-sel>*{background:var(--s3)}
+.lv-tbl tr.is-sel th{box-shadow:inset 3px 0 0 var(--red)}
+
+/* ---------- RICHARD's readings ---------- */
+.lv-est{display:flex;gap:var(--sp-2);align-items:flex-start;margin:0;font-size:var(--fs-xs);color:var(--ink-2)}
+.lv-est svg{width:16px;height:16px;flex:none;color:var(--red)}
+.lv-drvs{list-style:none;margin:var(--sp-3) 0 0;padding:0;display:grid;gap:var(--sp-3)}
+.lv-drv{display:grid;gap:var(--sp-2);padding:var(--sp-4);border-radius:var(--r-md);background:var(--s2);border:1px solid var(--line)}
+.lv-drv.is-on{border-color:color-mix(in srgb,var(--red) 40%,transparent)}
+.lv-drv-h{display:flex;justify-content:space-between;align-items:flex-start;gap:var(--sp-2);flex-wrap:wrap}
+.lv-drv p{margin:0}
+.lv-ev{display:grid;gap:var(--sp-2);justify-items:start}
+.lv-ev-l{list-style:none;margin:0;padding:0;display:grid;gap:2px;width:100%}
+.lv-ev-l li{display:flex;justify-content:space-between;gap:var(--sp-3);font-size:var(--fs-sm);padding:4px var(--sp-2);border-radius:var(--r-sm);background:var(--s3)}
+.lv-ev-l li .num{font-weight:600;white-space:nowrap}
+.lv-ev-l li.lv-ev-g{background:transparent;padding:var(--sp-1) 0 0;font-size:var(--fs-xs);font-weight:600;color:var(--ink-2)}
+.lv-gaps,.lv-hours{font-size:var(--fs-sm);color:var(--ink-2)}
+.lv-gaps{margin-top:var(--sp-3)}
+.lv-gaps>summary,.lv-hours>summary{cursor:pointer;font-weight:600;min-height:32px;display:inline-flex;align-items:center;border-radius:var(--r-sm)}
+.lv-gaps>summary:focus-visible,.lv-hours>summary:focus-visible{box-shadow:var(--focus)}
+.lv-gaps ul,.lv-hours ul{margin:var(--sp-2) 0 0;padding-left:1.2em;display:grid;gap:var(--sp-1)}
+.lv-hours strong{color:var(--ink)}
+.lv-alt>summary{cursor:pointer;font-size:var(--fs-sm);font-weight:600;color:var(--ink-2);min-height:32px;display:inline-flex;align-items:center;border-radius:var(--r-sm)}
+.lv-alt>summary:focus-visible{box-shadow:var(--focus)}
+.lv-alt ul{margin:var(--sp-1) 0 0;padding-left:1.2em;font-size:var(--fs-sm);color:var(--ink-2);display:grid;gap:2px}
+.lv-test{display:grid;gap:var(--sp-2);border-top:1px solid var(--line);padding-top:var(--sp-3)}
+.lv-test p{font-size:var(--fs-sm)}
+
+/* ---------- a Short's detail ---------- */
+.lv-det{display:grid;gap:var(--sp-4);align-content:start;scroll-margin-top:calc(var(--top-h) + var(--sp-4))}
+.lv-det-top{display:flex;justify-content:space-between;align-items:center;gap:var(--sp-2)}
+.lv-det-id{display:grid;grid-template-columns:64px minmax(0,1fr);gap:var(--sp-3);align-items:start}
+.lv-det-id .thumb{width:64px;border-radius:var(--r-sm)}
+.lv-det-id div.thumb span{font-size:9px}
+.lv-det-id h2{font-size:var(--fs-xl);line-height:1.25}
+.lv-det-id h2:focus{outline:none}
+.lv-det-id h2:focus-visible{box-shadow:var(--focus);border-radius:4px}
+.lv-det-id p{margin:var(--sp-1) 0 0}
+.lv-det-s{display:grid;gap:var(--sp-2);border-top:1px solid var(--line);padding-top:var(--sp-4)}
+.lv-det-s>p{margin:0}
+.lv-snaps{list-style:none;margin:0;padding:0;display:grid;gap:2px}
+.lv-snaps li{display:grid;grid-template-columns:6.5em minmax(0,1fr);gap:2px var(--sp-3);padding:var(--sp-2);border-radius:var(--r-sm);background:var(--s2);font-size:var(--fs-sm)}
+.lv-snaps li>.xs{grid-column:2}
+.lv-snap-a{color:var(--ink-2);font-weight:600}
+.lv-snaps li.is-missing,.lv-snaps li.is-collecting{background:transparent;border:1px dashed var(--line-2)}
+.lv-staged{list-style:none;margin:0;padding:0;display:grid;gap:var(--sp-2)}
+.lv-staged li{display:grid;gap:var(--sp-1);padding:var(--sp-3);border-radius:var(--r-md);background:var(--s2);border:1px solid var(--line)}
+.lv-staged p{margin:0;font-size:var(--fs-sm);overflow-wrap:anywhere}
+.lv-dlg-kv{margin:var(--sp-3) 0;overflow-wrap:anywhere}
+
+/* ---------- experiments ---------- */
+.lv-xps{list-style:none;margin:0;padding:0;display:grid;gap:var(--sp-3)}
+.lv-xp{display:grid;gap:var(--sp-3);scroll-margin-top:calc(var(--top-h) + var(--sp-6))}
+.lv-xp.is-sel{border-color:var(--line-hi);box-shadow:var(--shadow-2),inset 3px 0 0 var(--red)}
+.lv-xp:focus{outline:none}
+.lv-xp:focus-visible{box-shadow:var(--focus)}
+.lv-xp-h{display:flex;justify-content:space-between;align-items:flex-start;gap:var(--sp-3);flex-wrap:wrap}
+.lv-xp-h h3{font-size:var(--fs-md);font-family:var(--body);font-weight:600;max-width:70ch}
+.lv-xp .kv{grid-template-columns:7em minmax(0,1fr)}
+/* R47: the result first, in larger type; the details under it */
+.lv-xp-r{margin:0;font-size:var(--fs-md);color:var(--ink);line-height:1.45;max-width:80ch}
+
+/* ---------- posting windows ---------- */
+.lv-wins{list-style:none;margin:0;padding:0;display:grid;grid-template-columns:repeat(auto-fill,minmax(280px,1fr));gap:var(--sp-3)}
+.lv-win{display:grid;gap:var(--sp-3);align-content:space-between}
+.lv-win p{margin:var(--sp-1) 0 0}
+.lv-win .btn{justify-self:start}
+.lv-win.is-top{border-color:var(--line-2)}
+
+/* ---------- Try a problem (demo) ---------- */
+.lv-try>summary{cursor:pointer;display:flex;flex-wrap:wrap;gap:var(--sp-2);align-items:baseline;min-height:32px;border-radius:var(--r-sm)}
+.lv-try>summary:focus-visible{box-shadow:var(--focus)}
+.lv-try-l{list-style:none;margin:var(--sp-3) 0 0;padding:0;display:grid;gap:var(--sp-2)}
+/* R49: words on the left, the button on the right, the same for every problem (a longer description wrapped its button below it) */
+.lv-try-l li{display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:center;gap:var(--sp-3);padding:var(--sp-3);border-radius:var(--r-md);background:var(--s2);border:1px solid var(--line)}
+.lv-try-l li>.btn{justify-self:end}
+.lv-try-l li.is-ex{grid-template-columns:minmax(0,1fr)}
+.lv-try-l p{margin:2px 0 0}
+
+/* ---------- reveal once ---------- */
+.lv-js .lv-rv{opacity:0;transform:translateY(8px);transition:opacity var(--t-med) var(--ease),transform var(--t-med) var(--ease)}
+.lv-js .lv-rv.is-in{opacity:1;transform:none}
+@media (prefers-reduced-motion:reduce){.lv-js .lv-rv{opacity:1;transform:none;transition:none}.lv-bar a,.lv-seg-o{transition:none}}
+
+/* ---------- narrower ---------- */
+@media (max-width:1023px){
+  .lv-facts{grid-template-columns:repeat(2,minmax(0,1fr))}
+  .lv-ctls{grid-template-columns:repeat(2,minmax(0,1fr))}
+  .lv-chs.is-two{grid-template-columns:minmax(0,1fr)}
+}
+@media (max-width:760px){
+  .lv-head{grid-template-columns:minmax(0,1fr)}
+  .lv-head-r,.lv-refresh{justify-items:start}
+  .lv-head-chips{justify-content:flex-start}
+  .lv-said{text-align:left}
+  .lv-state{grid-template-columns:18px minmax(0,1fr);align-items:start}
+  .lv-state-a{grid-column:2;justify-content:flex-start}
+  .lv-xp .kv{grid-template-columns:minmax(0,1fr);row-gap:0}
+  .lv-xp .kv dt{margin-top:var(--sp-2);font-size:var(--fs-xs)}
+  .lv-seg-row{display:grid;gap:var(--sp-1)}
+  .lv-seg{display:flex;justify-self:stretch}
+  .lv-seg-o{flex:1;justify-content:center;padding:0 var(--sp-2);text-align:center}
+  .lv-not li{grid-template-columns:minmax(0,1fr)}
+  .lv-facts{grid-template-columns:minmax(0,1fr)}
+  .lv-ctls{grid-template-columns:repeat(2,minmax(0,1fr))}
+  .lv-nums{grid-template-columns:repeat(2,minmax(0,1fr));gap:var(--sp-2)}
+  .lv-nums>div{padding:var(--sp-2) var(--sp-3)}
+  .lv-nums dd.num{font-size:var(--fs-lg)}
+  .lv-ch{padding:var(--sp-4) var(--sp-3)}
+}
+
+/* a narrow comparison (phones, or a Short open beside it on a laptop): no wide table and no squeezed bars. One block per video,
+ * every value labelled; each bar puts its title above the bar */
+@container lvc (max-width:620px){
+  .lv-bar a{grid-template-columns:minmax(0,1fr) auto;grid-template-areas:"t v" "b b";row-gap:4px;padding:6px var(--sp-2)}
+  .lv-bar-t{grid-area:t}.lv-bar-v{grid-area:v}.lv-bar-track{grid-area:b}
+  .lv-tbl-w{overflow:visible;border:0}
+  .lv-tbl,.lv-tbl tbody,.lv-tbl tr,.lv-tbl th,.lv-tbl td{display:block;width:auto}
+  .lv-tbl thead{display:flex;flex-wrap:wrap;gap:var(--sp-1) var(--sp-3);padding:var(--sp-2) 0}
+  .lv-tbl thead tr{display:contents}
+  .lv-tbl thead th{background:transparent;padding:0;border:0}
+  .lv-tbl thead th:not([aria-sort]){display:none}
+  .lv-tbl tbody tr{border:1px solid var(--line);border-radius:var(--r-md);padding:var(--sp-2) var(--sp-3);margin-top:var(--sp-2);background:var(--s1)}
+  .lv-tbl tbody th,.lv-tbl tbody td{border:0;padding:2px 0;text-align:left;display:grid;grid-template-columns:9em minmax(0,1fr);gap:var(--sp-2)}
+  .lv-tbl tbody th{display:block;padding-bottom:var(--sp-1)}
+  .lv-tbl tbody th a{display:block;padding:8px 0;margin:-6px 0 -4px}   /* a finger-sized target */
+  .lv-tbl tbody td::before{content:attr(data-l);color:var(--ink-3);font-size:var(--fs-xs);font-weight:600}
+  .lv-tbl .is-n,.lv-tbl td.is-n .lv-miss,.lv-tbl td.is-n .lv-why{text-align:left}
+  .lv-tbl td.is-n>*{grid-column:2}
+  .lv-tbl th.is-t{min-width:0}
+  .lv-tbl td.is-d{white-space:normal}
+  /* a marked row is marked as one block, not cell by cell */
+  .lv-tbl tr.is-sel>*,.lv-tbl tr.is-hl>*,.lv-tbl tr.is-hl2>*{background:transparent;box-shadow:none}
+  .lv-tbl tbody tr.is-sel{background:var(--s3);box-shadow:inset 3px 0 0 var(--red)}
+  .lv-tbl tbody tr.is-hl{background:var(--red-soft);box-shadow:inset 3px 0 0 var(--red)}
+  .lv-tbl tbody tr.is-hl2{box-shadow:inset 3px 0 0 var(--line-hi)}
+}
+/* the dialogs' fields */
+.lv-me-to{padding:var(--sp-2) var(--sp-3);min-height:76px;resize:vertical;font:inherit;line-height:1.45}
+.dlg .lv-ctl{margin-top:var(--sp-2)}
+.dlg .lv-ctl select:focus-visible,.dlg .lv-me-to:focus-visible{box-shadow:var(--focus)}
+
+/* ---------- At a glance (R45): the answer first ---------- */
+.lv-gl{display:grid;gap:var(--sp-3);padding:var(--sp-4) var(--sp-5)}
+.lv-gl-hd{display:flex;align-items:center;justify-content:space-between;gap:var(--sp-2);flex-wrap:wrap}
+.lv-gl-hd h2{font-size:var(--fs-lg);margin:0}
+.lv-gl-g{display:grid;grid-template-columns:minmax(0,1.35fr) minmax(0,1.25fr) minmax(0,.9fr);gap:var(--sp-4)}
+.lv-gl-c{display:grid;gap:var(--sp-2);align-content:start;min-width:0}
+.lv-gl-c+.lv-gl-c{border-left:1px solid var(--line);padding-left:var(--sp-4)}
+.lv-gl-c h3{font-size:var(--fs-xs);font-family:var(--body);font-weight:600;color:var(--ink-2);margin:0}
+.lv-gl-c p{margin:0}
+.lv-gl-t{font-size:var(--fs-sm);color:var(--ink);line-height:1.5}
+.lv-gl-s{display:inline-block;vertical-align:middle;margin-left:var(--sp-1)}
+.lv-gl-c .btn{justify-self:start}
+.lv-gl-c .row-flex{margin-top:var(--sp-1)}
+.lv-xp:target,.lv-xp.is-sel{scroll-margin-top:calc(var(--top-h) + var(--sp-6))}
+/* R49: the three columns follow the width At a glance really has (a container), not the window's: with RICHARD's panel open on a wide
+ * screen the page is narrower, and the columns squeezed the figures and "What to try next" word by word. Narrower: "How they are
+ * doing" across the top, the other two side by side under it; narrower still, one column */
+.lv-gl{container:lvgl / inline-size}
+@container lvgl (max-width:979px){
+  .lv-gl-g{grid-template-columns:repeat(2,minmax(0,1fr));row-gap:var(--sp-3)}
+  .lv-gl-c:first-child{grid-column:1 / -1}
+  .lv-gl-c+.lv-gl-c{border-left:0;padding-left:0;border-top:1px solid var(--line);padding-top:var(--sp-3)}
+  .lv-gl-c+.lv-gl-c+.lv-gl-c{border-left:1px solid var(--line);padding-left:var(--sp-4)}
+}
+@container lvgl (max-width:599px){
+  .lv-gl-g{grid-template-columns:minmax(0,1fr)}
+  .lv-gl-c+.lv-gl-c+.lv-gl-c{border-left:0;padding-left:0}
+}
+@container lvgl (max-width:559px){
+  .lv-gl .lv-kpis.is-two{grid-template-columns:minmax(0,1fr)}
+}
+@media (max-width:760px){.lv-gl{padding:var(--sp-4) var(--sp-3)}}
+
+
+/* the dialogs: a label is its own element (its name is the label only); the reason a form stays open sits under the field */
+.lv-ctl>label{font-size:var(--fs-xs);font-weight:600;color:var(--ink-2)}
+.lv-dlg-note{color:var(--amber);margin:var(--sp-1) 0 0;min-height:1.4em}
+.lv-dlg-note:empty{min-height:0;margin:0}
+.lv-xp-not{margin:var(--sp-2) 0 0;padding-left:1.2em;display:grid;gap:2px}
+/* R46: the state note's slot is always there (so a repaint keeps every element after it); empty, it takes no room and adds no gap */
+.lv-state-w{display:contents}
+
+/* ---------- R47: large figures. At a glance leads with one figure per platform (the middle), a small n chip and one line each for
+ * the spread and the newest; a reading shows its two middles as figures. Status is never colour alone: every figure has its words */
+.lv-kpis{display:grid;gap:var(--sp-3)}
+.lv-kpis.is-two{grid-template-columns:repeat(2,minmax(0,1fr))}
+.lv-kpi{display:grid;gap:var(--sp-1);align-content:start;min-width:0;padding:var(--sp-3);border-radius:var(--r-md);background:var(--s2);border:1px solid var(--line)}
+.lv-gl-c .lv-kpi p{margin:0}
+.lv-kpi-l{font-size:var(--fs-xs);font-weight:600;color:var(--ink-2)}
+.lv-kpi-row{display:flex;align-items:center;gap:var(--sp-2);flex-wrap:wrap}
+.lv-kpi-v{font-family:var(--display);font-size:2rem;font-weight:700;line-height:1.1;color:var(--ink);letter-spacing:-.02em;font-variant-numeric:tabular-nums}
+.lv-kpi.is-few .lv-kpi-v{font-size:var(--fs-xl);color:var(--ink-2)}
+.lv-kpi-s{font-size:var(--fs-sm);color:var(--ink-2)}
+.lv-kpi-n{color:var(--ink-2);overflow-wrap:anywhere}
+.lv-kpi-n a{color:var(--ink);text-underline-offset:3px}
+.lv-kpi-n a:focus-visible{box-shadow:var(--focus);border-radius:4px}
+.lv-gl-scope{display:flex;gap:var(--sp-2);align-items:flex-start;color:var(--ink-2);margin:0}
+.lv-gl-scope svg{width:14px;height:14px;flex:none;margin-top:2px;color:var(--ink-3)}
+.lv-gl-src{margin:0}
+.lv-drv-t{font-size:var(--fs-md);font-family:var(--body);font-weight:600;color:var(--ink);margin:0;line-height:1.35}
+.lv-vs{display:flex;align-items:flex-end;gap:var(--sp-2) var(--sp-4);flex-wrap:wrap}
+.lv-vs-c{display:grid;gap:0;min-width:0}
+.lv-vs-v{font-family:var(--display);font-size:var(--fs-xl);font-weight:700;line-height:1.1;color:var(--ink);font-variant-numeric:tabular-nums}
+.lv-vs-c.is-2 .lv-vs-v{color:var(--ink-2)}
+.lv-vs-l{font-size:var(--fs-xs);color:var(--ink-3)}
+.lv-vs-x{font-size:var(--fs-xs);color:var(--ink-3);padding-bottom:1.1em}
+.lv-gl-c .lv-vs{margin-top:var(--sp-1)}
+.lv-gl-r{font-size:var(--fs-md);font-weight:600;color:var(--ink);line-height:1.4}
+.lv-gl-c .lv-alt p{margin-top:var(--sp-1);color:var(--ink-2)}
+@media (max-width:760px){
+  .lv-gl .lv-kpis.is-two{grid-template-columns:minmax(0,1fr)}
+  .lv-kpi-v{font-size:1.75rem}
+}
+/* a disclosure says it opens (the flex summary has no marker of its own) */
+.lv-alt>summary{list-style:none;gap:var(--sp-2)}
+.lv-alt>summary::-webkit-details-marker{display:none}
+.lv-alt>summary::before{content:"";flex:none;width:0;height:0;border-block:4.5px solid transparent;border-left:6px solid currentColor;transition:transform var(--t-fast) var(--ease)}
+.lv-alt[open]>summary::before{transform:rotate(90deg)}
+@media (prefers-reduced-motion:reduce){.lv-alt>summary::before{transition:none}}
+
+/* ---------- R48 ---------- */
+/* a reading's change: what to do, then (smaller) how it is measured */
+.lv-chg{margin:0;font-size:var(--fs-sm);color:var(--ink);line-height:1.5}
+.lv-chg-m{margin:0;line-height:1.5}
+.lv-gl-c .lv-chg-m{margin-top:calc(-1 * var(--sp-1))}
+/* a posting window: its time and evidence chip, its numbers, and the rest one press away */
+.lv-win-b{display:grid;gap:var(--sp-2);align-content:start}
+.lv-win-h{display:flex;justify-content:space-between;align-items:flex-start;gap:var(--sp-2);flex-wrap:wrap}
+.lv-win-h h3{margin:0}
+.lv-win .lv-alt ul{margin-top:var(--sp-1)}
+.lv-win p.small{margin:0}
+/* the line under the comparison's choices when one of them changed another (an age the number is not counted at) */
+.lv-ctl-said{margin:calc(-1 * var(--sp-2)) 0 0;color:var(--amber)}
+.lv-ctl-said:empty{margin:0}
+/* Try a problem: the two states shown only as examples */
+.lv-try-ex{margin-top:var(--sp-4);border-top:1px solid var(--line);padding-top:var(--sp-3)}
+.lv-try-ex h4{font-size:var(--fs-sm);color:var(--ink-2);margin:0}
+.lv-try-l li.is-ex>div{display:grid;gap:var(--sp-2);width:100%}
+.lv-try-exh{display:flex;flex-wrap:wrap;align-items:center;gap:var(--sp-2);margin:0}
+.lv-state.is-ex{min-height:0;margin:0}
+/* a missing number's label and its reason, as one phrase */
+.lv-miss+.lv-why{margin-left:2px}
+.lv-tbl td.is-n .lv-miss+.lv-why{margin-left:0}
+
+/* ---------- R49 ---------- */
+/* "Show the numbers it rests on" looks like what it is, a button that opens a list: a bordered button with an opening marker */
+.lv-ev-b{gap:var(--sp-2)}
+.lv-ev-b::before{content:"";flex:none;width:0;height:0;border-block:4.5px solid transparent;border-left:6px solid currentColor;transition:transform var(--t-fast) var(--ease)}
+.lv-ev-b[aria-expanded=true]::before{transform:rotate(90deg)}
+@media (prefers-reduced-motion:reduce){.lv-ev-b::before{transition:none}}
+/* the Kind column: one short name */
+.lv-tbl td.is-k{white-space:nowrap}
+/* where a drafted edit can be tried on this Short at another age */
+.lv-stage-hint{display:grid;grid-template-columns:18px minmax(0,1fr);gap:var(--sp-3);align-items:start;margin-top:var(--sp-3)}
+.lv-stage-hint>svg{margin-top:2px}
+.lv-stage-hint p{margin:0 0 var(--sp-2)}
+@media (max-width:760px){
+  .lv-try-l li{grid-template-columns:minmax(0,1fr)}
+  .lv-try-l li>.btn{justify-self:start}
+}

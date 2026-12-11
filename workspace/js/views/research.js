@@ -8,6 +8,7 @@
 import { html, raw, esc, chip, demoBadge, when, rel, num, dialog, $ } from '../ui.js';
 import { ICONS, videoTarget, targetWords, zoneWords, placeLines } from '../shell.js';
 import { STAGES } from '../contracts.js';
+import * as LE from '../live-demo.js';
 import { refreshDemoResearch, generateIdeas, liveResearch, liveIdeas, failNextTry, failNextArmed, KEEP_DAYS, WINDOW_DAYS, researchKey, researchProfile, nicheName, describeMatch, channelInsights, channelLines, ideaLines,
   batchSummary, batchAnswer, makesLength, lengthBand, lengthSpan, LENGTH_FILTERS, answerWords, SAMPLE_NICHES, SAMPLE_LINE, FAIL_LINE, sampleOf, sampleNicheFor, seenSampleIds, sampleStock,
   sameChannels, recount, methodText } from '../research-demo.js';
@@ -117,15 +118,17 @@ function lengthStory(i, doc) {
   const v = (i.videoId && doc.videos.find(x => x.id === i.videoId)) || null, answer = formatLabel(doc.profile);
   const tg = v ? videoTarget(doc, v) : { fromAnswer: true, platforms: doc.profile.platforms, lengthSec: Number(doc.profile.lengthSec) || 45, takeSec: 0, takeLabel: '' };
   /* where it goes: the owner's current answer until it is booked or posted (R21: a TikTok-only answer read "Short · 30 s target") */
+  /* R46: `where` is returned too, so every sentence on Research that names where a video goes (the "Make three takes?" dialog
+   * included) reads it from videoTarget, as Overview, Publishing, Live and Studio's header do */
   const where = platformsLabel(tg.platforms || doc.profile);
-  if (!tg.fromAnswer) return { chip: shortChip(tg.lengthSec, where), takes: null, row: `Runs ${tg.lengthSec} s: its length when it was booked or posted. Your answer to where you post and how long is now “${answer}”.` };
+  if (!tg.fromAnswer) return { where, chip: shortChip(tg.lengthSec, where), takes: null, row: `Runs ${tg.lengthSec} s: its length when it was booked or posted. Your answer to where you post and how long is now “${answer}”.` };
   const target = tg.lengthSec, chipA = `${where} · ${targetWords(target)}`, rowA = `${cap(targetWords(target))}, from your answer to where you post and how long: “${answer}”.`;
   let items = [], who = '';
   if (tg.takeSec) { const t = v.variants.find(x => x.id === v.approvedVariantId), f = lengthFindingOf(t); items = [{ label: tg.takeLabel, secs: tg.takeSec, sev: f?.severity || '', resolved: !!f?.resolved, reason: fineReason(f), approved: true }]; who = 'approved'; }
   else if (v?.variants?.length) { items = takeItems(v, PD); who = 'takes'; }
   else { const s = v && seedFor(v); if (s) { items = s.takes.slice(0, 3).map((t, n) => ({ label: t.label || 'ABC'[n], secs: takeSeconds(t) })); who = 'example'; } }
   const vd = items.length ? lengthVerdict(items, doc, v, PD, { ahead: who === 'example' }) : null;
-  if (!vd) return { chip: chipA, takes: null, row: rowA };
+  if (!vd) return { where, chip: chipA, takes: null, row: rowA };
   const run = who === 'approved' ? `Take ${tg.takeLabel} runs ${vd.span}` : `${who === 'example' ? 'Example takes run' : 'Takes run'} ${vd.span}`;
   const lead = who === 'approved' ? `The approved Take ${tg.takeLabel} runs ${vd.span}` : who === 'example' ? `The example takes run ${vd.span}` : `The takes run ${vd.span}`;
   const fixed = who === 'example' ? ' They were written by hand for the demo and do not change with your answer.' : '';
@@ -140,7 +143,7 @@ function lengthStory(i, doc) {
   const apprOpen = who === 'approved' && vd.level === 'block';
   const gate = who === 'approved' && !apprOpen ? `Studio's final checks call a take ${vd.rule}.${marked}` : vd.gate;
   const off = away ? `${lead}: ${vd.gap}.${fixed} ${gate}` : '';
-  return { chip: chipA, takes: { text: run, warn: vd.level !== 'fine' && (who !== 'approved' || apprOpen) }, row: rowA + ' ' + (off || `${lead}: ${vd.gap}. ${vd.gate}`), off,
+  return { where, chip: chipA, takes: { text: run, warn: vd.level !== 'fine' && (who !== 'approved' || apprOpen) }, row: rowA + ' ' + (off || `${lead}: ${vd.gap}. ${vd.gate}`), off,
     note: away ? `${run}: ${vd.gap}. ${who === 'approved' && !apprOpen ? `Studio's final checks call a take ${vd.rule}.` : vd.short || `Studio's final checks call a take ${vd.rule}.`}${marked}` : '' };
 }
 const lengthChips = (i, doc, ls = lengthStory(i, doc)) => chip(ls.chip, 'idle') + (ls.takes ? chip(ls.takes.text, ls.takes.warn ? 'warn' : 'idle') : '');
@@ -397,7 +400,7 @@ export async function productionDialog(ctx, { ideaId = '', videoId = '' } = {}, 
   if (seed) {
     d = dialog({ title: 'Make three takes?', body: html`<div class="stack">
       ${raw(glance)}
-      <p>“${title}”: three takes of the same idea as short vertical videos (9:16) for ${platformsLabel(doc.profile)}, each with its own hook, structure and pictures:</p>
+      <p>“${title}”: three takes of the same idea as short vertical videos (9:16) for ${ls.where}, each with its own hook, structure and pictures:</p>
       <ul style="margin:0;padding-left:1.2em">${seed.takes.slice(0, 3).map((t, n) => raw(html`<li><strong>Take ${t.label || 'ABC'[n]}</strong>: ${t.angle}</li>`))}</ul>
       <p class="xs faint">From example scripts written for the demo, checked against the sources listed.</p>
       ${raw(ls.off ? html`<p class="note warn" data-pd="length">${raw(ICONS.info)}<span><strong>Length.</strong> Your answer to where you post and how long is “${formatLabel(doc.profile)}”. ${ls.off}</span></p>`
@@ -780,6 +783,18 @@ function ideasHtml(doc, q) {
 }
 
 /* ---------- idea panel ---------- */
+/* R45: an experiment from Live that this idea's video carries, in the Live engine's own words (experimentsFor), with links */
+function xpNote(doc, v) {
+  if (!v) return '';
+  let l = []; try { l = LE.experimentsFor(doc, v.id); } catch { return ''; }
+  if (!l.length) return '';
+  /* R48: where each one stands is the Live engine's own status (experimentView chip: Planned, Running, Waiting for its age, Done,
+   * Can't run), as Live, Studio's page and Overview say it: one that can't run read only "Not made: ..." here, with no status. The
+   * sentence after it is the engine's own (made.words; the result once done), so "Can't run" is not said twice. */
+  const stand = (view) => view.status === 'done' ? view.words : view.made?.words || '';
+  return html`<div class="note rx-xp" data-k="p-xp">${raw(ICONS.info)}<div>${raw(l.map(({ x, view }) => html`<p class="small" data-xp-status="${view.status}"><strong>Experiment from Live (${view.chip[0]}):</strong> ${view.title}. The change: ${x.change.to || x.change.field}. ${stand(view)}</p>`).join(''))}
+    <p class="xs"><a href="#/studio/${encodeURIComponent(v.id)}" data-k="p-xp-studio">Open it in Studio</a> · <a href="#/live?xp=${encodeURIComponent(l[0].x.id)}" data-k="p-xp-live">See it on Live</a></p></div></div>`;
+}
 function ideaPanel(doc, i) {
   const mf = madeFor(i, doc), q = query();
   const b = doc.ideaBatches.find(x => x.id === i.batchId), ready = doc.ideaBatches.filter(x => x.status === 'ready');
@@ -797,6 +812,7 @@ function ideaPanel(doc, i) {
       <button type="button" class="rx-star" data-star="${i.id}" data-k="p-star" aria-pressed="${i.favorite}" aria-label="Star: ${i.title}">${raw(STAR(i.favorite))}<span class="xs">${i.favorite ? 'Starred' : 'Star'}</span></button></div></div>
       <button type="button" class="btn btn-icon btn-quiet" data-close data-k="p-close" aria-label="Close idea">${raw(CLOSE)}</button></div>
     <div class="rx-p-body">
+      ${raw(xpNote(doc, v))}
       <dl class="rx-idl">
         <div><dt>Viewer gets</dt><dd>${t.payoff || '—'}</dd></div>
         <div><dt>Hook</dt><dd>${t.hook ? `“${t.hook}”` : '—'}</dd></div>

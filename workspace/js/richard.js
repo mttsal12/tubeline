@@ -19,6 +19,31 @@ import('./production-demo.js').then(m => { PRODUCTION = m; }).catch(() => {});
  * module, so a static import would make a loop. Until it is there the card says only what the connection itself shows. */
 let SHELL = null;
 import('./shell.js').then(m => { SHELL = m; }).catch(() => {});
+/* Wave 5: the Live engine (live-demo.js drivers), loaded on the side as above. "Ask about this video" on Live answers from the same
+ * drivers, in the same words Live shows them; until it is loaded the card says only what the page shows. */
+let LIVE = null;
+import('./live-demo.js').then(m => { LIVE = m; }).catch(() => {});
+const PN = { youtube: 'YouTube Shorts', tiktok: 'TikTok' };
+const LV_AGE_WORDS = { '1h': 'first hour', '24h': 'first 24 hours', '7d': 'first 7 days' };
+const LV_AGE_AT = { '1h': 'at 1 hour', '24h': 'at 24 hours', '7d': 'at 7 days' };
+/* R49: no field-word list of its own here: what an experiment changes is the Live engine's experimentView changeName */
+const LV_LIVE_KEYS = ['platform', 'age', 'band', 'kind', 'metric', 'sort', 'dir', 'video'];
+/** R46: a Short is named by the title it carries now: the Live engine's titleNow (a title change he marked as made wins), the same
+ *  answer Live and Studio show; shell.js outTitle until the engine has loaded. */
+const nowTitle = (doc, v) => { try { if (typeof SHELL?.titleOnYouTube === 'function') return SHELL.titleOnYouTube(doc, v) || v.title; if (typeof LIVE?.titleNow === 'function') return LIVE.titleNow(doc, v) || v.title; } catch (e) { console.warn('Live engine: titleNow', e); } return SHELL?.outTitle?.(v) || v.title; };
+const liveDrivers = (doc, o) => { try { const d = typeof LIVE?.drivers === 'function' ? LIVE.drivers(doc, o) : null; return Array.isArray(d) ? d : Array.isArray(d?.drivers) ? d.drivers : null; } catch (e) { console.warn('Live engine: drivers', e); return []; } };
+/** One driver in the Live engine's own words (live-demo.js drivers): what did better, for this video, how strong the evidence is,
+ *  the numbers it rests on, what it could also be, and the one change to test. */
+function driverCard(doc, d, i, est, link) {
+  const sup = d.supports || d.evidence || d.numbers || [], best = sup.filter(x => x.side === 'best'), alts = (d.alternatives || d.alts || []).map(a => typeof a === 'string' ? a : a.words || a.label).filter(Boolean);
+  const ch = d.change || d.test || null, fmt = (x) => { try { return typeof LIVE?.fmtValue === 'function' ? LIVE.fmtValue(x.value, x.metric || d.metric, x.platform || d.platform) : Number(x.value).toLocaleString('en-US'); } catch { return String(x.value); } };
+  const named = (x) => { const v = (doc.videos || []).find(y => y.id === x.videoId); return `${v ? `“${nowTitle(doc, v)}” ` : ''}${fmt(x)}`; };
+  const evW = best.slice(0, 4).map(named);
+  const parts = [d.forVideo || '', d.strengthWords ? `Evidence: ${d.strengthWords}.` : d.strength ? `Evidence: ${d.strength}.` : '',
+    evW.length ? `Videos in this group: ${evW.join('; ')}${best.length > evW.length ? `; and ${best.length - evW.length} more on Live` : ''}.` : '',
+    alts.length ? alts.join(' ') : '', ch?.words ? `One change to test: ${ch.words}` : '', est];
+  return { title: `${i + 1}. ${d.words || d.title || d.label || 'A possible driver'}`, why: parts.filter(Boolean).join(' '), link, linkLabel: ch ? 'See it on Live, to test it' : 'See the numbers on Live', kind: 'info' };
+}
 
 const PROVIDER = { youtube: 'YouTube', tiktok: 'TikTok', elevenlabs: 'ElevenLabs' };
 const STEP_WORDS = { script: 'the script', facts: 'the fact check', storyboard: 'the storyboard', visuals: 'the pictures', narration: 'narration', captions: 'captions', assembly: 'putting the cut together', metadata: 'the title and description', preflight: 'the final checks' };
@@ -375,7 +400,9 @@ export function answerHtml(d, k, missing = new Set()) {
   const p = d.profile, skipped = (d.setup?.skipped || []).includes(k), part = partAnswer(p, k);
   if (part) return `<em>${esc(part.left)} ${skipped ? 'skipped' : 'not picked yet'}</em> · ${esc(part.saved)}`;
   const val = fieldValue(p, k);
-  return missing.has(k) || !val ? `<em>${skipped ? 'Skipped' : 'Not answered'}</em>` : esc(val);
+  /* R49: a skipped question that still has a saved answer says both (it showed "English · Curious adults" as if answered, while the
+   * questions with nothing saved said "Skipped") */
+  return missing.has(k) || !val ? `<em>${skipped ? 'Skipped' : 'Not answered'}</em>` : skipped ? `<em>Skipped</em> · the saved answer stays: ${esc(val)}` : esc(val);
 }
 
 /** Plain-words activity line for a changed answer: 'Set your niche to "…"'. */
@@ -446,7 +473,7 @@ export function mountRichard(el, { store, go, toast }) {
         link: '#/setup', linkLabel: doc.setup.step > 0 ? 'Pick up where you stopped' : 'Start setup', f };
     };
 
-    if (topic && typeof topic === 'object') cards.push({ title: topic.title, why: topic.why, link: topic.link, linkLabel: topic.linkLabel || 'Open it' });
+    if (topic && typeof topic === 'object' && !topic.live) cards.push({ title: topic.title, why: topic.why, link: topic.link, linkLabel: topic.linkLabel || 'Open it' });
     else if (topic && FIELD[topic]) { const f = FIELD[topic]; cards.push({ title: `Why "${f.label}" matters`, why: whyFor(f.k), link: '#/setup/' + f.k, linkLabel: 'Answer or change it' }); }
     else if (topic === 'connections') cards.push(...connCards(health));
 
@@ -550,7 +577,7 @@ export function mountRichard(el, { store, go, toast }) {
         if (yt.status !== CONN.OK) cards.push({ title: 'YouTube is not connected', why: 'You can stage uploads, but nothing can go to YouTube until you connect and confirm the right channel.', link: '#/settings/connections', linkLabel: 'Connect YouTube', kind: 'warn' });
         /* R35: say who confirmed the channel, as setup, Settings and Publishing do. "The same channel you confirmed in setup" was
          * said of the demo channel the example data marks as confirmed, and of a channel nobody had confirmed yet */
-        else if (!(yt.channelId && yt.verifiedChannelId === yt.channelId)) cards.push({ title: `${yt.account || 'Your YouTube channel'} is not confirmed yet`, why: 'Nothing uploads to YouTube until you confirm it is the right channel.', link: '#/settings/connections', linkLabel: 'Confirm the channel', kind: 'warn' });
+        else if (!(yt.channelId && yt.verifiedChannelId === yt.channelId)) cards.push({ title: `${yt.account || 'Your YouTube channel'} is not confirmed yet`, why: SHELL?.unconfirmedWhy?.(doc)?.words || 'Nothing uploads to YouTube until you confirm it is the right channel.', link: '#/settings/connections', linkLabel: 'Confirm the channel', kind: 'warn' });
         else {
           const by = SHELL?.ytConfirmedBy?.(doc)?.by || '';
           cards.push({ title: `Uploads go to ${yt.account}`, why: by === 'owner' ? 'You confirmed it is the right channel. Before any upload Tubeline checks it is still that channel.'
@@ -559,6 +586,7 @@ export function mountRichard(el, { store, go, toast }) {
             ...(by === 'example' ? { link: '#/settings/connections', linkLabel: 'Confirm it yourself' } : {}) });
         }
         break;
+      case 'live': cards.push(...liveCards(doc, r)); break;
       case 'settings':
         if (r.params[0] === 'connections' && topic !== 'connections') cards.push(...connCards(health));
         if (r.params[0] === 'voice') cards.push({ title: 'The demo voice', why: 'The demo reads takes aloud with a voice built into this browser. It is free, stays on this device and is not ElevenLabs. Real narration uses ElevenLabs once you approve a paid test; nothing is sent there in the demo.' });
@@ -584,6 +612,34 @@ export function mountRichard(el, { store, go, toast }) {
     if (!cards.length && !general.length) cards.push({ title: 'All set', why: 'Setup is complete and none of your connections needs you. Ask again on any screen for what matters there.' });
     return { cards, general };
   }
+  /* Wave 5: Live. "Ask about this video" (Live calls api.askLive(q), or sends 'richard:open' with {live: q}) names the video and
+   * the comparison in view; without it the address does (#/live?video=…&age=…&platform=…&band=…&kind=…&metric=…). A question
+   * asked before the address changed is not answered about the old video. Same engine call and words as Live. */
+  function liveCards(doc, r) {
+    const out = [], L = topic && typeof topic === 'object' && topic.live && (!topic.hash || topic.hash === location.hash) ? topic.live : null;
+    const q = { ...r.query, ...(L || {}) }, demo = doc.mode === MODE.DEMO;
+    const est = `${typeof LIVE?.estimateLabel === 'function' ? LIVE.estimateLabel(doc) : `RICHARD's reading of the ${demo ? 'demo ' : 'your '}numbers: an estimate, not a fact`}.`;
+    const F = SHELL?.liveFreshness?.(doc);
+    if (F) out.push({ title: `Your numbers: ${F.label}`, kind: F.key === 'ok' ? 'ok' : F.key === 'failed' ? 'bad' : 'warn',
+      why: `${demo ? 'Demo numbers, made up for the sample channel; nothing is fetched from YouTube or TikTok. ' : ''}${F.lastOkAt ? `Last successful refresh ${rel(F.lastOkAt)}.` : 'Not refreshed yet.'}${F.key !== 'ok' && F.why ? ' ' + F.why.replace(/([^.?!])$/, '$1.') : ''}` });
+    /* join: the Live engine's one reading of the address (liveFocus), so this answers about the same platform, age and number as Live */
+    if (typeof LIVE?.liveFocus !== 'function') { out.push({ title: 'RICHARD\'s reading is loading', why: 'Ask again in a moment.', kind: 'idle' }); return out; }
+    const fo = LIVE.liveFocus(doc, q), v = fo.video, on = fo.on, age = fo.age;
+    const o = v ? { videoId: v.id, platform: fo.videoPlatform, age, metric: fo.metric } : { platform: fo.platform, age, metric: fo.metric };
+    const sp = new URLSearchParams(); for (const k of LV_LIVE_KEYS) if (q[k]) sp.set(k, q[k]);
+    const link = '#/live' + (sp.toString() ? '?' + sp : '');
+    const cmp = [PN[o.platform], LV_AGE_WORDS[age], `measured by ${String(LIVE.metricAbout(o.platform, o.metric).label).toLowerCase()}`, 'all your Shorts there (the length and kind choices on Live do not narrow RICHARD\'s reading)'].join(' · ') + (fo.metricNote ? ` (${fo.metricNote})` : '');
+    if (q.video && !v) { out.push({ title: 'That Short is not in your workspace any more', why: 'Pick another Short on Live to ask about it.', kind: 'warn' }); return out; }
+    const name = v ? nowTitle(doc, v) : '';
+    out.push(v ? { title: `You asked about “${name}”`, why: `Read the same way as on Live: ${cmp}. ${on.length ? '' : 'It has no numbers on that platform. '}Each reading below is RICHARD's, in the same words as Live.`, kind: 'idle' }
+      : { title: 'The comparison on Live', why: `${cmp}. For one Short, open it on Live and press Ask RICHARD about this Short.`, kind: 'idle' });
+    const list = liveDrivers(doc, o);
+    if (list === null) { out.push({ title: 'RICHARD\'s reading is loading', why: 'Ask again in a moment.', kind: 'idle' }); return out; }
+    if (!list.length) { out.push({ title: 'No reading yet', why: `RICHARD has no reading for this yet: too few comparable Shorts with numbers. ${est}`, kind: 'idle' }); return out; }
+    list.slice(0, 5).forEach((d, i) => out.push(driverCard(doc, d, i, i === 0 ? est : '', link)));
+    if (list.length > 5) out.push({ title: `${list.length - 5} more on Live`, why: 'Live lists every reading, with the numbers behind each.', link, linkLabel: 'Open Live', kind: 'idle' });
+    return out;
+  }
   function connMatters(doc, h) {
     if (h.status === CONN.EXPIRED || h.status === CONN.ERROR) return true;
     if (h.status === CONN.TESTING) return false;
@@ -594,10 +650,15 @@ export function mountRichard(el, { store, go, toast }) {
   function connCards(list) {
     return list.map(h => {
       const [w, kind] = connWords(h.status), name = PROVIDER[h.provider];
-      const why = h.ok ? `Connected${h.account ? ' to ' + h.account : ''}. Last working ${rel(h.lastOkAt)}.`
+      /* R48: the times are what happened here (shell.js connWhenWords, the words Settings shows), never the example data's made-up ones */
+      const d0 = store.get(), when0 = h.ok && typeof SHELL?.connWhenWords === 'function' ? SHELL.connWhenWords({ provider: h.provider, ...(d0?.connections?.[h.provider] || {}) }, d0) : '';
+      const why = h.ok ? `Connected${h.account ? ' to ' + h.account : ''}. ${when0 || `Last working ${rel(h.lastOkAt)}.`}`
         : h.provider === 'youtube' ? 'Without it Tubeline cannot read your YouTube numbers or upload Shorts. Drafts still work.'
         : h.provider === 'tiktok' ? 'Without it Tubeline cannot post to TikTok or read your TikTok numbers. Drafts still work.'
         : store.get()?.mode === MODE.DEMO ? 'Real narration needs it. The demo reads takes with this browser\'s own voice instead, so nothing waits on it.' : 'Without it narration cannot run. Scripts and drafts still work.';
+      /* R48: a channel that must be confirmed again after a reconnect says so here too (shell.js unconfirmedWhy, the same words) */
+      const un = h.ok && h.provider === 'youtube' && typeof SHELL?.unconfirmedWhy === 'function' ? SHELL.unconfirmedWhy(d0) : null;
+      if (un) return { title: `${name}: ${w}, channel not confirmed`, why: `${why} ${un.words}`, link: '#/settings/connections', linkLabel: 'Confirm the channel', kind: 'warn' };
       return { title: `${name}: ${w}`, why, link: '#/settings/connections', linkLabel: h.ok ? 'Test or manage' : 'Connect ' + name, kind: h.ok ? 'ok' : kind };
     });
   }
@@ -737,6 +798,7 @@ export function mountRichard(el, { store, go, toast }) {
   const api = {
     open(t) {
       if (!isOpen) lastFocus = document.activeElement;
+      if (t && typeof t === 'object' && t.live && !t.hash) t = { ...t, hash: location.hash };   // the question is about the view it was asked from
       topic = t ?? null; isOpen = true; el.hidden = false; document.documentElement.classList.add('rs-open');
       paint(); syncLauncher();
       requestAnimationFrame(() => el.querySelector(pending ? '[data-confirm]' : '#rs-title')?.focus());
@@ -748,6 +810,9 @@ export function mountRichard(el, { store, go, toast }) {
       back?.focus?.();
     },
     toggle(t) { isOpen ? api.close() : api.open(t); },
+    /** Wave 5: "Ask about this video" on Live. q = {video, platform, age, band, kind, metric} (the comparison in view). Opens the
+     *  panel with RICHARD's reading of that video, from the Live engine's drivers, in Live's words. Changes nothing. */
+    askLive(q = {}) { api.open({ live: { ...q }, hash: location.hash }); },
     /** Show a change for the owner to confirm. Returns nothing; only Confirm applies it. */
     propose(change) {
       const p = normalise(change); p.id = ++uid;

@@ -52,10 +52,23 @@ export function toast(msg, { kind = 'info', action } = {}) {
   box.append(t); setTimeout(() => t.remove(), action ? 8000 : 4000);
 }
 
-function ctxFor(r) { return { doc: store.get(), params: r.params, query: r.query, store, go, toast, richard }; }
+function ctxFor(r, navTop = false) { return { doc: store.get(), params: r.params, query: r.query, store, go, toast, richard, navTop }; }
+
+/* R46: a press on a main navigation item (the side bar, the phone tab bar, the More sheet's pages, the Tubeline mark, the top
+ * bar's "Numbers refreshed" link) opens the TOP of that page. Its remembered scroll (sessionStorage 'scroll:' + hash, which can
+ * be from another screen width) is dropped, and the view is told (ctx.navTop) so it does not move to a remembered place either.
+ * Back, Forward and a page's own links ("Back to the comparison") keep restoring the place he left. */
+const MAIN_NAV = '#nav a[href^="#/"], #tabbar a[href^="#/"], dialog .sheet-list a[href^="#/"], a.brand[href^="#/"], a.tb-ref[href^="#/"]';
+let navTop = '';
+document.addEventListener('click', (e) => {
+  if (e.button || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
+  const a = e.target.closest?.(MAIN_NAV), h = a?.getAttribute('href'); if (!h || h === location.hash) return;
+  navTop = h; try { sessionStorage.removeItem('scroll:' + h); } catch { /* storage off: nothing remembered anyway */ }
+}, true);
 
 async function route() {
   const r = parseRoute(), main = $('#main');
+  const top = !!navTop && navTop === location.hash; navTop = '';
   const scrollKey = 'scroll:' + location.hash;
   if (current && currentId) { sessionStorage.setItem('scroll:' + currentId, String(scrollY)); current.destroy?.(); }
   let mod;
@@ -63,12 +76,14 @@ async function route() {
   catch (e) { console.error(e); main.innerHTML = '<section class="page"><h1>This page did not load</h1><p class="muted">Reload the page to try again. Your work is saved in this browser.</p></section>'; return; }
   current = mod; currentId = location.hash;
   document.title = (mod.title || ROUTES[r.id].label) + ' · Tubeline Workspace';
-  mod.render(freshView(), ctxFor(r));
+  mod.render(freshView(), ctxFor(r, top));
+  /* R46: a view may have put a remembered place into the address (Research's Research link): the top of it, too */
+  if (top) try { sessionStorage.removeItem('scroll:' + location.hash); sessionStorage.removeItem(scrollKey); } catch { /* storage off */ }
   shell?.paintShell(store.get(), r);
   /* R29: shell.js already put the page at y in this same task. In a tab that is not being drawn this frame comes much later, so
    * it skips when the page was scrolled since (an Edit opened, a deep link shown): only a restore the page could not reach yet
    * (it was still shorter than y) is done again here. */
-  const y = Number(sessionStorage.getItem(scrollKey) || 0), y0 = scrollY; requestAnimationFrame(() => { if (Math.abs(scrollY - y0) <= 1) scrollTo(0, y); });
+  const y = top ? 0 : Number(sessionStorage.getItem(scrollKey) || 0), y0 = scrollY; requestAnimationFrame(() => { if (Math.abs(scrollY - y0) <= 1) scrollTo(0, y); });
   if (document.activeElement === document.body || !document.activeElement) main.focus({ preventScroll: true });
   watchFocus();
 }
@@ -118,6 +133,10 @@ async function boot() {
   try { const pe = await import('./production-demo.js'); pe.startEngine?.(store); } catch (e) { console.warn('production engine not loaded', e); }
   /* Wave 4: the publishing engine (demo: a simulated provider) moves sent jobs on and keeps review items current while this page is open. */
   try { const pd = await import('./publish-demo.js'); pd.startPublishEngine?.(store); } catch (e) { console.warn('publishing engine not loaded', e); }
+  /* Wave 5: the Live engine (live-demo.js) refreshes the numbers when Live opens and every 5 minutes while this page is open and
+   * visible (demo: it re-reads the demo data; nothing is fetched from YouTube or TikTok). It owns its timers and stops for a
+   * hidden page. Nothing runs while the page is closed. */
+  try { const ld = await import('./live-demo.js'); ld.startLiveEngine?.(store); } catch (e) { console.warn('live engine not loaded', e); }
   addEventListener('hashchange', route);
   if (!location.hash) { location.replace(store.get().setup.done ? '#/overview' : '#/setup'); return; }  // the hashchange routes it, once
   route();

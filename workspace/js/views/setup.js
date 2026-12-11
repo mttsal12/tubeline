@@ -3,7 +3,7 @@
  * Progress is saved after every step (ACTIONS.setupAdvance), so a reload resumes where it stopped.
  * Also exports the field inputs and the demo connection simulator that Settings reuses.
  */
-import { html, raw, esc, rel, $, $$ } from '../ui.js';
+import { html, raw, esc, $, $$ } from '../ui.js';
 import { SETUP_FIELDS, CONN, MODE } from '../contracts.js';
 import { DEMO_CHANNEL, DEMO_TIKTOK } from '../fixtures.js';
 import { fieldValue, answerHtml, whyFor, missingFields, connWords, profileDetail, BUDGET_VIDEO, BUDGET_MONTH, CADENCE, finishedBefore, SHORT_SECS, SHORT_MIN_SEC, SHORT_MAX_SEC, isOfferedLength, secondsLabel, targetParts, notUsedWords, PLATFORM_WORDS, ZONE_NAMES } from '../richard.js';
@@ -12,7 +12,10 @@ import { lengthRange } from '../production-demo.js';
 /* R35: who confirmed the YouTube channel, by the rule Settings and Publishing use (shell.js reads it from the activity list).
  * R36: TikTok's rule for apps it has not approved, the one sentence Settings and Publishing show (shell.js TIKTOK_APP_RULE,
  * docs/PROVIDERS.md 4b): the old setup line said such posts stay private but left out that they can go only to private accounts. */
-import { ytConfirmedBy, confirmedChannelWords, relTime, TIKTOK_APP_RULE } from '../shell.js';
+/* R49: when a connection last worked and was tested, in the one sentence Settings shows (shell.js connWhen). Setup said "Last
+ * working 3 hours ago · last tested 3 hours ago" (the example data's made-up history) while Settings said of the same connection
+ * "Not tested yet: Test connection tries it (demo)". */
+import { ytConfirmedBy, confirmedChannelWords, relTime, TIKTOK_APP_RULE, connWhen } from '../shell.js';
 const PRODUCTION_RULE = { lengthRange };
 
 const N = SETUP_FIELDS.length, YT = N + 1, EL = N + 2, SUM = N + 3, TOTAL = SUM + 1;
@@ -101,8 +104,12 @@ function choiceGroup(o) {
     if (m) sel.add(String(m[0])); else other = String(o.value);
   }
   const otherOn = !!other && !o.noOther;
+  /* R49: what is already ticked from the saved answer is said in words above the boxes, so a press on a ticked box is not mistaken
+   * for ticking it (a reviewer pressed Physics, already ticked, and unticked it) */
+  const savedL = [...opts.filter(([v]) => sel.has(String(v))).map(([, l]) => String(l)), ...(otherOn ? [other] : [])];
+  const saved = savedL.length ? `<p class="rs-saved xs">${o.multi ? 'Already ticked' : 'Already picked'} from the saved answer: <strong>${esc(savedL.join(', '))}</strong>.${o.multi ? ' Press a ticked box to untick it.' : ''}</p>` : '';
   return `<fieldset class="rs-choice" data-g="${esc(o.g)}" data-multi="${o.multi ? 1 : 0}"${o.numeric ? ' data-numeric="1"' : ''}${o.list ? ` data-zone="1"` : ''}${o.describedBy ? ` aria-describedby="${esc(o.describedBy)}"` : ''}>
-    <legend><span class="rs-legend">${esc(o.legend)}</span><span class="rs-hint">${esc(o.hint || (o.multi ? 'Pick any' : 'Pick one'))}</span></legend>
+    <legend><span class="rs-legend">${esc(o.legend)}</span><span class="rs-hint">${esc(o.hint || (o.multi ? 'Pick any' : 'Pick one'))}</span></legend>${saved}
     <div class="rs-opts${o.wide ? ' rs-opts-wide' : ''}">
       ${opts.map(([v, l]) => `<label class="rs-opt"><input type="${type}" name="${id}" value="${esc(v)}" aria-label="${esc(l)}"${sel.has(String(v)) ? ' checked' : ''}><span>${esc(l)}</span></label>`).join('')}
       ${o.noOther ? '' : `<label class="rs-opt rs-opt-other"><input type="${type}" name="${id}" value="${OTHER}" aria-label="Other"${otherOn ? ' checked' : ''}><span>Other</span></label>`}
@@ -110,6 +117,32 @@ function choiceGroup(o) {
     ${o.noOther ? '' : `<div class="rs-other"${otherOn ? '' : ' hidden'}><label for="${id}-o">${esc(o.otherPrompt || 'Type your answer')}</label>
       <input id="${id}-o" data-other="${esc(o.g)}" autocomplete="off" maxlength="${o.max || 80}" value="${esc(other)}" placeholder="${esc(o.placeholder || '')}"${o.numeric ? ' inputmode="decimal"' : ''}${o.list ? ` list="${o.list}"` : ''}></div>`}
   </fieldset>`;
+}
+/** R44: a tick-box answer is drawn ticked from its very first paint when it is saved as ticked (a reviewer found subtopics that
+ *  started ticked without looking ticked, so a click unticked them). The boxes' tick colour normally fades in; on the first paint
+ *  it is drawn at once, and each box's look is set from its own state (data-on on the option, kept in step on every change). */
+function firstPaint(form) {
+  const opts = [...form.querySelectorAll('.rs-opt')]; if (!opts.length) return;
+  for (const l of opts) l.style.transition = 'none';
+  syncTicks(form);
+  requestAnimationFrame(() => requestAnimationFrame(() => { for (const l of opts) if (l.isConnected) l.style.transition = ''; }));
+  form.addEventListener('change', () => syncTicks(form));
+}
+/** Each option's data-on follows its box (checked), so its look and its state never disagree. */
+export function syncTicks(root) {
+  for (const i of root?.querySelectorAll?.('.rs-opt input') || []) { const l = i.closest('.rs-opt'); if (!l) continue; if (i.checked) l.dataset.on = '1'; else delete l.dataset.on; }
+}
+/** R44 test: the options whose look (tick colour) does not match their state, as [value]. Empty when every box looks as it is. */
+export function ticksMismatch(root) {
+  const out = [];
+  for (const fs of root?.querySelectorAll?.('fieldset.rs-choice') || []) {
+    const ins = [...fs.querySelectorAll('.rs-opt input')], off = ins.find(i => !i.checked), on = ins.find(i => i.checked);
+    if (!off || !on) continue;
+    const look = (i) => { const l = i.closest('.rs-opt'), b = i.nextElementSibling ? getComputedStyle(i.nextElementSibling, '::before').backgroundColor : ''; return getComputedStyle(l).backgroundColor + '|' + b; };
+    const onLook = look(on), offLook = look(off);
+    for (const i of ins) { const lk = look(i); if (i.checked ? lk !== onLook || lk === offLook : lk !== offLook) out.push(`${fs.dataset.g}:${i.value}`); }
+  }
+  return out;
 }
 function readChoice(form, g) {
   const fs = form.querySelector(`fieldset[data-g="${g}"]`);
@@ -226,6 +259,7 @@ function lengthNote(form) {
 /** Wire Other boxes, adaptive subtopics and select-on-focus inside a field form. */
 export function wireField(form) {
   selectOnFocus(form);
+  firstPaint(form);
   if (form.querySelector('[data-len-note]')) queueMicrotask(() => lengthNote(form));   // after a kept draft has put the pick back
   if (form.querySelector('[data-plat-note]')) {
     queueMicrotask(() => platformNote(form));   // after a kept draft or a repaint has put the ticks back
@@ -245,7 +279,7 @@ export function wireField(form) {
       const keep = [...r.values.filter(v => list.some(o => eq(o, v))), ...(r.other ? [r.other] : [])];   // own typed subtopics stay
       const gone = r.values.filter(v => !list.some(o => eq(o, v)));
       const prev = last;
-      if (slot) slot.innerHTML = subtopicGroup(n, keep);
+      if (slot) { slot.innerHTML = subtopicGroup(n, keep); syncTicks(slot); }
       last = snapNiche(form);
       const note = form.querySelector('[data-subs-note]');
       if (note && !e.tlQuiet) {
@@ -268,7 +302,7 @@ export function wireField(form) {
     nfs.querySelectorAll('input[type=radio]').forEach(i => { i.checked = i.value === u.niche; });
     const ob = nfs.querySelector('[data-other]'); if (ob) ob.value = u.nicheOther;
     nfs.querySelector('.rs-other')?.toggleAttribute('hidden', u.niche !== OTHER);
-    const slot = form.querySelector('[data-subs]'); if (slot) slot.innerHTML = subtopicGroup(u.niche === OTHER ? u.nicheOther : u.niche, u.subs);
+    const slot = form.querySelector('[data-subs]'); if (slot) { slot.innerHTML = subtopicGroup(u.niche === OTHER ? u.nicheOther : u.niche, u.subs); syncTicks(slot); }
     last = snapNiche(form);
     const note = form.querySelector('[data-subs-note]'); if (note) { note.hidden = false; note.textContent = 'Undone: the earlier niche and subtopics are back.'; }
     (nfs.querySelector('input:checked') || nfs.querySelector('input'))?.focus();
@@ -436,7 +470,7 @@ export function connectionBlock(d, provider, { inSetup = false } = {}) {
     : btn('connect', (c.status === CONN.EXPIRED || c.status === CONN.ERROR ? 'Reconnect ' : 'Connect ') + name + (d.mode === MODE.DEMO ? ' (demo)' : ''), '', inSetup);   // its words already name the service
   return `<div class="rs-conn" data-provider="${provider}">
     <div class="rs-conn-head"><h3>${name}</h3><span class="chip chip-${kind}"><i aria-hidden="true"></i>${esc(w)}</span>${c.demo || d.mode === MODE.DEMO ? '<span class="chip chip-demo"><i aria-hidden="true"></i>Demo</span>' : ''}${unusedHtml(d, provider, c)}</div>
-    <p class="rs-small" aria-live="polite">${busy ? busy[2] : ok ? 'Last working ' + esc(rel(c.lastOkAt)) + (c.lastTestAt ? ' · last tested ' + esc(rel(c.lastTestAt)) : '') : c.error ? esc(c.error) : ''}</p>
+    <p class="rs-small" aria-live="polite">${busy ? busy[2] : ok ? connWhen({ provider, ...c }, d) : c.error ? esc(c.error) : ''}</p>
     ${body}
     <div class="rs-row">${btns}</div>
   </div>`;
@@ -658,6 +692,7 @@ function render(el, ctx, fresh = true) {
       /* only what really changed is saved and logged: pressing Continue on an answer as it was records nothing */
       changed = changedPart(patch, d.profile, f.k);
       if (changed) A.setProfile(changed, 'owner', profileDetail(changed, d.profile, 'Set'));
+      A.setupAnswered(f.k);   // R49: answered now, so the check page no longer calls it skipped
     }
     if (editing) { toast(!f || changed ? (from ? 'Saved. Back where you were.' : 'Saved.') : (from ? 'No change to save. Back where you were.' : 'No change to save.'), { kind: changed ? 'ok' : undefined }); return go(dest()); }
     A.setupAdvance(Math.min(SUM, step + 1));
@@ -752,6 +787,7 @@ function restoreForm(f, s) {
   f.querySelectorAll('fieldset[data-g="niche"] input:checked').forEach(i => { const ev = new Event('change', { bubbles: true }); ev.tlQuiet = true; i.dispatchEvent(ev); });
   put();
   f.querySelectorAll('fieldset.rs-choice').forEach(fs => { const box = fs.querySelector('.rs-other'); if (box) box.hidden = !fs.querySelector(`input[value="${OTHER}"]:checked`); });
+  syncTicks(f);   // R44: every box looks as it is after the picks are put back
   lengthNote(f);   // the length figures follow the restored pick
   if (!s.active) return;
   const t = [...f.querySelectorAll('input')].find(i => inKey(i) === s.active); if (!t) return;
