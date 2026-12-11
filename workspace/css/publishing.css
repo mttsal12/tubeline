@@ -368,6 +368,8 @@ input[type=range]#pub-f-frame{width:100%;accent-color:var(--red-btn);min-height:
 .pub-dlg-copies{margin:0 0 var(--sp-2)}
 .pub-dlg-copies p{margin:0}
 .pub-dlg-copies p+p{margin-top:var(--sp-2)}
+/* R61: the phone send dialog says when there is no video file to post */
+.pub-dlg-file{margin:0 0 var(--sp-3)}
 .pub-time-said{display:grid;gap:var(--sp-2)}
 .pub-time-said:empty{display:none}
 .pub-time-said p{margin:0}
@@ -457,3 +459,19 @@ input[type=range]#pub-f-frame{width:100%;accent-color:var(--red-btn);min-height:
 div.pub-ml{display:grid;gap:var(--sp-1)}
 div.pub-ml>p{margin:0}
 .pub-money-p{display:grid;gap:var(--sp-1);margin-top:var(--sp-2);max-width:520px}
+
+/* ---------- Wave 7: the video file block, and "Upload it yourself instead" (docs/WAVE7-BRIEF.md section 4) ---------- */
+.pub-file .pub-fixed{line-height:1.5;overflow-wrap:anywhere}
+.pub-file .note{margin:0;overflow-wrap:anywhere}
+.pub-file>p{margin:0}
+.pub-upself{border-top:1px solid var(--line);padding-top:var(--sp-3)}
+.pub-upself summary{cursor:pointer;min-height:32px;display:flex;align-items:center;gap:var(--sp-2);font-size:var(--fs-sm);font-weight:600;color:var(--ink-2)}
+.pub-upself summary:hover{color:var(--ink)}
+.pub-upself summary:focus-visible{box-shadow:var(--focus);border-radius:var(--r-sm)}
+.pub-upself>*+*{margin-top:var(--sp-3)}
+.pub-upself-l{margin:0;padding-left:var(--sp-5);display:grid;gap:var(--sp-3);font-size:var(--fs-sm);color:var(--ink-2);line-height:1.5}
+.pub-upself-l li{overflow-wrap:anywhere}
+.pub-upself-l li::marker{color:var(--ink-3);font-weight:600}
+.pub-upself-copy{margin-top:var(--sp-2);gap:var(--sp-2)}
+.pub-upself>p{margin:0}
+.pub-phone .note{margin:0;overflow-wrap:anywhere}

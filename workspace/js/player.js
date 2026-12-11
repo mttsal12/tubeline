@@ -22,6 +22,9 @@
  *     drawVisual is one scene's bare picture (no hook headline, no caption, nothing timed): never use it as a frame of the cut
  *   stillAt(take, sec) -> {svg, i, scene, start, sec, cue} | null: one frame of the cut as the player shows it paused at `sec`
  *     (the hook's picture, the camera, what is on screen at that moment, the scene label and the caption). TikTok's cover frame.
+ *   stillAt(take, sec, {playing: true, motion: true}) -> the same, as the PLAYING player shows that moment (Wave 7, a frame of the
+ *     video file, js/export.js): builds part way, loops at their phase, the punch, the label's slide-in and the caption's arrival.
+ *     Without options the output is exactly as before. LOOP_CLASSES: the loop classes css/player.css animates.
  *   captionCues(take) -> [{start, end, text, lines, scene, weights}]  1 or 2 lines of at most CAPTION.maxChars, timed in proportion
  *     (label: a short label that opens the sentence, "Myth:", shown above the lines when the sentence runs past one cue; cueWords(c))
  *   captionText(text) -> the words as the captions show them (numbers in figures, with their units)
@@ -86,10 +89,21 @@ function wrap(text, max) {
   }
   if (cur) out.push(cur); return out;
 }
+/** R61: a block's last line is never one short word (3 characters or fewer, such as "1" or "to") while the line above has words
+ *  to spare: the word before it comes down with it when both fit in `per` characters. */
+function noOrphan(lines, per) {
+  if (lines.length < 2) return lines;
+  const last = lines[lines.length - 1], prev = lines[lines.length - 2].split(' ');
+  if (/\s/.test(last) || last.length > 3 || prev.length < 2 || prev[prev.length - 1].length + 1 + last.length > per) return lines;
+  const moved = prev.pop();
+  return [...lines.slice(0, -2), prev.join(' '), `${moved} ${last}`];
+}
 /** Largest font size (viewBox units) at which text fits `w` wide in `maxLines` lines and `maxH` high. Never below 32 units. */
 function fit(text0, opts) {
-  /* a number stays on the same line as its short unit ("3.8 cm", "24 hours") */
-  const f = fitRaw(String(text0 ?? '').replace(/(\d[\d.,]*)\s+(?=[a-z%°]{1,7}\b)/gi, '$1\u0002'), opts);
+  /* a number stays on the same line as its short unit ("3.8 cm", "24 hours"); R61: a range stays whole ("0 to 1", "10 to 20"),
+   * so "Both bars on one scale: 0 to 1" never leaves the 1 alone on a line */
+  const glued = String(text0 ?? '').replace(/(\d[\d.,]*)\s+to\s+(?=-?\d)/gi, '$1\u0002to\u0002').replace(/(\d[\d.,]*)\s+(?=[a-z%°]{1,7}\b)/gi, '$1\u0002');
+  const f = fitRaw(glued, opts);
   return { ...f, lines: f.lines.map(l => l.replace(/\u0002/g, ' ')) };
 }
 function fitRaw(text, { w = XR - XL, maxLines = 3, max = 96, min = 40, k = 0.56, maxH = Infinity, lh = 1.12 }) {
@@ -97,7 +111,7 @@ function fitRaw(text, { w = XR - XL, maxLines = 3, max = 96, min = 40, k = 0.56,
   const longest = Math.max(0, ...String(text ?? '').split(/\s+/).map(x => x.length));
   for (let s = max; s >= min; s -= 2) {
     const per = Math.max(4, Math.floor(w / (s * k))); if (per < longest && s > min) continue;
-    const lines = wrap(text, per);
+    const lines = noOrphan(wrap(text, per), per);
     if (lines.length <= maxLines && s * (1 + (lines.length - 1) * lh) <= maxH) return { size: s, lines, lh };
   }
   let lines = wrap(text, Math.max(4, Math.floor(w / (min * k))));
@@ -1714,9 +1728,10 @@ function lerpTf(a, b, p) {
 }
 /** What a plan ({kf, d, delay, easing}) shows at `now` ms on the scene's clock, as the paused player shows it (settleFx): not yet
  *  due, its first keyframe; a short build (up to 1 s) part way in, as it lands; a slow move, where it has got to. {opacity, transform} */
-function planAt(p, now) {
+function planAt(p, now, { playing = false } = {}) {
   const { kf, d, delay } = p, out = {};
-  const prog = now <= delay + 1 ? 0 : now >= delay + d || d <= 1000 ? 1 : easeFn(p.easing)((now - delay) / d);
+  /* Wave 7: a frame of the PLAYING cut (the video file) shows a short build part way too; the paused player lands it (R22) */
+  const prog = now <= delay + 1 ? 0 : now >= delay + d || (d <= 1000 && !playing) ? 1 : easeFn(p.easing)((now - delay) / d);
   const offs = kf.map((k, i) => k.offset != null ? k.offset : i === 0 ? 0 : i === kf.length - 1 ? 1 : null);
   for (let i = 1; i < offs.length - 1; i++) if (offs[i] == null) { let j = i; while (offs[j] == null) j++; for (let q = i; q < j; q++) offs[q] = offs[i - 1] + (offs[j] - offs[i - 1]) * (q - i + 1) / (j - i + 1); }
   for (const prop of ['opacity', 'transform']) {
@@ -1747,7 +1762,7 @@ function textMeasure() {
 }
 /** The scene label as the player draws it over the picture (css/player.css .pl-chip): a dark pill under the top 10%, the red dot
  *  first, at most 2 lines and 80% of the width. */
-function stillChip(text, M) {
+function stillChip(text, M, move = '') {
   const size = W * WORDS.label, ls = 0.005, bw = 1.8, pad = [0.3, 0.8, 0.34, 0.66].map(x => x * size), dot = size;   // dot: .5em and its .5em gap
   const room = W * 0.8 - pad[1] - pad[3] - 2 * bw, lines = [];
   let cur = '';
@@ -1761,14 +1776,14 @@ function stillChip(text, M) {
   const wd = Math.max(...lines.map((l, i) => M.width(l, size, 700, ls) + (i ? 0 : dot))), x0 = W * SAFE.left, y0 = H * 0.106;
   const bxW = wd + pad[1] + pad[3] + 2 * bw, bxH = lines.length * size * 1.2 + pad[0] + pad[2] + 2 * bw, fb = M.box(size, 700), lead = (size * 1.2 - fb.asc - fb.desc) / 2;
   const base = (i) => y0 + bw + pad[0] + i * size * 1.2 + lead + fb.asc, tx = x0 + bw + pad[3];
-  return `<g class="pv-sc-chip"><rect class="pv-sc-chipbg" x="${r1(x0 + bw / 2)}" y="${r1(y0 + bw / 2)}" width="${r1(bxW - bw)}" height="${r1(bxH - bw)}" rx="${r1(size * 0.7)}" stroke-width="${bw}"/>`
+  return `<g class="pv-sc-chip"${move ? ` style="${move}"` : ''}><rect class="pv-sc-chipbg" x="${r1(x0 + bw / 2)}" y="${r1(y0 + bw / 2)}" width="${r1(bxW - bw)}" height="${r1(bxH - bw)}" rx="${r1(size * 0.7)}" stroke-width="${bw}"/>`
     + `<circle class="pv-sc-dot" cx="${r1(tx + size * 0.25)}" cy="${r1(base(0) - size * 0.06 - size * 0.25)}" r="${r1(size * 0.25)}"/>`
     + lines.map((l, i) => `<text class="pv-sc-chipt" x="${r1(tx + (i ? 0 : dot))}" y="${r1(base(i))}" font-size="${r1(size)}">${esc(l)}</text>`).join('') + '</g>';
 }
 /** The caption at time t as the player draws it (css/player.css .pl-cap): big bold lines on dark boxes, centred between 5% and
  *  85% of the width with their bottom at 79.5% of the height, a label such as "Myth:" above them, figures in red, and the word
  *  being said on red. A line too wide for the band is shrunk as the player's fitCaption() does, and wraps below 6.8%. */
-function stillCaption(c, t, M) {
+function stillCaption(c, t, M, arrive = null) {
   const base = (c.hook ? CAPTION.hook : CAPTION.size) * W, ls = c.hook ? -0.012 : -0.005, boxW = W * (1 - SAFE.left - SAFE.right), cx = W * SAFE.left + boxW / 2;
   const lineW = (l, s) => M.width(l, s, 800, ls) + 0.6 * s;
   let size = base, lines = c.lines.slice();
@@ -1799,31 +1814,80 @@ function stillCaption(c, t, M) {
     g += `<text class="pv-sc-cap${r.k ? ' pv-sc-k' : ''}" x="${r1(tx)}" y="${r1(bl)}" font-size="${r1(s)}" letter-spacing="${r3(r.ls * s)}">${r.words.map((wd, i) => `<tspan${i === at ? ' class="pv-sc-on"' : !r.k && /\d/.test(wd) ? ' class="pv-sc-hi"' : ''}>${esc(wd)}</tspan>`).join(' ')}</text>`;
     out.unshift(g); y = top - gap;
   }
+  /* Wave 7 (playing frames only): the cue's arrival as the player animates .pl-cap (CUE_IN, 200 ms, origin at its bottom centre);
+   * .18em is of the caption's own size */
+  if (arrive != null) {
+    const v = planAt({ kf: CUE_IN, d: 200, delay: 0, easing: EASE }, arrive * 200, { playing: true });
+    const tf = String(v.transform || 'none').replace(/translateY\(([\d.-]+)em\)/, (m, e) => `translateY(${r3(Number(e) * size)}px)`);
+    return `<g class="pv-sc-caption" style="transform-box:fill-box;transform-origin:50% 100%;opacity:${v.opacity};transform:${tf}">${out.join('')}</g>`;
+  }
   return `<g class="pv-sc-caption">${out.join('')}</g>`;
 }
 const STILLS = new Map();
+/* ---- Wave 7: a frame of the PLAYING cut, for the video file (js/export.js renderFrame; docs/WAVE7-BRIEF.md section 2) ----
+ * The loop classes css/player.css animates (twinkle, float, drift, wobble, pulse, swing, steady, Earth's turn, the glows, the tide
+ * bulge). In a playing frame each element carrying one is paused at its phase: its own delay (a star's stagger) less the time
+ * into the scene, so an SVG drawn as an image (where a running animation is frozen at its first frame) shows that moment. */
+export const LOOP_CLASSES = Object.freeze(['pv-anim-twinkle', 'pv-anim-float', 'pv-anim-drift', 'pv-anim-wobble', 'pv-anim-pulse', 'pv-anim-swing', 'pv-anim-steady', 'pv-spin', 'pv-sunhalo', 'pv-lampglow', 'pv-bulge']);
+const LOOP_RE = new RegExp(`(?:^|\\s)(?:${LOOP_CLASSES.join('|')})(?:\\s|$)`);
+function loopsAt(svg, sec) {
+  return svg.replace(/<([a-zA-Z]+)(\s[^>]*?)(\/?)>/g, (m, tag, attrs, close) => {
+    const cm = /\sclass="([^"]*)"/.exec(attrs); if (!cm || !LOOP_RE.test(cm[1])) return m;
+    const sm = /\sstyle="([^"]*)"/.exec(attrs), dm = sm ? /animation-delay:\s*(-?[\d.]+)(m?s)/.exec(sm[1]) : null;
+    const own = dm ? Number(dm[1]) * (dm[2] === 'ms' ? 0.001 : 1) : 0;
+    let style = (sm ? sm[1] : '').replace(/animation-(?:delay|play-state):[^;]*;?/g, '').trim();
+    if (style && !style.endsWith(';')) style += ';';
+    style += `animation-play-state:paused;animation-delay:${r3(own - sec)}s`;
+    return `<${tag}${sm ? attrs.replace(sm[0], ` style="${style}"`) : `${attrs} style="${style}"`}${close}>`;
+  });
+}
+/* The punch (the player's punch()): 1.06 to 1 over 280 ms at each scene's start and 1.025 to 1 over 240 ms at each new sentence's
+ * first caption, on the picture only, round the camera's origin. The newest one running wins, as in the page. Like the player when
+ * Play is pressed at 0:00, the cut's very first frame has none (nor a caption arrival): it opens at rest. */
+function punchAt(starts, cues, t, lead = 0) {
+  let best = null;
+  const consider = (at, scale, ms) => { if (at > 1e-6 && at <= t + 1e-6 && t + lead < at + ms / 1000 && (!best || at > best.at + 1e-6)) best = { at, scale, ms }; };
+  starts.forEach((s) => consider(s, 1.06, 280));
+  for (const c of cues) if (c.beat) consider(c.start, 1.025, 240);
+  if (!best) return 1;
+  return r3(best.scale + (1 - best.scale) * easeFn(EASE)(clamp((t + lead - best.at) / (best.ms / 1000), 0, 1)));
+}
+/* R61: an arrival (the punch, the caption's arrival, the label's slide-in, the hook's settle) begins on a frame of the file, and that
+ * frame stays on screen for 1/30 s. The page shows an arrival's starting state for one screen refresh (about 1/60 s) and has moved
+ * on by the next; a file frame holding it would hold it twice as long, a dim flash on every cut (Take B at 0:10.000 showed its
+ * caption at 35 %). So in a playing frame each arrival is drawn as it is at the END of the frame's time on screen: the cut's frame
+ * is its first step, never its starting state. Only the arrivals: which scene, which caption, the camera, the words and the beats
+ * stay on the frame's own time ("the frame number is the clock"). FILE_FRAME is the file's frame (export.js EXPORT.fps = 30). */
+export const FILE_FRAME = 1 / 30;
+/* the label's slide-in is in the page's pixels: 8 px of the player's 395 px frame (css/player.css --pl-fw) in the drawing's units */
+const CHIP_PX = 8 * W / 395;
 /** One still frame of a take's cut at `sec` seconds, as the review player shows the cut paused there (captions on, safe-area
  *  guide off). Returns {svg, i, scene, start, sec, cue} (i: the scene on screen, start: when it starts; cue: the caption shown,
  *  or null), or null while the take has no storyboard. The svg is one 9:16 drawing, role="img" with its own label. */
-export function stillAt(take, sec = 0) {
+/*  Options (Wave 7, a frame of the video file; without them nothing changes): motion: true ignores the device's Reduce motion
+ *  setting; playing: true draws the moment as the PLAYING player shows it (short builds part way, loops at their phase, the punch,
+ *  the label's slide-in, the caption's arrival), with the root class "pv pv-play" and no cache. frame (playing only, seconds,
+ *  default FILE_FRAME = 1/30): how long the frame stays on screen; the arrivals are drawn as at its end (R61, see FILE_FRAME). */
+export function stillAt(take, sec = 0, opts = {}) {
   if (!planned(take)) return null;
+  const playing = !!opts?.playing, lead = playing ? clamp(Number(opts?.frame ?? FILE_FRAME) || 0, 0, 0.1) : 0;
   const scenes = take.scenes, starts = []; let total = 0;
   for (const s of scenes) { starts.push(total); total += Math.max(0.5, Number(s.dur) || 0); }
-  const t = clamp(Number(sec) || 0, 0, total), rm = lessMotion();
+  const t = clamp(Number(sec) || 0, 0, total), rm = opts?.motion ? false : lessMotion();
   let i = 0; while (i + 1 < starts.length && starts[i + 1] <= t + 1e-6) i++;
   /* the words are measured in the page's font: a frame drawn before the font arrived is drawn again once it has */
   const fonts = typeof document !== 'undefined' && document.fonts ? document.fonts.status : '';
   const key = JSON.stringify([take.id, take.version, take.label, Math.round(t * 1000), rm, fonts, scenes.map(s => [s.id, s.text, s.dur, s.visual])]);
-  if (STILLS.has(key)) return STILLS.get(key);
+  if (!playing && STILLS.has(key)) return STILLS.get(key);
   const sc = scenes[i], durMs = Math.max(0.5, Number(sc.dur) || 0) * 1000, now = (t - starts[i]) * 1000, look = lookOf(take), hook = hookOf(take, i), cues = captionCues(take);
   const L = drawLayers(sc.visual?.kind, sc.visual?.params, sc.visual?.caption, { look, way: shotsOf(take)[i]?.way, hook });
   let bg = L.bg, fg = L.fg, camT = '';
   if (!rm) {
     /* the beats and the words where the scene's clock has them, and the camera where it has moved the picture */
-    bg = bg.replace(/<g class="pv-b"([^>]*)>/g, (m, attrs) => { const p = beatPlan(dataOf(attrs), durMs); return `<g class="pv-b"${attrs} style="${p.origin ? `transform-box:view-box;transform-origin:${p.origin[0]}px ${p.origin[1]}px;` : ''}${styleOf(planAt(p, now))}">`; });
+    bg = bg.replace(/<g class="pv-b"([^>]*)>/g, (m, attrs) => { const p = beatPlan(dataOf(attrs), durMs); return `<g class="pv-b"${attrs} style="${p.origin ? `transform-box:view-box;transform-origin:${p.origin[0]}px ${p.origin[1]}px;` : ''}${styleOf(planAt(p, now, { playing }))}">`; });
     const WRE = /<g class="(pv-w(?: pv-w-\w+)?)"([^>]*)>/g, blocks = [...fg.matchAll(WRE)].map(m => wordInfo(m[1], dataOf(m[2])));
     const plan = wordPlan(blocks, durMs, i === 0, (wd) => saidIn(cues, i, starts[i], wd)); let k = 0;
-    fg = fg.replace(WRE, (m, cls, attrs) => `<g class="${cls}"${attrs} style="${styleOf(planAt(plan[k++], now))}">`);
+    fg = fg.replace(WRE, (m, cls, attrs) => `<g class="${cls}"${attrs} style="${styleOf(planAt(plan[k++], now, { playing }))}">`);
     const [c0, c1] = cameraOf(take, i), cp = easeFn(CAM_EASE)(clamp(now / durMs, 0, 1)), cam = c0.map((v, n) => v + (c1[n] - v) * cp);
     camT = `translate(${CAM_O[0]} ${r1(CAM_O[1])}) scale(${r3(cam[0])}) translate(${r1(cam[1] / 100 * W - CAM_O[0])} ${r1(cam[2] / 100 * H - CAM_O[1])})`;
   }
@@ -1833,6 +1897,25 @@ export function stillAt(take, sec = 0) {
   if (ci < 0 && cues.length && t >= total - 1e-6) ci = cues.length - 1;
   const cue = cues[ci] || null, M = textMeasure(), label = sceneLabel(take, i);
   const aria = `Frame at ${formatTime(t)} of Take ${take.label || ''}: scene ${i + 1}${label ? ', ' + label : ''}${cue ? `, caption “${cue.text}”` : ''}. Drawn by Tubeline.`;
+  if (playing) {
+    /* Wave 7: the moment as the playing player shows it. Loops paused at their phase (time into the scene); the punch round the
+     * camera; the label's slide-in (the hook's settle); the caption's arrival. Under Reduce motion without motion: true, only the
+     * paused frame's rules apply (nothing moves), as in the page. */
+    let pic = `<g${camT ? ` transform="${camT}"` : ''}>${inner(rm ? bg : loopsAt(bg, now / 1000))}</g>`, chip = '', arrive = null;
+    if (!rm) {
+      const ps = punchAt(starts, cues, t, lead);
+      if (ps !== 1) pic = `<g transform="translate(${CAM_O[0]} ${r1(CAM_O[1])}) scale(${ps}) translate(${-CAM_O[0]} ${r1(-CAM_O[1])})">${pic}</g>`;
+      if (label) {
+        const [kf, d] = i === 0 ? OPEN_IN : CHIP_IN, v = planAt({ kf, d, delay: 0, easing: EASE }, now + lead * 1000, { playing: true });
+        const tf = String(v.transform || 'none').replace(/translateX\(([\d.-]+)px\)/, (m, x) => `translateX(${r3(Number(x) * CHIP_PX / 8)}px)`);
+        chip = `transform-box:fill-box;transform-origin:center;transform:${tf}`;
+      }
+      if (cue && cue.start > 1e-6 && t + lead - cue.start < 0.2) arrive = clamp((t + lead - cue.start) / 0.2, 0, 1);
+    }
+    const svg = `<svg class="pv pv-play pv-look-${lookOf(take)}" viewBox="0 0 ${W} ${H}" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="${esc(aria)}" preserveAspectRatio="xMidYMid slice">`
+      + `<rect width="${W}" height="${H}" fill="#05060C"/>${pic}${inner(rm ? fg : loopsAt(fg, now / 1000))}${label ? stillChip(label, M, chip) : ''}${cue ? stillCaption(cue, t, M, arrive) : ''}</svg>`;
+    return { svg, i, scene: sc, start: starts[i], sec: t, cue };
+  }
   const svg = `<svg class="pv pv-still pv-look-${lookOf(take)}" viewBox="0 0 ${W} ${H}" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="${esc(aria)}" preserveAspectRatio="xMidYMid slice">`
     + `<rect width="${W}" height="${H}" fill="#05060C"/><g${camT ? ` transform="${camT}"` : ''}>${inner(bg)}</g>${inner(fg)}${label ? stillChip(label, M) : ''}${cue ? stillCaption(cue, t, M) : ''}</svg>`;
   const out = { svg, i, scene: sc, start: starts[i], sec: t, cue };
@@ -2601,9 +2684,66 @@ const SAMPLE = {
   number: { value: '1.2', unit: '%', label: 'The Moon\'s mass, compared with Earth\'s' }, compare: { left: { label: 'Earth, last million years', value: '22.1 to 24.5 degrees' }, right: { label: 'Mars, calculated', value: '0 to 60 degrees' } },
   claim_card: { text: 'Without the Moon, the tilt could swing from nearly 0 to about 85 degrees', source: 'Nature, 1993 (Laskar, Joutel and Robutel)' }, myth: { myth: 'No Moon means a giant wave', verdict: 'false' }, at_home: { items: ['ball', 'lamp', 'torch'], step: 2 }, life: { kind: 'crab' }
 };
+/* Wave 7: stillAt WITHOUT options must give exactly the frames it gave before Wave 7 (Publishing's TikTok cover picker uses it).
+ * FNV-1a 64 of the SVG with the random ids taken out (/pv[0-9a-z]+/), measured on this Mac's Chrome 156 on 2026-12-11 before the
+ * change, for the example project's Take A (seed 'moon'), fonts loaded, Reduce motion off. */
+const STILL_REF = Object.freeze({ 0: '4aaedcea290b6eb6', 3.15: 'e13c7f3794e6ebbb', 10: '65bbeac3cfd6c410', 24.5: '075fd63c02b7913e', 48.9: '4db17a5621606f94' });
+function fnvHex(text) {
+  let h = 0xcbf29ce484222325n; const P = 0x100000001b3n, M = 0xffffffffffffffffn;
+  for (const b of new TextEncoder().encode(String(text))) { h ^= BigInt(b); h = (h * P) & M; }
+  return h.toString(16).padStart(16, '0');
+}
+/** The Wave 7 checks of stillAt on a take (the example's Take A, with a storyboard): {problems, notes}. Without options the frames
+ *  must match STILL_REF (only judged in a page with the fonts loaded and Reduce motion off; otherwise a note says it was not
+ *  judged); with {playing: true} short builds are part way, loops are paused at their phase and the root is "pv pv-play". */
+export function stillChecks(take) {
+  const problems = [], notes = [];
+  if (!planned(take)) return { problems: ['stillChecks: the take has no storyboard'], notes };
+  const page = typeof document !== 'undefined' && !!document.fonts;
+  if (page && document.fonts.status === 'loaded' && !lessMotion() && take.label === 'A') {
+    for (const [t, want] of Object.entries(STILL_REF)) {
+      const got = fnvHex(stillAt(take, Number(t)).svg.replace(/pv[0-9a-z]+/g, ''));
+      if (got !== want) problems.push(`stillAt without options changed at ${t} s on Take A (${got}, was ${want})`);
+    }
+  } else notes.push('stillAt without options was not compared with the pre-Wave 7 frames here (needs a page with the fonts loaded, Reduce motion off, Take A).');
+  const head = (f) => (/<g class="pv-w pv-w-h"[^>]*style="([^"]*)"/.exec(f?.svg || '') || [])[1] || '';
+  /* scene 2 of Take A starts at 3 s; its headline builds from 180 ms to 640 ms in (scale .94 to none); 3.4 s is 400 ms in */
+  const pl = head(stillAt(take, 3.4, { playing: true, motion: true })), still = head(stillAt(take, 3.4, { motion: true }));
+  if (/scale\(\.94\)|transform:none/.test(pl) || !/scale\(0\.9\d+\)/.test(pl)) problems.push(`with {playing: true} the headline at 3.4 s is not part way: “${pl}”`);
+  if (!/transform:none/.test(still)) problems.push(`without playing the headline at 3.4 s is not landed, as the paused player shows it: “${still}”`);
+  const f = stillAt(take, 10, { playing: true, motion: true });
+  if (!/^<svg class="pv pv-play pv-look-\d"/.test(f.svg) || f.svg.includes('pv-still')) problems.push('a playing frame does not use the root class "pv pv-play"');
+  const loops = [...f.svg.matchAll(/<\w+\s[^>]*class="([^"]*)"[^>]*>/g)].filter(m => m[1].split(/\s+/).some(c => LOOP_CLASSES.includes(c)));
+  if (loops.some(m => !/animation-play-state:paused;animation-delay:-?[\d.]+s/.test(m[0]))) problems.push('a looping element of a playing frame is not paused at its phase');
+  for (const t0 of [0, 3.15, 10, 24.5, 48.9]) { const sv = stillAt(take, t0, { playing: true, motion: true }).svg; if (/undefined|NaN|\[object Object\]/.test(sv)) problems.push(`the playing frame at ${t0} s contains undefined/NaN/object text`); }
+  /* the stars' own stagger is kept: delay = own delay - time into the scene */
+  { const bare = stillAt(take, 10, { motion: true }).svg, own = [...bare.matchAll(/pv-anim-twinkle"[^>]*style="animation-delay:(-?[\d.]+)s"/g)].map(m => Number(m[1]));
+    const into = 10 - f.start, got = [...f.svg.matchAll(/pv-anim-twinkle"[^>]*animation-delay:(-?[\d.]+)s"/g)].map(m => Number(m[1]));
+    if (own.length && (got.length !== own.length || got.some((g, n) => Math.abs(g - (own[n] - into)) > 0.002))) problems.push('the stars\' twinkle stagger is not kept in a playing frame'); }
+  /* the punch: at a scene's start the picture is pushed in (1.06), gone 280 ms later; none on the cut's first frame */
+  const st2 = take.scenes.slice(0, 1).reduce((a, s) => a + Math.max(0.5, Number(s.dur) || 0), 0);
+  if (!/scale\(1\.06\)/.test(stillAt(take, st2, { playing: true, motion: true, frame: 0 }).svg)) problems.push('no punch at the start of scene 2 in a playing frame drawn at its instant (frame: 0)');
+  /* R61: the cut's frame of the file (frame 1/30) shows the punch's first step, part way from 1.06 to 1, never its starting state;
+   * a caption that arrives with the cut is past its 35 % start */
+  { const fc = stillAt(take, st2, { playing: true, motion: true }).svg, k = Number((/fill="#05060C"\/><g transform="translate\([^)]*\) scale\(([\d.]+)\) translate\([^)]*\)"><g/.exec(fc) || [])[1]);
+    if (!(k > 1.0001 && k < 1.06)) problems.push(`the cut's frame of scene 2 does not show the punch's first step (scale ${k}, want between 1 and 1.06)`);
+    const op = Number((/class="pv-sc-caption" style="[^"]*opacity:([\d.]+)/.exec(fc) || [])[1]);
+    if (/class="pv-sc-caption" style=/.test(fc) && !(op > 0.35)) problems.push(`the cut's frame of scene 2 holds the caption's starting state (opacity ${op})`); }
+  if (/scale\(1\.06\) translate/.test(stillAt(take, st2 + 0.3, { playing: true, motion: true }).svg) || /scale\(1\.06\) translate/.test(stillAt(take, 0, { playing: true, motion: true }).svg)) problems.push('the punch runs past 280 ms, or on the first frame');
+  if (page) {
+    /* each loop class has an animation in css/player.css (read from the page's own stylesheet) */
+    const anim = new Set(); let seen = false;
+    const walk = (rules) => { for (const r of rules) { if (r.cssRules && !r.selectorText) walk(r.cssRules); else if (r.selectorText && (r.style?.animationName || r.style?.animation)) for (const c of LOOP_CLASSES) if (new RegExp(`\\.${c}(?![\\w-])`).test(r.selectorText)) anim.add(c); } };
+    for (const sh of document.styleSheets) { try { if (/css\/player\.css/.test(sh.href || '')) { seen = true; walk(sh.cssRules); } } catch { /* not readable */ } }
+    if (seen) { const miss = LOOP_CLASSES.filter(c => !anim.has(c)); if (miss.length) problems.push(`loop classes with no animation in css/player.css: ${miss.join(', ')}`); }
+    else notes.push('css/player.css is not on this page: the loop classes were not checked against it.');
+  }
+  return { problems, notes };
+}
 /** Renders every visual kind in every look, covers, captions and times; returns a list of problems ([] = all fine). In a page,
- *  the words on each picture are measured as drawn (pictureSafety's rule); elsewhere their sizes are read from the drawing. */
-export function selfCheck() {
+ *  the words on each picture are measured as drawn (pictureSafety's rule); elsewhere their sizes are read from the drawing.
+ *  Wave 7: pass {take} (the example's Take A with a storyboard) to add stillChecks(take). */
+export function selfCheck({ take: takeA = null } = {}) {
   const problems = [], parse = (s) => typeof DOMParser === 'undefined' ? null : new DOMParser().parseFromString(s, 'image/svg+xml');
   const bad = (s) => /undefined|NaN|\[object Object\]/.test(s), live = typeof document !== 'undefined' && !!document.body;
   const check = (name, kind, params, look = 0, way = '', caption = 'Sample caption') => {
@@ -2696,6 +2836,11 @@ export function selfCheck() {
     ['three hundred and eighty-four thousand kilometres', '384,000 km'], ['Light takes 1.3 seconds.', 'Light takes 1.3 seconds.']]) if (captionText(said) !== shown) problems.push(`captions show “${captionText(said)}” for “${said}”, not “${shown}”`);
   if (captionCues({ scenes: [{ text: 'Its light takes 1.3 seconds to reach you.', dur: 3 }] }).some(c => /\b1\.$/.test(c.text))) problems.push('captions split a number such as 1.3');
   if (captionCues({ scenes: [{ text: 'Its last light keeps arriving for one point three seconds.', dur: 3 }] }).some(c => c.lines.some(l => /^s\.?$|1\.3$/.test(l)))) problems.push('captions split 1.3 from its unit');
+  /* R61: a range stays whole and a block never ends on one short word ("Both bars on one scale: 0 to" / "1" on Take B scene 2) */
+  { const sl = fit('Both bars on one scale: 0 to 1', { w: XR - XL, maxLines: 2, max: 36, min: 34, k: 0.53 }).lines;
+    if (sl.some(l => /^\S{1,3}$/.test(l)) || !sl.some(l => /\b0 to 1$/.test(l))) problems.push(`a picture's words split a range or leave a short word alone: ${JSON.stringify(sl)}`);
+    const ol = fit('The Sun pulls on the sea a lot', { w: 300, maxLines: 3, max: 40, min: 40, k: 0.53 }).lines;
+    if (ol.length > 1 && /^\S{1,3}$/.test(ol[ol.length - 1])) problems.push(`a picture's words end on one short word alone: ${JSON.stringify(ol)}`); }
   { const c = captionCues({ scenes: [{ text: 'Lamp is the Sun, ball is the Moon, your head is Earth. Turn, and watch the phases.', dur: 7 }] }); if (c.some(x => x.lines.length > 1 && x.lines.some(l => !/\s/.test(l.trim())))) problems.push(`a caption line holds one word alone: ${c.map(x => x.lines.join(' / ')).join(' | ')}`); }
   const take = { scenes: [{ text: 'One two three. This sentence is long enough that it has to be split into more than one caption line for sure.', dur: 10 }, { text: 'Short.', dur: 3 }, { text: 'Supercalifragilisticexpialidocious words happen.', dur: 4 }] };
   const cues = captionCues(take);
@@ -2733,6 +2878,15 @@ export function selfCheck() {
       }
     }
   }
+  /* Wave 7: playing frames on the small take above (any page): short builds part way, the event block not before its moment */
+  { const tk = { id: 'play', label: 'A', version: 1, stages: { storyboard: { status: 'done', version: 1 } }, scenes: [
+      { id: 's0', text: 'What if the Moon disappeared tonight?', dur: 3, visual: { kind: 'night_sky', params: { light: 'full' }, caption: 'What if the Moon disappeared?' } },
+      { id: 's1', text: 'You need a ball and a lamp.', dur: 4, visual: { kind: 'at_home', params: { items: ['ball', 'lamp'], step: 0 }, caption: 'Your kit' } }] };
+    const a = stillAt(tk, 0.2, { playing: true, motion: true }), b = stillAt(tk, 0.2, { motion: true });
+    if (!a || a.svg === b?.svg || !a.svg.startsWith('<svg class="pv pv-play')) problems.push('stillAt with {playing: true} draws the paused frame');
+    if (stillAt(tk, 0.2) !== stillAt(tk, 0.2)) problems.push('stillAt without options no longer reuses its cached frame');
+    if (!Array.isArray(LOOP_CLASSES) || LOOP_CLASSES.length < 8) problems.push('LOOP_CLASSES is missing'); }
+  if (takeA) { const r = stillChecks(takeA); problems.push(...r.problems); }
   if (CAPTION.maxChars > 32) problems.push('caption lines may be longer than 32 characters');
   if (CAPTION.minSize * 393 < 23.5) problems.push('captions may shrink below about 24 px on a 393 px frame');
   if (cues[0].start !== 0) problems.push('first caption does not start at 0:00');

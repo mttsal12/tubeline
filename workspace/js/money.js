@@ -73,7 +73,9 @@ export function onlyPlatform(doc) { const m = myPlatforms(doc); return m.length 
  *  posts on that platform only. Plan, Overview, the Money route checklist and RICHARD show a step through this, never raw data. */
 export function stepText(doc, st) {
   if (!st) return st; const o = onlyPlatform(doc), v = o && st.only?.[o];
-  const out = v ? { ...st, ...Object.fromEntries(['t', 'why', 'how'].filter(k => v[k] != null).map(k => [k, v[k]])) } : st;
+  let out = v ? { ...st, ...Object.fromEntries(['t', 'why', 'how'].filter(k => v[k] != null).map(k => [k, v[k]])) } : st;
+  /* R64 (the owner's rule: nothing from the demo is downloaded): in the demo a step's how-to is its demo version when it has one */
+  if (doc?.mode === 'demo' && Array.isArray(out.howDemo) && out.howDemo.length) out = { ...out, how: out.howDemo };
   /* R52: with a business account the bio link step waits for TikTok's verification, not 1,000 followers: say so in its title */
   if (st.waits === 'tt-1000' && doc?.money?.tiktokAccount === 'business') return { ...out, t: String(out.t || '').replace(/^At 1,000 TikTok followers:/, 'Once TikTok verifies your business:') };
   return out;
@@ -565,6 +567,9 @@ export async function selfCheck() {
     const bad = steps.filter(s => !s.t || !s.why || !Array.isArray(s.how) || s.how.length < 2 || s.how.length > 4 || !s.time || !s.cost || !s.go);
     ok(!bad.length, `every step has a title, a why, 2 to 4 how lines, time, cost and where${bad.length ? ': ' + bad.map(s => s.id).join(', ') : ''}`);
     ok(steps.every(s => !s.platforms || s.platforms.every(p => PLATFORMS.includes(p))) && steps.every(s => !s.onlyIf || s.onlyIf === 'amazon'), 'platforms and onlyIf use known values');
+    { const cf = steps.find(s => s.id === 'sp-clean-file'), dd = stepText({ mode: 'demo' }, cf), dl = stepText({ mode: 'live' }, cf);
+      ok(cf && dd.how.length >= 2 && dd.how.length <= 4 && !dd.how.some(h => /^Press Save|press Save to this computer/i.test(h)) && dd.how.some(h => h.includes('for watching only')) && dl.how.some(h => /^Press Save to this computer/.test(h)),
+        'R64: in the demo the clean-file step never tells him to press Save (its demo how-to); in his own workspace it does'); }
     ok(steps.every(s => !s.src || s.src.every(k => SOURCES[k])) && (PLAN.introSrc || []).every(k => SOURCES[k]), 'every source key a step names exists');
     /* every week has a step for YouTube-only, TikTok-only and both */
     const docFor = (platforms, extra = {}) => ({ profile: { platforms, timezone: 'UTC' }, shortsPlan: { start: '', ticks: {} }, money: { link: { kind: '', program: '' }, tiktokAccount: '' }, ...extra });

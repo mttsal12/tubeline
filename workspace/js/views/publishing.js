@@ -60,7 +60,8 @@ const KIND_WORDS = { rights: 'Rights', music: 'Music', voice: 'Voice', metadata:
 /* a review item's label by its id, where the kind alone would mislead (the engine files "the take changed" under claims) */
 const ID_WORDS = { 'take-changed': 'Approved take', 'send-now': 'How it goes out', 'claims-none': 'Claims',
   /* Wave 6 */ 'money-unset': 'What this Short earns from', 'money-link': 'A link viewers can\'t tap', 'money-bio': 'Your bio link', 'money-paid': 'Paid product placement', 'money-commercial': 'Commercial content',
-  /* R51 */ 'money-where': 'Where your link is', 'money-tt-link': 'Link words on TikTok', 'money-product': 'The product\'s name' };
+  /* R51 */ 'money-where': 'Where your link is', 'money-tt-link': 'Link words on TikTok', 'money-product': 'The product\'s name',
+  /* Wave 7 */ 'file-none': 'The video file', 'file-old': 'The video file', /* R61 */ 'file-unsaved': 'The video file', 'file-voice': 'Sound in the file', 'file-ai': 'An AI voice in the file' };
 /** A review item's label (R51: on TikTok no TikTok page confirms that a link in the caption can't be tapped, so the TikTok item says
  *  "may not be able to tap", the words its own message gives). */
 const itemLabel = (r, j) => r.id === 'money-link' && j?.platform === 'tiktok' ? 'A link viewers may not be able to tap' : ID_WORDS[r.id];
@@ -610,7 +611,7 @@ function fieldOf(go) {
 }
 
 /* ---------- state for the screen on show ---------- */
-const S = { root: null, ctx: null, vid: '', p: '', regions: new Map(), drafts: {}, timers: {}, said: new Map(), rendering: false, tick: 0, tryOpen: false, histOpen: false, logOpen: false, autoOpen: null, here: null, refusal: '', posted: '', painting: false, again: false, swapping: false };
+const S = { root: null, ctx: null, vid: '', p: '', regions: new Map(), drafts: {}, timers: {}, said: new Map(), rendering: false, tick: 0, tryOpen: false, histOpen: false, logOpen: false, upOpen: false, autoOpen: null, here: null, refusal: '', posted: '', painting: false, again: false, swapping: false };
 
 /* A link into Publishing opens it at the top. The router puts every page back where it was last left (right for Back), so the
  * list opened half-way down when he followed a link to it. Only the place for the page the link opens is forgotten. */
@@ -1397,6 +1398,7 @@ function formRegions(doc, v, t, j, info) {
     ${raw(linkHelpHtml(yt))}
     <textarea class="pub-in" id="pub-f-desc" data-f="description" rows="${yt ? 7 : 5}" maxlength="${capMax}" aria-describedby="pub-f-desc-n pub-f-desc-links"></textarea>${raw(moneyLineHtml(doc, v, j))}${raw(restoreHtml(t, j, 'description'))}${raw(suggestHtml(doc, v, j, 'description'))}${raw(yt ? '' : suggestHtml(doc, v, j, 'title'))}${raw(fieldItemsHtml(j, 'description', doc))}</div></section>`);
   out.set('f-cover', coverHtml(doc, v, t, j));
+  out.set('f-file', fileBlockHtml(doc, v, t, j));
   out.set('f-captions', html`<section class="card pub-sec" id="pub-sec-captions" aria-labelledby="pub-cap-h" tabindex="-1"><h2 id="pub-cap-h">Captions</h2>
     <p class="pub-fixed">${raw(chip('Always on', 'ok'))} Drawn into the video, so they show on every phone, in the safe area clear of the app's buttons.</p>
     ${raw(yt ? html`<label class="pub-check" for="pub-f-capfile"><input type="checkbox" id="pub-f-capfile" data-f="captionFile"${raw(j.captionFile ? ' checked' : '')} aria-labelledby="pub-f-capfile-t" aria-describedby="pub-f-capfile-s"><span><strong id="pub-f-capfile-t">Also send a caption file</strong><span class="pub-choice-s" id="pub-f-capfile-s">Off by default. ${PUB.CAPTION_FILE_WORDS}</span></span></label>${raw(whyHtml('A caption file is optional: the words are already in the picture.', 'quota'))}${raw(j.captionFile ? '' : clearedNoteHtml(doc, j, 'Caption file', 'pub-f-capfile-was'))}`
@@ -1424,6 +1426,83 @@ function formRegions(doc, v, t, j, info) {
   out.set('f-time', !yt || j.action === 'schedule' ? timeHtml(doc, j) : '');
   if (!yt) out.set('f-preview', ttPreviewHtml(doc, v, t, j, info));
   return out;
+}
+/* ---------- Wave 7: the video file (docs/WAVE7-BRIEF.md section 4) ----------
+ * Words only: the demo flow is unchanged. Whether the take's file still matches is export.js fileState's answer (through
+ * publish-demo.js fileJudge), and its out-of-date words are export.js fileWords' (fileWordsOf), the same as Studio's Video file card,
+ * the 'file-old' review item, Overview and RICHARD. Tubeline keeps only a note that the file was made; the file is wherever he saved
+ * it, and nothing here uploads anything. */
+const clockOf = (sec) => { const n = Math.round(Number(sec) || 0); return `${Math.floor(n / 60)}:${String(n % 60).padStart(2, '0')}`; };
+const fileStudioBtn = (v, t, label = 'Open in Studio') => html`<a class="btn btn-ghost btn-sm" href="${PUB.fileLink(v, t)}">${label}<span class="sr-only">: the Video file of take ${t?.label || ''}</span></a>`;
+/** The file block's state words, from publish-demo.js fileHandoff (export.js fileState and fileWords: the same judge and words as
+ *  Studio's card, the review items and Overview): { ho, fs, kind ('ok'|'idle'|'warn'|'unsaved'), text, still }. R61: Tubeline can't
+ *  see whether a file he pressed Save for reached his computer, so it says he pressed Save, never that the file is saved. */
+function fileSay(doc, v, t) {
+  const ho = PUB.fileHandoff(t, doc), fs = ho.fs, rec = ho.rec;
+  if (ho.state === 'none') return { ho, fs, kind: 'idle', text: 'No video file made yet. Make it in Studio (Video file) to post it yourself.' };
+  if (ho.state === 'old') return { ho, fs, kind: 'warn', text: ho.w.line };
+  const still = PUB.fileStillMatches(t, doc, fs);
+  /* R63: the file's Sound and Made from facts in the same words as Studio's card and ready dialog (export.js fileSoundWords and
+   * madeFromWords): "approved" only when the approved version is the file's version */
+  const facts = `Sound: ${PUB.fileSoundWords(rec)}. Made from ${PUB.fileMadeFrom(v, t, rec)}.`;
+  if (ho.state === 'unsaved') return { ho, fs, kind: 'unsaved', text: `Video file made ${when(rec.at, doc)}: ${rec.name}, ${clockOf(rec.sec)}. ${facts} ${ho.keep}`, still };
+  /* R64 (the owner's rule): in the demo the file is for watching only (export.js canSaveFile, through fileHandoff): no "save it" */
+  if (ho.state === 'demo') return { ho, fs, kind: 'demo', text: `Video file made ${when(rec.at, doc)}: ${rec.name}, ${clockOf(rec.sec)}. ${facts} ${ho.keep}`, still };
+  return { ho, fs, kind: 'ok', text: `Video file made ${when(rec.at, doc)}: ${rec.name}, ${clockOf(rec.sec)}. ${facts} ${ho.pressed ? ho.pressed + ' ' : ''}${ho.keep} Upload it yourself.`, still };
+}
+/** The button to Studio's Video file card: R62: a file still in this page that is not saved yet only needs Save there. */
+const fileBtnLabel = (say) => say.kind === 'idle' ? 'Open in Studio' : say.kind === 'demo' ? (say.ho?.held ? 'Watch it in Studio' : 'Make it again in Studio') : say.kind === 'unsaved' && say.ho?.held ? 'Save it in Studio' : 'Make it again in Studio';
+/** R63: which file to pick in "Upload it yourself instead": the current file by name whenever one exists. */
+function upFileWords(say, rec) {
+  /* R64: the demo's file is for watching only, so the steps never tell him to save it */
+  if (say.ho?.demo && (!rec || say.kind === 'idle')) return ' you make in Studio (Video file). This is the demo, so the file is for watching only and is not saved to your computer; in your own workspace you save it there first';
+  if (say.kind === 'demo') return ` you save from Studio's Video file card in your own workspace. This is the demo, so ${rec.name} is for watching only and is not saved to your computer`;
+  if (!rec || say.kind === 'idle') return ' you make and save in Studio (Video file)';
+  if (say.kind === 'ok') return ` you pressed Save for in Studio: ${rec.name}`;
+  if (say.kind === 'unsaved') return say.ho?.held ? ` ${rec.name}, once you save it from Studio's Video file card` : ` ${rec.name}, once you make it again in Studio and save it`;
+  return ` you make again in Studio (the one you have, ${rec.name}, is out of date)`;
+}
+/** "The video file" on each review screen (YouTube and TikTok), with "Upload it yourself instead" on YouTube (closed at first). */
+function fileBlockHtml(doc, v, t, j) {
+  if (!t) return '';
+  const yt = j.platform === 'youtube', say = fileSay(doc, v, t), rec = say.fs.rec;
+  const chipW = chip(say.ho.short, say.kind === 'unsaved' || say.kind === 'demo' ? 'idle' : say.kind);   // fileHandoff's short words, as Overview's queue
+  const btn = say.kind === 'ok' ? '' : fileStudioBtn(v, t, fileBtnLabel(say));
+  const ans = (b) => b === true ? 'Yes' : b === false ? 'No' : 'not answered yet';
+  const upself = yt ? html`<details class="pub-upself" id="pub-upself"${raw(S.upOpen ? ' open' : '')}><summary id="pub-upself-s">Upload it yourself instead</summary>
+    <ol class="pub-upself-l">
+      <li>In YouTube Studio (or the YouTube app) choose Create, Upload videos, and pick the file${upFileWords(say, rec)}.</li>
+      <li><span>Copy the title and description from this screen.</span>
+        <span class="row-flex pub-upself-copy"><button type="button" class="btn btn-ghost btn-sm" data-copy="pub-f-title" data-say="pub-up-say" data-what="the title">Copy the title</button><button type="button" class="btn btn-ghost btn-sm" data-copy="pub-f-desc" data-say="pub-up-say" data-what="the description">Copy the description</button><span class="small muted" id="pub-up-say" aria-live="polite"></span></span></li>
+      <li>Answer the questions as on this screen (made for kids, altered or synthetic content, paid product placement). Your answers here: made for kids, ${ans(j.madeForKids)}; altered or synthetic content, ${ans(j.synthetic)}; paid product placement, ${ans(j.paidPlacement)}.</li>
+      <li>Pick the visibility yourself; private is the safe start.</li>
+    </ol>
+    <p class="small muted">Tubeline doesn't know about an upload you make yourself, so don't also send this one from here.</p></details>` : '';
+  return html`<section class="card pub-sec pub-file" id="pub-sec-file" aria-labelledby="pub-file-h" tabindex="-1"><h2 id="pub-file-h">The video file</h2>
+    ${raw(say.kind === 'warn' ? html`<div class="note warn">${raw(icon('alert'))}<span>${say.text}</span></div>` : html`<p class="pub-fixed">${raw(chipW)} ${say.text}</p>`)}
+    ${raw(say.still ? html`<p class="small muted">${say.still}</p>` : '')}
+    ${raw(btn ? html`<p class="row-flex">${raw(btn)}</p>` : '')}
+    ${raw(upself)}</section>`;
+}
+/** TikTok "Post it from your phone", step 2: the file, from the same hand-off judge (publish-demo.js fileHandoff). */
+function phoneFileHtml(doc, v, t) {
+  const say = t ? fileSay(doc, v, t) : { kind: 'idle', fs: { rec: null }, ho: { keep: '' } }, rec = say.fs.rec, rule = 'Always the file made in Studio, never one downloaded from YouTube.';
+  if (say.kind === 'demo') return html`<p class="small">The video file ${rec.name} was made ${when(rec.at, doc)}. ${say.ho.keep} After saving it in your own workspace, you move it to your phone (AirDrop works) and pick it in the TikTok app. ${rule}</p>${raw(say.still ? html`<p class="xs faint">${say.still}</p>` : '')}<p class="row-flex">${raw(fileStudioBtn(v, t, fileBtnLabel(say)))}</p>`;
+  if (say.kind === 'ok') return html`<p class="small">Use the file you pressed Save for in Studio: ${rec.name} (made ${when(rec.at, doc)}). ${say.ho.keep} Move it to your phone (AirDrop works), then pick it in the TikTok app. ${rule}</p>${raw(say.still ? html`<p class="xs faint">${say.still}</p>` : '')}`;
+  const text = say.kind === 'warn' ? `${say.text} Then move it to your phone (AirDrop works) and pick it in the TikTok app.`
+    : say.kind === 'unsaved' ? `The video file ${rec.name} was made ${when(rec.at, doc)}. ${say.ho.keep} Then move it to your phone (AirDrop works) and pick it in the TikTok app.`
+    : 'Make the video file in Studio first. Then move it to your phone (AirDrop works) and pick it in the TikTok app.';
+  return html`${raw(say.kind === 'warn' || say.kind === 'unsaved' ? html`<div class="note warn">${raw(icon('alert'))}<span>${text}</span></div>` : html`<p class="small">${text}</p>`)}<p class="xs faint">${rule}</p><p class="row-flex">${raw(t ? fileStudioBtn(v, t, fileBtnLabel(say)) : '')}</p>`;
+}
+/** R61: the phone send dialog says, before he confirms, when there is no video file to post (none, out of date, or made but not
+ *  saved), in the same words as step 2. '' when he pressed Save for a file that matches, or for any other action. */
+function phoneFileNote(doc, v, t, j) {
+  if (j?.platform !== 'tiktok' || j.action !== 'phone' || !t) return '';
+  const say = fileSay(doc, v, t); if (say.kind === 'ok') return '';
+  /* R64: the demo's file is for watching only: said plainly, never "save it" */
+  if (say.kind === 'demo') return html`<div class="note pub-dlg-file"><span>${say.ho.keep}</span></div>`;
+  const text = say.kind === 'idle' ? 'No video file made yet. Make it in Studio (Video file) first: you need it to post from your phone.' : `You need the video file to post from your phone. ${say.text}`;
+  return html`<div class="note warn pub-dlg-file">${raw(icon('alert'))}<span>${text}</span></div>`;
 }
 /* ---------- Wave 6: links, the money line and what this Short earns from (docs/WAVE6-BRIEF.md section 3) ----------
  * The answer is the video's (video.money, store.ACTIONS.setVideoMoney): the same field as Studio's, both platforms read it, never
@@ -2022,7 +2101,7 @@ function phoneHtml(doc, v, t, j, info) {
     <div class="pub-field"><div class="pub-lab"><label for="pub-f-copy">1. The caption</label><span class="pub-count-c">${cap.length.toLocaleString()} of 2,200</span></div>
       <textarea class="pub-in" id="pub-f-copy" rows="4" readonly>${cap}</textarea>
       <div class="row-flex"><button type="button" class="btn btn-ghost btn-sm" data-copy="pub-f-copy">Copy the caption</button><span class="small muted" id="pub-copy-say" aria-live="polite"></span></div></div>
-    <div class="pub-field"><p class="pub-lab-p">2. The video file</p><p class="small">${j.demo ? 'Demo: there is no real video file. In the live workspace it is the original file Tubeline made, never one downloaded from YouTube.' : 'The original file Tubeline made, on your PC.'}</p></div>
+    <div class="pub-field"><p class="pub-lab-p">2. The video file</p>${raw(phoneFileHtml(doc, v, t))}</div>
     <div class="pub-field"><p class="pub-lab-p">3. Pick these in the app</p><dl class="kv">${settings.map(([k, w]) => raw(html`<dt>${k}</dt><dd>${w}</dd>`))}</dl></div>
     ${raw(done ? '' : html`<div class="pub-field" role="group" aria-labelledby="pub-ttpost-h"><p class="pub-lab-p" id="pub-ttpost-h">4. Mark it as posted</p>
       <label class="pub-ttlink-lab" for="pub-f-ttlink">TikTok link (optional)</label>
@@ -2470,7 +2549,7 @@ function openConfirm(doc, v, j) {
   const armed = armedWords(j);
   /* R47: a planned experiment from Live: what this choice does to it, and (when it defeats it) what happens to it, chosen here */
   const xns = xpNotes(doc, v, j);
-  const body = html`${raw(xpDialogHtml(doc, v, j))}${raw(copies)}<dl class="kv pub-dlg-kv"><dt>Account</dt><dd>${j.account || '—'}</dd><dt>Project</dt><dd>${v.title}</dd><dt>Take</dt><dd>Take ${t?.label || ''}, version ${j.version}</dd>${raw(yt ? html`<dt>Title</dt><dd>${j.title || '—'}</dd>` : html`<dt>Caption</dt><dd>${clipW(j.description, 90) || '—'}</dd>`)}<dt>Who can see it</dt><dd>${vis}</dd>${raw(yt ? '' : ttSettingsDl(j))}<dt>When</dt><dd>${whenW}</dd></dl>
+  const body = html`${raw(xpDialogHtml(doc, v, j))}${raw(copies)}${raw(phoneFileNote(doc, v, t, j))}<dl class="kv pub-dlg-kv"><dt>Account</dt><dd>${j.account || '—'}</dd><dt>Project</dt><dd>${v.title}</dd><dt>Take</dt><dd>Take ${t?.label || ''}, version ${j.version}</dd>${raw(yt ? html`<dt>Title</dt><dd>${j.title || '—'}</dd>` : html`<dt>Caption</dt><dd>${clipW(j.description, 90) || '—'}</dd>`)}<dt>Who can see it</dt><dd>${vis}</dd>${raw(yt ? '' : ttSettingsDl(j))}<dt>When</dt><dd>${whenW}</dd></dl>
     ${raw(effectHtml(e.lines.map(l => projectNamed(zoneFix(l, doc), v, j)), armed))}
     ${raw(onWordHtml(word, yt, ttOffNote(doc, v, off)))}${raw(names ? html`<p class="pub-dlg-off">${zoneFix(names, doc)}</p>` : '')}
     ${raw(dlgSmall(e.unitsWords, PREFLIGHT))}`;
@@ -2778,7 +2857,7 @@ function paint() {
 }
 /* the boxes he opened or closed, read from the page itself before every paint: the toggle event comes a moment after the click,
  * so a status that moved in between redrew the box closed (R36: an open "Try a problem" collapsed while the upload moved) */
-const OPEN_BOXES = [['pub-try', 'tryOpen'], ['pub-hist', 'histOpen'], ['pub-log', 'logOpen']];
+const OPEN_BOXES = [['pub-try', 'tryOpen'], ['pub-hist', 'histOpen'], ['pub-log', 'logOpen'], ['pub-upself', 'upOpen']];
 function syncOpen() { for (const [id, k] of OPEN_BOXES) { const n = S.root?.querySelector('#' + id); if (n) S[k] = n.open; } }
 /* the "Try a problem" box's open state per screen, for this browser tab only (sessionStorage; nothing about his channel is in it) */
 const TRY_KEY = 'tl-pub-try-open';
@@ -2874,7 +2953,7 @@ function announce(v, j) {
   S.said.set(key, st.words);
   if (prev && prev !== st.words) { const n = document.getElementById('pub-say'); if (n) n.textContent = `${PLATFORM_NAMES[j.platform]}: ${st.words}.`; }
 }
-const DETAIL_ORDER = ['head', 'conn', 'take', 'account', 'main-note', 'xp', 'f-title', 'f-desc', 'f-cover', 'f-captions', 'f-audience', 'f-disclose', 'f-privacy', 'f-action', 'f-time', 'f-preview', 'checks', 'flowpre', 'status', 'phone', 'sent', 'try', 'hist'];
+const DETAIL_ORDER = ['head', 'conn', 'take', 'account', 'main-note', 'xp', 'f-title', 'f-desc', 'f-cover', 'f-captions', 'f-file', 'f-audience', 'f-disclose', 'f-privacy', 'f-action', 'f-time', 'f-preview', 'checks', 'flowpre', 'status', 'phone', 'sent', 'try', 'hist'];
 /* R38, R39: what needs him comes first on every width; automation is ONE block at the top, one row until he opens its details
  * (at 1440x900 the whole card filled the first screen and pushed the TikTok reviews below the fold) */
 const LIST_ORDER = ['head', 'conn', 'auto', 'summary', 'g-needs', 'g-progress', 'g-scheduled', 'g-done'];
@@ -2973,11 +3052,11 @@ function onChange(e) {
    * review say "Only you" is not allowed with Branded content, and he picks again or unticks it */
   if (tt === 'commercial.yourBrand' || tt === 'commercial.branded') { const k = tt.split('.')[1]; return setFields({ tiktok: { commercial: { [k]: n.checked } } }); }
 }
-async function copyFrom(id) {
-  const n = document.getElementById(id), say = document.getElementById('pub-copy-say'); if (!n) return;
+async function copyFrom(id, sayId = 'pub-copy-say', what = 'the caption') {
+  const n = document.getElementById(id), say = document.getElementById(sayId); if (!n) return;
   let ok = false;
   try { await navigator.clipboard.writeText(n.value); ok = true; } catch { try { n.select(); ok = document.execCommand('copy'); } catch { ok = false; } }
-  if (say) say.textContent = ok ? 'Copied.' : 'Could not copy here: select the caption and copy it yourself.';
+  if (say) say.textContent = ok ? (sayId === 'pub-copy-say' ? 'Copied.' : `Copied ${what}.`) : `Could not copy here: select ${what} and copy it yourself.`;
 }
 function onClick(e) {
   const b = e.target.closest('[data-act],[data-focus],[data-fine],[data-source],[data-problem],[data-keep],[data-copy],[data-hist],[data-auto-tog]'); if (!b || !S.root.contains(b) || b.disabled) return;
@@ -2985,7 +3064,7 @@ function onClick(e) {
   if (b.dataset.autoTog) { S.autoOpen = b.getAttribute('aria-expanded') !== 'true'; paint(); return; }
   const A = S.ctx.store.ACTIONS, doc = S.ctx.store.get(), v = doc.videos.find(x => x.id === S.vid), j = v ? shownJob(doc, v, S.p) : null;
   if (b.dataset.focus) { e.preventDefault(); if (b.matches('.pub-act .pub-go') && S.here?.target?.contains(document.getElementById(b.dataset.focus))) hereNow(b.closest('.pub-act')); return focusId(b.dataset.focus); }
-  if (b.dataset.copy) return copyFrom(b.dataset.copy);
+  if (b.dataset.copy) return copyFrom(b.dataset.copy, b.dataset.say || 'pub-copy-say', b.dataset.what || 'the caption');
   /* "See the earlier one": the history box below, opened (an in-page #link would be read as a route) */
   if (b.dataset.hist) { e.preventDefault(); S.histOpen = true; const d = document.getElementById('pub-hist'); if (d) d.open = true; return focusId('pub-hist-s'); }
   if (b.dataset.fine || b.dataset.source) {
@@ -3119,7 +3198,7 @@ function resolveGuarded(j0, it, resolution, ok, bad, back) {
 /* a details box opened or closed: remembered, so a repaint draws it the same (its summary has an id, so focus stays on it) */
 function onToggle(e) {
   const n = e.target; if (!(n instanceof HTMLDetailsElement)) return;
-  if (n.id === 'pub-try') { S.tryOpen = n.open; tryRemember(S.openKey, n.open); } else if (n.id === 'pub-hist') S.histOpen = n.open; else if (n.id === 'pub-log') S.logOpen = n.open;
+  if (n.id === 'pub-try') { S.tryOpen = n.open; tryRemember(S.openKey, n.open); } else if (n.id === 'pub-hist') S.histOpen = n.open; else if (n.id === 'pub-log') S.logOpen = n.open; else if (n.id === 'pub-upself') S.upOpen = n.open;
 }
 /** After "Mark as fine" or "Add a source": focus stays where he was working. Under a field, the next item there that still
  *  needs him, else the field itself (filled with exactly what will be sent: fillValues); in "Before you send", the item that
@@ -3176,7 +3255,7 @@ export default {
     /* R37: the job the address names (an earlier upload opened from the list or the history), else the current one */
     S.jobId = String(ctx.query.job || '');
     /* "Try a problem" stays as he left it on this screen, also after he goes to another screen and comes back (R37: it closed) */
-    if (!same) { S.tryOpen = tryRemembered(okey); S.histOpen = false; S.logOpen = false; }
+    if (!same) { S.tryOpen = tryRemembered(okey); S.histOpen = false; S.logOpen = false; S.upOpen = false; }
     S.openKey = okey;
     const doc0 = ctx.store.get(), vid = ctx.params[0] || '', v = vid ? (doc0.videos || []).find(x => x.id === vid) : null;
     S.vid = v ? v.id : '';

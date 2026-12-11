@@ -4,7 +4,7 @@
  * - Live mode hands saving to an adapter (js/live.js) that talks to Supabase under row-level security.
  * - All changes go through ACTIONS. RICHARD may only call actions, and consequential ones need a confirmed proposal.
  */
-import { migrate, workspace, auditEvent, channelProfile, providerConnection, CONN, MODE, SETUP_FIELDS, research as researchRec, idea as ideaRec, ideaBatch, video as videoRec, variant as variantRec, stageState, scene as sceneRec, claim as claimRec, costLine, preflightFinding, feedback as feedbackRec, STAGES, DEPENDS, JOB, SEVERITY, publishJob as publishJobRec, reviewItem as reviewItemRec, automation as automationRec, analyticsSnapshot as snapRec, experiment as experimentRec, liveState as liveRec, metaEdit as metaEditRec, LIVE_PROBLEMS, PUB_OPEN, PUB_MOVING, PUB_ACTIONS, PLATFORMS, PLATFORM_NAMES, shortsPlan as shortsPlanRec, money as moneyRec, moneyCheck as moneyCheckRec, videoMoney, MONEY_KINDS, SHORTS_STEP_ID, setDemoExperimentRule, applyDemoExperimentRule } from './contracts.js';
+import { migrate, workspace, auditEvent, channelProfile, providerConnection, CONN, MODE, SETUP_FIELDS, research as researchRec, idea as ideaRec, ideaBatch, video as videoRec, variant as variantRec, stageState, scene as sceneRec, claim as claimRec, costLine, preflightFinding, feedback as feedbackRec, STAGES, DEPENDS, JOB, SEVERITY, publishJob as publishJobRec, reviewItem as reviewItemRec, automation as automationRec, analyticsSnapshot as snapRec, experiment as experimentRec, liveState as liveRec, metaEdit as metaEditRec, LIVE_PROBLEMS, PUB_OPEN, PUB_MOVING, PUB_ACTIONS, PLATFORMS, PLATFORM_NAMES, shortsPlan as shortsPlanRec, money as moneyRec, moneyCheck as moneyCheckRec, videoMoney, MONEY_KINDS, SHORTS_STEP_ID, setDemoExperimentRule, applyDemoExperimentRule, fileMade, FILE_SOUND, takeSound, soundOfFile, canSaveFile, DEMO_FILE_WORDS } from './contracts.js';
 import { demoWorkspace } from './fixtures.js';
 
 const KEY = 'tl-workspace-v1', LEGACY = 'autopilot-v1';
@@ -616,8 +616,74 @@ export const ACTIONS = {
     audit(actor, 'studio.approve', v.id, `Approved take ${t.label} (version ${t.version}) of "${v.title}"`, `#/studio/${v.id}?take=${t.id}`); commit('studio'); return '';
   },
   unapproveTake(videoId, actor = 'owner') { const v = vid(videoId); if (!v?.approvedVariantId) return; const t = take(v, v.approvedVariantId); v.approvedVariantId = ''; v.approvedAt = null; v.stage = 'review';
-    audit(actor, 'studio.unapprove', v.id, `Took back approval of take ${t?.label || ''}`, `#/studio/${v.id}`); commit('studio'); }
+    audit(actor, 'studio.unapprove', v.id, `Took back approval of take ${t?.label || ''}`, `#/studio/${v.id}`); commit('studio'); },
+
+  /* ---- Wave 7: the video file (docs/WAVE7-BRIEF.md section 4). Tubeline keeps only a note that a file was made, never the file. ---- */
+  /** A video file of a take was made on this device (Studio's Video file card, export.js makeFile). rec: {version, picture, engine,
+   *  name, bytes, sec, width, height, fps, codec, sound, soundLabel, soundKey, soundAi, demo}. Replaces the take's earlier note.
+   *  Not a change of the take: no new version, no stage made again, approval kept. Returns '' when done or the plain reason. */
+  markFileMade(videoId, varId, rec = {}, actor = 'owner') {
+    const v = vid(videoId), t = take(v, varId); if (!t) return 'That take was not found.';
+    const r = rec && typeof rec === 'object' ? rec : {}, ver = Number(r.version);
+    if (!Number.isInteger(ver) || ver < 1) return 'The file does not say which version of the take it shows.';
+    if (ver > t.version) return `The file says it shows version ${ver}, but the take is only at version ${t.version}.`;
+    if (typeof r.name !== 'string' || !r.name.trim()) return 'The file has no name.';
+    if (!(Number(r.sec) > 0)) return 'The file has no length.';
+    if (r.sound !== undefined && !FILE_SOUND.includes(r.sound)) return 'That is not one of the sound choices.';
+    const f = fileMade({ ...r, version: ver, at: new Date().toISOString(), savedAt: null, demo: r.demo ?? v.demo });
+    if (!f) return 'The file could not be noted.';
+    t.file = f;
+    t.sound = soundOfFile(f);   // R61: making the file with a sound is choosing that sound (so the file matches the choice)
+    audit(actor, 'studio.file_made', v.id, `Made a video file of Take ${t.label}, version ${f.version} of “${v.title}”: ${clock(f.sec)}, ${f.width} x ${f.height}, ${FILE_SOUND_WORDS[f.sound]}, ${mb(f.bytes)}. Made on this device; nothing was uploaded.${f.demo ? ' (demo)' : ''}`,
+      `#/studio/${v.id}?take=${t.id}&panel=file`);
+    commit('studio'); return '';
+  },
+  /** R61: the sound he chose for the take's video file (Studio's Video file card: he picked a sound, or his recordings or chosen audio
+   *  file changed in the recorder or chooser). key: voiceover.js soundKey of that choice now ('' for none). Kept with the take so a
+   *  reload keeps it; export.js fileState judges the take's file against it on every screen. Not a change of the take (no new version,
+   *  no activity line: it is a setting of the card). Returns '' when done (or nothing changed) or the plain reason. */
+  setTakeSound(videoId, varId, kind, key = '') {
+    const v = vid(videoId), t = take(v, varId); if (!t) return 'That take was not found.';
+    if (!FILE_SOUND.includes(kind)) return 'That is not one of the sound choices.';
+    /* R62: an empty key for his own voice or an audio file = picked, but nothing recorded or chosen yet (export.js fileState then
+     * does not judge the file on sound: Make could not make a different file yet) */
+    if (kind !== 'none' && (typeof key !== 'string' || !/^([0-9a-f]{16})?$/.test(key))) return 'The sound could not be read.';
+    const next = takeSound({ kind, key, at: new Date().toISOString() });
+    if (t.sound && t.sound.kind === next.kind && t.sound.key === next.key) return '';
+    t.sound = next; commit('studio'); return '';
+  },
+  /** He pressed Save to this computer on the take's file. Tubeline cannot see where it went: it knows only that he pressed Save.
+   *  Pressing it again within a minute updates the same activity line. Returns '' when done or the plain reason. */
+  noteFileSaved(videoId, varId, actor = 'owner') {
+    const v = vid(videoId), t = take(v, varId); if (!t) return 'That take was not found.';
+    if (!t.file) return 'No video file of this take was made.';
+    /* R64: never in the demo (contracts.js canSaveFile, the one judge every screen uses): a demo file is for watching only */
+    if (!canSaveFile(doc, t)) return DEMO_FILE_WORDS.watch;
+    t.file.savedAt = new Date().toISOString();
+    /* R63: no "You" in the line itself: every place that shows a line already says who did it ("You: Pressed Save ...") */
+    auditSoon(actor, 'studio.file_saved', v.id, `Pressed Save to this computer for the video file of Take ${t.label}, version ${t.file.version}.${t.file.demo ? ' (demo)' : ''}`, `#/studio/${v.id}?take=${t.id}&panel=file`);
+    commit('studio'); return '';
+  },
+  /** R63: his answer to "Is this an AI voice?" for the audio file the take's video file was made with (Studio's Video file card,
+   *  or the audio-file chooser, both through voiceover.js setFileAi first; Studio calls this only when the chosen audio file is the
+   *  one the file was made with). ai: 'yes' | 'no' | 'unsure' (or true | false | null). It changes only which notes Publishing
+   *  shows (the file-ai item); never filled in by Tubeline. No activity line, no new version, approval kept. Returns '' or the reason. */
+  setFileSoundAi(videoId, varId, ai) {
+    const v = vid(videoId), t = take(v, varId); if (!t) return 'That take was not found.';
+    if (!t.file || t.file.sound !== 'file') return 'This take has no video file made with an audio file.';
+    const val = ai === 'yes' || ai === true ? true : ai === 'no' || ai === false ? false : ai === 'unsure' || ai === null || ai === '' ? null : undefined;
+    if (val === undefined) return 'That is not one of the answers.';
+    if (t.file.soundAi === val) return '';
+    t.file.soundAi = val; commit('studio'); return '';
+  }
 };
+
+/* ---- Wave 7 words (the activity lines above) ---- */
+const FILE_SOUND_WORDS = { none: 'no voice', voice: 'your own voice', file: 'your audio file' };
+/** 49 -> "0:49", 72.4 -> "1:12" (whole seconds, as the file's length is shown everywhere) */
+function clock(sec) { const s = Math.round(Number(sec) || 0); return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`; }
+/** Decimal megabytes, one decimal, as Finder shows sizes: 31200000 -> "31.2 MB" */
+function mb(bytes) { return `${((Number(bytes) || 0) / 1e6).toFixed(1)} MB`; }
 
 /* ---- Wave 6 helpers ---- */
 /** Today's calendar date in his time zone, YYYY-MM-DD. */
@@ -721,3 +787,79 @@ export function connectionHealth(d = doc) {
   return Object.values(d.connections).map(c => ({ provider: c.provider, ok: c.status === CONN.OK, status: c.status, account: c.account, lastOkAt: c.lastOkAt, demo: c.demo }));
 }
 export { workspace };
+
+/* ---------- Wave 7 lead self check: schema 12 (R61: 13), the file actions, the chosen sound and the demo data ----------
+ * Runs the real ACTIONS on a scratch copy (a second instance of this module, loaded with a fake live adapter that saves nothing), so
+ * the owner's workspace and browser storage are never touched. Returns {ok, pass, fail}. */
+export async function selfCheck() {
+  const pass = [], fail = [], ok = (c, m) => (c ? pass : fail).push(m);
+  try {
+    const C = await import('./contracts.js'), F = await import('./fixtures.js');
+    /* demo data: no file records anywhere (a "File made" with no file behind it would be untrue) */
+    const demo = C.migrate(F.demoWorkspace());
+    ok(demo.schema === C.SCHEMA && C.SCHEMA === 13 && demo.videos.every(v => v.variants.every(t => t.file === null && t.sound === null)) && !JSON.stringify(F.demoWorkspace()).includes('"file":{'), 'Wave 7 / R61: fresh demo data is schema 13 and has no file record and no chosen sound');
+    /* fileMade: null when empty, kept and bounded otherwise */
+    const fm = C.fileMade({ name: 'x-take-a-v2-demo.mp4', version: 2, sec: 49, bytes: 31.2e6, sound: 'voice', soundAi: 'maybe', savedAt: 'nonsense', picture: '0123456789abcdef0123', demo: true });
+    ok(C.fileMade(null) === null && C.fileMade({}) === null && C.fileMade({ name: '' }) === null && fm && fm.version === 2 && fm.sound === 'voice' && fm.soundAi === null && fm.savedAt === null
+      && fm.picture.length === 16 && fm.width === 1080 && fm.height === 1920 && fm.fps === 30 && C.fileMade({ name: 'a.mp4', sound: 'speech' }).sound === 'none', 'Wave 7: fileMade is null when empty and bounds every field');
+    /* migration 11 -> 12 on a schema-11 document with takes: every take gains file: null, nothing else changes */
+    const t11 = C.variant({ id: 'var_m1', label: 'A', version: 3, scenes: [{ id: 'sc1', text: 'One.', dur: 4 }] }), v11 = C.video({ id: 'vid_m1', title: 'Migration check', variants: [t11], demo: false });
+    const d11 = JSON.parse(JSON.stringify({ ...C.workspace({ videos: [v11] }), schema: 11 })); for (const v of d11.videos) for (const t of v.variants) delete t.file;
+    const d12 = C.migrate(JSON.parse(JSON.stringify(d11))), strip = (d) => { const c = JSON.parse(JSON.stringify(d)); delete c.schema; for (const v of c.videos) for (const t of v.variants) delete t.file; return JSON.stringify(c); };
+    const strip13 = (d) => { const c = JSON.parse(strip(d)); for (const v of c.videos) for (const t of v.variants) delete t.sound; return JSON.stringify(c); };
+    ok(d12.schema === C.SCHEMA && d12.videos[0].variants[0].file === null && d12.videos[0].variants[0].sound === null && strip13(d12) === strip13(d11), 'Wave 7: migration 11 -> 12 (-> 13) adds file: null (and sound: null) to every take and changes nothing else');
+    /* R61: migration 12 -> 13: a take with a file gets the sound that file was made with (it matches as before); others get null */
+    const fileRec = { at: '2026-12-10T10:00:00.000Z', version: 3, picture: 'abcdef0123456789', engine: 'w7-1', name: 'migration-check-take-a-v3.mp4', bytes: 1e6, sec: 10, sound: 'file', soundKey: '0123456789abcdef' };
+    const d12b = JSON.parse(JSON.stringify({ ...C.workspace({ videos: [C.video({ id: 'vid_m2', title: 'Migration check 2', variants: [C.variant({ id: 'var_m2', label: 'A', version: 3, file: fileRec }), C.variant({ id: 'var_m3', label: 'B' })], demo: false })] }), schema: 12 }));
+    for (const v of d12b.videos) for (const t of v.variants) delete t.sound;
+    const d13 = C.migrate(JSON.parse(JSON.stringify(d12b))), [m2, m3] = d13.videos[0].variants;
+    ok(d13.schema === 13 && m2.sound?.kind === 'file' && m2.sound.key === fileRec.soundKey && m2.sound.at === fileRec.at && m3.sound === null && JSON.stringify(m2.file) === JSON.stringify(d12b.videos[0].variants[0].file),
+      'R61: migration 12 -> 13 gives a take with a file the sound it was made with, and every other take no chosen sound');
+    ok(C.takeSound(null) === null && C.takeSound({ kind: 'music' }) === null && C.takeSound({ kind: 'none', key: 'ffffffffffffffff' }).key === '' && C.takeSound({ kind: 'voice', key: '0123456789abcdef0123' }).key.length === 16, 'R61: takeSound is null when empty or unknown and bounds the key');
+    /* the two actions, on a scratch store */
+    const S = await import('./store.js?file-selfcheck');
+    const t0 = C.variant({ id: 'var_f1', label: 'A', version: 3, scenes: [{ id: 'sc1', text: 'One.', dur: 4 }], stages: Object.fromEntries(C.STAGES.map(s => [s, { status: 'done', version: 3 }])) });
+    const base = C.workspace({ mode: 'demo', videos: [C.video({ id: 'vid_f1', title: 'File check', stage: 'approved', approvedVariantId: 'var_f1', approvedAt: new Date().toISOString(), variants: [t0], demo: true })] });
+    await S.load({ mode: 'live', liveAdapter: { load: async () => JSON.parse(JSON.stringify(base)), save: async () => {} } }); S.get().mode = 'demo';
+    const A = S.ACTIONS, V = () => S.get().videos[0], T = () => V().variants[0], n0 = S.get().audit.length, stages0 = JSON.stringify(T().stages);
+    const rec = { version: 3, picture: 'abcdef0123456789', engine: 'w7-1', name: 'file-check-take-a-v3-demo.mp4', bytes: 31.2e6, sec: 49, width: 1080, height: 1920, fps: 30, codec: 'avc1.640028', sound: 'none', soundLabel: 'None: pictures and captions only' };
+    ok(A.markFileMade('vid_f1', 'var_nope', rec) !== '' && A.markFileMade('vid_f1', 'var_f1', { ...rec, version: 4 }) !== '' && A.markFileMade('vid_f1', 'var_f1', { ...rec, version: 0 }) !== ''
+      && A.markFileMade('vid_f1', 'var_f1', { ...rec, name: '' }) !== '' && A.markFileMade('vid_f1', 'var_f1', { ...rec, sec: 0 }) !== '' && A.noteFileSaved('vid_f1', 'var_f1') !== ''
+      && T().file === null && S.get().audit.length === n0, 'Wave 7: markFileMade refuses an unknown take, a version above the take or below 1, no name, no length; noteFileSaved refuses with no file; nothing changed');
+    const r1 = A.markFileMade('vid_f1', 'var_f1', rec), e1 = S.get().audit[S.get().audit.length - 1];
+    ok(r1 === '' && T().file?.name === rec.name && T().file.version === 3 && T().file.savedAt === null && T().file.demo === true && T().version === 3 && V().approvedVariantId === 'var_f1' && V().stage === 'approved'
+      && JSON.stringify(T().stages) === stages0 && e1.action === 'studio.file_made' && e1.link === '#/studio/vid_f1?take=var_f1&panel=file'
+      && e1.detail === 'Made a video file of Take A, version 3 of “File check”: 0:49, 1080 x 1920, no voice, 31.2 MB. Made on this device; nothing was uploaded. (demo)',
+      `Wave 7: markFileMade notes the file without a new version, keeps the approval and writes its activity line (${e1.detail})`);
+    /* R64 (the owner's rule): in the demo, or for a file made from demo data, Save can never be noted (canSaveFile, the one judge) */
+    { const nD = S.get().audit.length;
+      ok(A.noteFileSaved('vid_f1', 'var_f1') === C.DEMO_FILE_WORDS.watch && T().file.savedAt === null && S.get().audit.length === nD, 'R64: noteFileSaved refuses in the demo; nothing changed');
+      S.get().mode = 'live';
+      ok(A.noteFileSaved('vid_f1', 'var_f1') !== '' && T().file.savedAt === null && S.get().audit.length === nD, 'R64: noteFileSaved refuses a file made from demo data, even outside the demo');
+      T().file.demo = false; }
+    const r2 = A.noteFileSaved('vid_f1', 'var_f1'), n2 = S.get().audit.length, e2 = S.get().audit[n2 - 1], r3 = A.noteFileSaved('vid_f1', 'var_f1');
+    ok(r2 === '' && r3 === '' && !!T().file.savedAt && e2.action === 'studio.file_saved' && e2.detail === 'Pressed Save to this computer for the video file of Take A, version 3.' && S.get().audit.length === n2,
+      `Wave 7: noteFileSaved (his own workspace) sets savedAt and writes one activity line (pressing Save again updates it) (${e2.detail})`);
+    S.get().mode = 'demo';
+    ok(A.markFileMade('vid_f1', 'var_f1', { ...rec, version: 2, sound: 'file', soundAi: true }) === '' && T().file.version === 2 && T().file.savedAt === null && T().file.soundAi === true,
+      'Wave 7: making it again replaces the note (an earlier version may be noted; savedAt starts empty again)');
+    /* R61: the take's chosen sound: markFileMade sets it to the file's; setTakeSound keeps a pick, writes no activity line, no version */
+    const n5 = S.get().audit.length, ver5 = T().version;
+    ok(A.markFileMade('vid_f1', 'var_f1', { ...rec, sound: 'file', soundKey: 'feedfacefeedface' }) === '' && T().sound?.kind === 'file' && T().sound.key === 'feedfacefeedface', 'R61: markFileMade keeps the file\'s sound as the take\'s chosen sound');
+    const n6 = S.get().audit.length;
+    ok(A.setTakeSound('vid_f1', 'var_f1', 'none') === '' && T().sound.kind === 'none' && T().sound.key === '' && A.setTakeSound('vid_f1', 'var_f1', 'voice', '0123456789abcdef') === '' && T().sound.kind === 'voice'
+      && A.setTakeSound('vid_nope', 'var_f1', 'none') !== '' && A.setTakeSound('vid_f1', 'var_f1', 'speech') !== '' && A.setTakeSound('vid_f1', 'var_f1', 'file', 'xyz') !== '' && T().sound.kind === 'voice'
+      && S.get().audit.length === n6 && n6 === n5 + 1 && T().version === ver5 && V().approvedVariantId === 'var_f1', 'R61: setTakeSound keeps his pick (no activity line, no new version, approval kept) and refuses what it does not know');
+    ok(A.setTakeSound('vid_f1', 'var_f1', 'file', '') === '' && T().sound.kind === 'file' && T().sound.key === '' && S.get().audit.length === n6,
+      'R62: setTakeSound keeps a pick that is not complete yet (his own voice or an audio file with nothing recorded or chosen) with an empty key');
+    /* R63: his answer about the file's audio, kept on the file's note (no line, no version, approval kept); refused without an audio file */
+    { const n7 = S.get().audit.length, ver7 = T().version;
+      ok(A.markFileMade('vid_f1', 'var_f1', { ...rec, version: ver7, sound: 'file', soundKey: 'feedfacefeedface', soundAi: null }) === '' && T().file.soundAi === null
+        && A.setFileSoundAi('vid_f1', 'var_f1', 'yes') === '' && T().file.soundAi === true && A.setFileSoundAi('vid_f1', 'var_f1', 'no') === '' && T().file.soundAi === false
+        && A.setFileSoundAi('vid_f1', 'var_f1', 'unsure') === '' && T().file.soundAi === null && A.setFileSoundAi('vid_f1', 'var_f1', 'maybe') !== ''
+        && S.get().audit.length === n7 + 1 && T().version === ver7 && V().approvedVariantId === 'var_f1'
+        && A.markFileMade('vid_f1', 'var_f1', { ...rec, version: ver7, sound: 'none' }) === '' && A.setFileSoundAi('vid_f1', 'var_f1', 'yes') !== '' && T().file.soundAi === null,
+        'R63: setFileSoundAi keeps his answer on a file made with an audio file (Yes, No, Not sure), with no activity line or new version; refused for a file with no audio file'); }
+  } catch (e) { fail.push('Wave 7 lead self check stopped: ' + (e?.message || e)); }
+  return { ok: !fail.length, pass, fail };
+}

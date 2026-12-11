@@ -1880,6 +1880,9 @@ export function attention(doc) {
    * sent yet): its approved take keeps its item for the places still to do */
   for (const v of (doc.videos || []).filter(x => isSent(x) && approvedTake(x) && !approvedChecks(x).length)) { const it = approvedItem({ video: v, take: approvedTake(v) }, doc); if (it) items.push(it); }
   for (const p of pubs.filter(x => x.key === 'phone')) items.push(p);
+  /* R62: an open review that needs him (publish-demo.js needsYou, the count Publishing shows) for a take or version that is not the
+   * approved one now: no approved-take item above speaks for it, so it is listed here in Publishing's own words */
+  for (const it of staleReviewItems(doc)) items.push(it);
   for (const it of connItems(doc)) if (!roots.some(r => r.about === it.about)) items.push(it);
   /* Wave 5: from the Live engine's one answer (liveFreshness). A connection that holds the numbers is listed above as itself. */
   const F = liveFreshness(doc);
@@ -1888,6 +1891,24 @@ export function attention(doc) {
   /* setup: the first one leads Overview (its next step); one started again after it was finished is the least urgent */
   const su = setupItem(doc); if (su) items.push(su);
   return items;
+}
+/** R62: open reviews (review or ready) whose take and version are not the approved ones now, and that need him on Publishing
+ *  (publish-demo.js needsYou, the one count every screen shows). An approved, current review is spoken for by the approved take's
+ *  item ("TikTok: 1 item needs you in its review"); these would otherwise be on Publishing only. */
+export function staleReviewItems(doc) {
+  const out = [];
+  for (const j of doc?.publishJobs || []) {
+    if (!['review', 'ready'].includes(j.status)) continue;
+    const v = (doc.videos || []).find(x => x.id === j.videoId); if (!v || jobIsCurrent(v, j)) continue;
+    let needs = []; try { needs = PUB.needsYou(j, doc) || []; } catch { needs = []; }
+    if (!needs.length) continue;
+    const name = PLATFORM_NAMES[j.platform] || 'YouTube Shorts', T = uploadName(doc, v, j.title || outTitle(v)), n = needs.length;
+    out.push({ key: 'publish', about: `publish:${j.id}`, kind: 'warn', icon: 'alert', platform: j.platform || 'youtube', what: `the ${name} upload of ${T}`,
+      title: `${name}: the review of ${T} needs you${j.demo ? ' (demo)' : ''}`,
+      detail: `${n} ${n === 1 ? 'item needs' : 'items need'} you in its review: ${endStop(needs[0].message)}${n > 1 ? ` And ${n - 1} more.` : ''} Nothing is sent until you deal with ${n === 1 ? 'it' : 'them'}.`,
+      link: `#/publishing/${j.videoId}?p=${j.platform || 'youtube'}`, label: 'See it on Publishing' });
+  }
+  return out;
 }
 /** The connection items of attention(): one per connection that needs him, then "Confirm your YouTube channel". */
 function connItems(doc) {
@@ -2118,7 +2139,7 @@ export function paintShell(doc, route, why) {
   const demo = doc.mode === 'demo';
   const failed = studioNeeds(doc);
   /* Wave 4: jobs on Publishing that wait for the owner (not sure it arrived, failed, on hold, missed, to post from the phone) */
-  const pubN = publishProblems(doc).length, NEED = { studio: failed, publishing: pubN };
+  const pubN = publishProblems(doc).length + staleReviewItems(doc).length, NEED = { studio: failed, publishing: pubN };   // R62: with the open reviews Overview lists
 
   patch(document.getElementById('nav'), 'nav', `
     <a class="brand" href="#/overview" aria-label="Tubeline workspace, Overview">${markSvg()}<span>Tubeline<small>Workspace</small></span></a>

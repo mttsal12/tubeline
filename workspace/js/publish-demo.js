@@ -124,6 +124,10 @@ import * as TITLES from './titles.js';
 /* Wave 6: the ONE judge of link words, the money line and the bio link (money.js), shared with Studio's final checks. A namespace
  * import: money.js is written in parallel, and a missing name never stops this module loading */
 import * as MONEY from './money.js';
+/* Wave 7: the ONE judge of whether a take's video file is up to date (export.js fileState) and its words (fileWords), shared with
+ * Studio's Video file card, Overview and RICHARD. A namespace import, called through fileJudge() below: a missing name never stops
+ * this module loading. Nothing here makes, keeps or uploads a file. */
+import * as EX from './export.js';
 import { when, tz as tzOf } from './ui.js';
 import { ZONE_NAMES } from './richard.js';
 import { demoWorkspace, DEMO_CHANNEL, DEMO_TIKTOK } from './fixtures.js';
@@ -604,6 +608,11 @@ export function reviewItems(job, docOrVideo, ...rest) {
       'Pick a new reminder time on this screen, or clear it.', fieldLink(job, 'publishAt'));
   }
 
+  /* ---- Wave 7 (docs/WAVE7-BRIEF.md section 4): the video file of the approved take, from export.js fileState (the one judge).
+   *      None of these blocks, none can change an answer, and 'file-old' can't be marked as fine: it clears once a file that matches
+   *      is made in Studio. ---- */
+  for (const m of fileItems(job, doc, v, t)) add(...m);
+
   /* ---- Wave 6 (docs/WAVE6-BRIEF.md section 3): what this Short earns from, the money link, and the disclosures it decides ---- */
   for (const m of moneyItems(job, doc, v, t)) add(...m);
 
@@ -640,7 +649,11 @@ export function reviewItems(job, docOrVideo, ...rest) {
   }
 
   /* ---- voice ---- */
-  if ((t.voice?.provider || 'browser') === 'browser') add('voice', 'voice', 'warn', 'The narration is this browser\'s voice, for the demo only. The demo cut is not something to publish for real.', 'Real takes use an ElevenLabs voice once you approve a paid test.', studioLink(v, t));
+  /* R62: with a video file that matches the take, the voice item says the sound IN THE FILE, in the file's own Sound words (the
+   * same as Studio's "Sound" fact, export.js soundFact, kept on the note as soundLabel), and that the practice voice is not in it */
+  const vfs = fileJudge(t), vrec = vfs.state === 'current' ? vfs.rec : null;
+  if ((t.voice?.provider || 'browser') === 'browser' && vrec) add('voice', 'voice', 'warn', `Sound in the video file: ${fileSoundWords(vrec)}. The practice voice you hear in the player (this device's own voice) is not in the file.${v.demo || t.demo ? ' The demo cut is not something to publish for real.' : ''}`, 'Nothing to do for the file. To change its sound, pick another under Video file in Studio and make it again.', fileLink(v, t));
+  else if ((t.voice?.provider || 'browser') === 'browser') add('voice', 'voice', 'warn', 'The narration is this device\'s own voice (the practice voice), for the demo only. The demo cut is not something to publish for real.', 'Real takes use an ElevenLabs voice once you approve a paid test.', studioLink(v, t));
   else add('voice', 'voice', 'info', 'Narration: an ElevenLabs voice. ElevenLabs\' paid plans give commercial rights; its free plan does not.', 'Check your ElevenLabs plan before you post.', '', false, SOURCES.elevenBilling);
 
   /* ---- automation ---- */
@@ -666,6 +679,113 @@ export function reviewItems(job, docOrVideo, ...rest) {
   }
   return items;
 }
+/* ---------- Wave 7: the video file (docs/WAVE7-BRIEF.md section 4) ----------
+ * Tubeline keeps only a note that a file was made (take.file, store.ACTIONS.markFileMade), never the file. Whether that note still
+ * matches the take is export.js fileState's answer alone, and its words are export.js fileWords': Studio's card, Publishing, Overview
+ * and RICHARD all ask the same two functions, so they can never say different things about the same file. */
+const FILE_NONE = { state: 'none', why: '', rec: null, sameVersion: false };
+/** export.js fileState(take), or "none" when the judge is not there (never a guess that a file exists). R61: sound is judged by
+ *  fileState itself from the take's chosen sound (take.sound), exactly as on Studio's card. */
+export function fileJudge(take) {
+  try { const r = typeof EX.fileState === 'function' ? EX.fileState(take) : null; return r && r.state ? r : { ...FILE_NONE, rec: take?.file || null, state: take?.file ? 'old' : 'none' }; }
+  catch (e) { console.warn('export.js fileState', e); return FILE_NONE; }
+}
+/** export.js fileWords for the take: { line, short, kind }. */
+export function fileWordsOf(take, doc, fs = fileJudge(take)) {
+  try { if (typeof EX.fileWords === 'function') { const w = EX.fileWords(fs, take, doc); if (w?.line) return w; } } catch (e) { console.warn('export.js fileWords', e); }
+  return fs.state === 'none' ? { line: 'No video file made yet.', short: 'No file yet', kind: 'idle' } : fs.state === 'current' ? { line: 'File made.', short: 'File made', kind: 'ok' } : { line: 'Out of date: make it again.', short: 'File out of date', kind: 'warn' };
+}
+/** R62: the Sound fact of a made file, as Studio's card and the ready dialog show it (the note's soundLabel, written from export.js
+ *  soundFact when the file was made), without its end stop. */
+export function fileSoundWords(rec) {
+  try { if (typeof EX.fileSoundWords === 'function') return EX.fileSoundWords(rec); } catch { /* the words below */ }   // R63: the one function
+  const lab = String(rec?.soundLabel || '').trim().replace(/[.\s]+$/, '');
+  if (lab) return lab;
+  try { if (typeof EX.soundFact === 'function') return EX.soundFact(rec?.sound || 'none'); } catch { /* the words below */ }
+  return { none: 'No voice: a silent sound track, with the pictures and captions', voice: 'Your voice', file: 'Your audio file' }[rec?.sound] || 'No voice';
+}
+/** R63: the "Made from" words of a made file (export.js madeFromWords, the one function Studio's card and ready dialog use):
+ *  "approved" only when the approved version IS the file's version. */
+export function fileMadeFrom(video, take, rec = take?.file) {
+  try { if (typeof EX.madeFromWords === 'function') return EX.madeFromWords(video, take, rec); } catch { /* the words below */ }
+  return `Take ${take?.label || '?'}, version ${rec?.version || 1}`;
+}
+/** Studio's Video file card for a take. */
+export const fileLink = (v, t) => `#/studio/${v?.id || ''}${t ? `?take=${t.id}&panel=file` : ''}`;
+/** The sound in a made file, in the few words the activity line uses (store.js markFileMade). */
+export const FILE_SOUND_SHORT = Object.freeze({ none: 'no voice', voice: 'your own voice', file: 'your audio file' });
+/** Why the file is out of date, as fileWords says it ("the file shows version 3; the take is now version 5 and its scenes
+ *  changed"), without its "Out of date:" lead and its "Make it again." end, so another sentence can carry it in the same words. */
+export function fileOldWhy(take, doc, fs = fileJudge(take)) {
+  const w = fileWordsOf(take, doc, fs); if (typeof w.because === 'string' && w.because.trim()) return w.because.trim();   // fileWords' own clause
+  const line = w.line || '', m = /^Out of date:\s*([\s\S]*?)[.\s]*(?:Make it again\.?)?$/.exec(line.trim());
+  const why = m && m[1] ? m[1].trim() : '';
+  return why || ({ picture: 'its scenes changed', engine: 'Tubeline changed how files are drawn', sound: 'the sound you chose changed' }[fs.why] || 'the take changed since it was made');
+}
+/** The "Still matches" note fileWords adds when only the title, description or cover changed since the file was made, or ''. */
+export function fileStillMatches(take, doc, fs = fileJudge(take)) {
+  if (fs.state !== 'current' || fs.sameVersion) return '';
+  const w = fileWordsOf(take, doc, fs); if (typeof w.quiet === 'string') return w.quiet.trim();   // fileWords' own note
+  const m = /Still matches:[\s\S]*$/.exec(w.line || '');
+  return m ? m[0].trim() : '';
+}
+/* R61: the words for a file that was made and matches but was never saved, or that he pressed Save for, used only when export.js
+ * fileWords gives none of its own ("keep"); fileWords' sentence always wins, so every screen says the same thing. */
+const UNSAVED_KEEP = 'It was made but not saved, and this page no longer has it (Tubeline keeps a file only until the page is closed or reloaded). Make it again to save it.';
+const PRESSED_KEEP = 'Tubeline doesn\'t keep the file and can\'t see where your browser put it.';
+/* R64: the demo's words when export.js has none of its own (contracts.js DEMO_FILE_WORDS, through export.js) */
+const DEMO_SHORT = 'File made (demo, for watching only)';
+const DEMO_KEEP = 'This is the demo, so the file is for watching only and is not saved to your computer.';
+/** R64: export.js canSaveFile (THE judge: never in the demo), or "not in the demo" when export.js is not there. */
+export function canSaveFileOf(doc, take) {
+  try { if (typeof EX.canSaveFile === 'function') return !!EX.canSaveFile(doc, take); } catch { /* the rule below */ }
+  return !(doc?.mode === 'demo' || take?.file?.demo === true);
+}
+/** R61: THE hand-off state of a take's file, for every screen that does not hold the file itself (Publishing's file block, the TikTok
+ *  phone step, the review items, the phone send dialog, Overview's queue and next step). Built only from export.js: fileState (is it
+ *  up to date) and fileWords (its words, and `saved`: whether he pressed Save to this computer). Tubeline can't see whether a file
+ *  he pressed Save for reached his computer, so it never says "saved" for that: it says he pressed Save.
+ *  -> { fs, w, rec, state: 'none' | 'old' | 'unsaved' | 'pressed' | 'demo', short, kind: 'idle'|'warn'|'ok', keep, pressed, ready, held, demo }
+ *  R64: 'demo' = made and matching in the demo: for watching only, never saved (no item asks him to save it).
+ *  held (R62): export.js heldFile says the file is still in this page (fileWords' `held`): an unsaved file can then be saved from
+ *  Studio's card without making it again, and `keep` says so.
+ *  short: fileWords' short words, with "not saved" when the file matches but was never saved (Overview's queue, Publishing's chip);
+ *  keep: fileWords' sentence on where the file is now; pressed: "You pressed Save to this computer on Thu 11 Dec, 3:40 PM." or ''. */
+export function fileHandoff(take, doc, fs = fileJudge(take)) {
+  const w = fileWordsOf(take, doc, fs), rec = fs.rec;
+  /* R64 (the owner's rule): in the demo there is no Save (export.js canSaveFile, through fileWords' `canSave`): a matching file is
+   * 'demo', for watching only; nothing asks him to save it */
+  const demo = w.canSave === false || (typeof w.canSave !== 'boolean' && !canSaveFileOf(doc, take));
+  const saved = !demo && (typeof w.saved === 'boolean' ? w.saved : !!rec?.savedAt);
+  const state = fs.state === 'none' || !rec ? 'none' : fs.state === 'old' ? 'old' : demo ? 'demo' : saved ? 'pressed' : 'unsaved';
+  const short = state === 'demo' ? DEMO_SHORT : state === 'unsaved' && !/not saved/i.test(w.short || '') ? 'File made, not saved' : (w.short || (state === 'none' ? 'No file yet' : state === 'old' ? 'File out of date' : 'File made'));
+  const keep = state === 'unsaved' ? (w.keep || UNSAVED_KEEP) : state === 'pressed' ? (w.keep || PRESSED_KEEP) : state === 'demo' ? (w.keep || DEMO_KEEP) : '';
+  const pressed = state === 'pressed' && rec.savedAt ? `You pressed Save to this computer on ${when(rec.savedAt, doc)}.` : '';
+  return { fs, w, rec, state, short, kind: state === 'pressed' ? 'ok' : state === 'old' ? 'warn' : 'idle', keep, pressed, ready: state === 'pressed', held: !!w.held, demo };
+}
+/** The review items about the video file of job's take (args for add() in reviewItems). */
+function fileItems(job, doc, v, t) {
+  const out = [], fs = fileJudge(t), go = fileLink(v, t), yt = job.platform === 'youtube', rec = fs.rec, phone = !yt && job.action === 'phone';
+  if (fs.state === 'none') {
+    if (phone) out.push(['file-none', 'platform', 'warn', 'You post this from your phone, so you need the video file. Make it in Studio.', 'Open the take in Studio and press Make the video file, under Video file.', go]);
+    else out.push(['file-none', 'platform', 'info', 'No video file yet. You need one only to post it yourself.', 'Make it in Studio, under Video file, if you want to post it yourself.', go]);
+    return out;
+  }
+  /* R61: made and matching, but never saved: there is no file to post (Tubeline doesn't keep it). The phone route needs one. */
+  const ho = fileHandoff(t, doc, fs);
+  if (ho.state === 'unsaved') {
+    /* R62: still in this page: Save is enough; gone: make it again, then save */
+    const fix = ho.held ? 'Open the take in Studio and press Save to this computer, under Video file.' : 'Open the take in Studio, press Make it again under Video file, then Save to this computer.';
+    if (phone) out.push(['file-unsaved', 'platform', 'warn', `You post this from your phone, so you need the video file. ${ho.keep}`, fix, go]);
+    else out.push(['file-unsaved', 'platform', 'info', `${ho.keep} You need the file only to post it yourself.`, ho.held ? 'Save it from Studio, under Video file, if you want to post it yourself.' : 'Make it again in Studio, under Video file, and save it, if you want to post it yourself.', go]);
+  }
+  if (fs.state === 'old') out.push(['file-old', 'platform', 'warn', `The video file is out of date: ${fileOldWhy(t, doc, fs)}. Make it again in Studio.`, 'Open the take in Studio and press Make it again, under Video file.', go, false]);
+  if (rec?.sound === 'none') out.push(['file-voice', 'platform', 'info', 'The file has no voice: only pictures and captions.', 'Nothing to do. You can add sound in the TikTok or YouTube app before you post.', '']);
+  if (rec?.sound === 'file' && rec.soundAi === true) out.push(['file-ai', 'platform', 'info', 'You said this file\'s voice is made by AI. If it sounds like a real person, YouTube asks you to answer Yes to altered or synthetic content, and TikTok asks for its AI-generated label. For a voice that is clearly not a real person: Not confirmed.',
+    yt ? 'Your answer to altered or synthetic content is yours: answer it on this screen.' : 'Your answer to the AI-generated label is yours: answer it on this screen.', '', false, yt ? SOURCES.synthetic : SOURCES.ttAiLabel]);
+  return out;
+}
+
 /* ---------- Wave 6: what this Short earns from, links viewers can't tap, and the disclosures (docs/WAVE6-BRIEF.md section 3) ----------
  * His answer is the video's (video.money, store.ACTIONS.setVideoMoney): the same field in Studio and here, both platforms read it,
  * never filled in for him. money.js judges the link words, the money line and whether his bio link is on; these items only say it. */
@@ -3907,6 +4027,108 @@ export async function selfCheck() {
       /* R51: a Short for both platforms whose words talk about a link: the TikTok review points it out while the bio link is not on
        * (PD.tiktokLinkTalk, the judge Studio shows too); a take with no such words has nothing */
       ok(!item(tt, 'money-tt-link') === !PD.tiktokLinkTalk(tk(), vv(), D(), { tiktok: true }) && !item(yt, 'money-tt-link'), 'R51: the TikTok review says what the one judge says about link words; YouTube says nothing about it'); }
+    /* Wave 7 (docs/WAVE7-BRIEF.md section 4): the video file items, from export.js fileState (the one judge). A fresh scratch copy:
+     *      none blocks, none changes an answer or the job's status, 'file-old' can't be marked as fine, and the file note never
+     *      makes a new version or takes the approval back. */
+    { await loadScratch(scratchDoc()); mem = newMem();
+      const V = 'vid_auto6', vv = () => videoOf(D(), V), tk = () => vv().variants[0];
+      A.setAutomation({ enabled: false });
+      for (const f of tk().findings || []) if (f.severity === SEVERITY.BLOCK && !f.resolved && f.version === tk().version) A.resolveFinding(V, tk().id, f.id, 'Marked as fine: Self check: Wave 7');
+      ok(A.approveTake(V, tk().id) === '', 'Wave 7: a scratch take approved');
+      const yt = A.stagePublish(V, 'youtube'), tt = A.stagePublish(V, 'tiktok'); PD.outsideNow(api); run(1);
+      const sevOf = (id, rid) => item(id, rid)?.severity || '';
+      const fy = item(yt, 'file-none'), ft = item(tt, 'file-none');
+      ok(fy?.severity === SEVERITY.INFO && ft?.severity === SEVERITY.INFO && fy.message === 'No video file yet. You need one only to post it yourself.' && fy.kind === 'platform' && !fy.canMarkFine
+        && fy.go === `#/studio/${V}?take=${tk().id}&panel=file` && fileJudge(tk()).state === 'none' && !item(yt, 'file-old') && !item(yt, 'file-voice'),
+        `Wave 7: no file made: an info item on both reviews, linking to Studio's Video file card (${fy?.message})`);
+      const st0 = J(tt).status, ans0 = JSON.stringify([J(tt).tiktok, J(yt).madeForKids, J(yt).synthetic, J(yt).paidPlacement]);
+      A.setPublishFields(tt, { action: 'phone' }); run(1);
+      const fp = item(tt, 'file-none');
+      ok(fp?.severity === SEVERITY.WARN && fp.message === 'You post this from your phone, so you need the video file. Make it in Studio.' && !fp.canMarkFine && !needsYou(J(tt), D()).some(r => r.id.startsWith('file-'))
+        && !openBlocks(tt).some(r => r.id.startsWith('file-')), `Wave 7: posting from the phone with no file: a look (warn), never "Needs you" (${fp?.message})`);
+      const ver0 = tk().version, picture = typeof EX.filePicture === 'function' ? EX.filePicture(tk()) : '', engine = EX.EXPORT?.engine || '';
+      const rec = { version: ver0, picture, engine, name: typeof EX.fileName === 'function' ? EX.fileName(vv(), tk()) : 'self-check-take-a-v1-demo.mp4', bytes: 31.2e6, sec: 49, width: 1080, height: 1920, fps: 30, codec: 'avc1.640028', sound: 'none', soundLabel: 'None: pictures and captions only', soundKey: '', soundAi: null };
+      const auditN = D().audit.length;
+      ok(A.markFileMade(V, tk().id, rec) === '' && tk().version === ver0 && vv().approvedVariantId === tk().id, 'Wave 7: noting a made file keeps the version and the approval');
+      run(1);
+      ok(fileJudge(tk()).state === 'current' && !item(tt, 'file-none') && !item(yt, 'file-none') && !item(yt, 'file-old') && sevOf(yt, 'file-voice') === SEVERITY.INFO && sevOf(tt, 'file-voice') === SEVERITY.INFO
+        && item(yt, 'file-voice').message === 'The file has no voice: only pictures and captions.' && !item(yt, 'file-ai') && D().audit.length === auditN + 1,
+        `Wave 7: a file that matches: no "no file" item, the no-voice note on both reviews (${item(yt, 'file-voice')?.message})`);
+      /* R63: Publishing's Sound and Made from words are export.js's own (the same functions as Studio's card and ready dialog) */
+      { const r0 = tk().file, other = { ...r0, version: Math.max(1, ver0 - 1) };
+        ok(typeof EX.fileSoundWords === 'function' && fileSoundWords(r0) === EX.fileSoundWords(r0) && fileMadeFrom(vv(), tk(), r0) === EX.madeFromWords(vv(), tk(), r0)
+          && fileMadeFrom(vv(), tk(), r0).endsWith(', approved') && (ver0 > 1 ? / \(not the approved version: version \d+ is\)$/.test(fileMadeFrom(vv(), tk(), other)) : true)
+          && fileSoundWords({ sound: 'file', soundLabel: 'Your file: short20.wav (0:20; the last 29 seconds are silent)' }) === 'Your file: short20.wav (0:20; the last 29 seconds are silent)',
+          `R63: Publishing's file words come from export.js (Made from “${fileMadeFrom(vv(), tk(), r0)}”)`); }
+      /* R64 (the owner's rule): this scratch copy is the demo, so the file is for watching only: no "save it" item on either review,
+       * the hand-off says "for watching only", and Save can't be noted (store.ACTIONS.noteFileSaved refuses, through canSaveFile) */
+      { const hd = fileHandoff(tk(), D()), SAVE_ASK = /save it|press Save|not saved yet|Make it again to save|then Save/i;
+        ok(D().mode === 'demo' && hd.state === 'demo' && hd.demo && !hd.ready && hd.short === 'File made (demo, for watching only)' && hd.keep.startsWith('This is the demo, so the file is for watching only and is not saved to your computer.')
+          && !item(tt, 'file-unsaved') && !item(yt, 'file-unsaved') && !reviewItems(J(tt), D()).some(r => SAVE_ASK.test(`${r.message} ${r.fix}`)) && !reviewItems(J(yt), D()).some(r => SAVE_ASK.test(`${r.message} ${r.fix}`))
+          && canSaveFileOf(D(), tk()) === false, `R64: a demo file is for watching only: no item asks him to save it (${hd.keep})`);
+        const nA = D().audit.length;
+        ok(A.noteFileSaved(V, tk().id) !== '' && tk().file.savedAt === null && D().audit.length === nA && (run(1), fileHandoff(tk(), D()).state === 'demo'), 'R64: Save can never be noted in the demo (noteFileSaved refuses; nothing changes)'); }
+      /* R61: his own workspace (a live copy of the same document, judged by the same functions; the store is not touched): made but
+       * never saved: no file to post. The phone route gets a look (warn), the other review a note; every hand-off screen reads
+       * fileHandoff (export.js fileState + fileWords' `saved`). Pressing Save: the items go, and it says he pressed Save. */
+      { const LD = (savedAt = null) => { const d = JSON.parse(JSON.stringify(D())); d.mode = 'live'; for (const x of d.videos) for (const t of x.variants) if (t.file) { t.file.demo = false; if (x.id === V) t.file.savedAt = savedAt; } return d; };
+        const LT = (d) => videoOf(d, V).variants[0], LI = (d, id, rid) => reviewItems(jobOf(d, id), d).find(r => r.id === rid);
+        const d0 = LD(), h0 = fileHandoff(LT(d0), d0), u1 = LI(d0, tt, 'file-unsaved'), u2 = LI(d0, yt, 'file-unsaved');
+        ok(canSaveFileOf(d0, LT(d0)) && h0.state === 'unsaved' && /not saved/i.test(h0.short) && h0.kind !== 'ok' && !h0.ready && /not saved/.test(h0.keep) && u1?.severity === SEVERITY.WARN && u1.message.startsWith('You post this from your phone, so you need the video file. ')
+          && u1.message.includes(h0.keep) && !u1.canMarkFine && u2?.severity === SEVERITY.INFO && u2.message.includes(h0.keep) && !needsYou(jobOf(d0, tt), d0).some(r => r.id.startsWith('file-')),
+          `R61: made but not saved: "${h0.short}"; a look on the phone route, a note on YouTube, never "Needs you" (${u1?.message})`);
+        /* R62: with a current file the voice item says the sound IN the file, and that the practice voice is not in it */
+        { const vo = item(yt, 'voice');
+          ok(vo?.message.startsWith(`Sound in the video file: ${fileSoundWords(tk().file)}. The practice voice you hear in the player (this device's own voice) is not in the file.`) && !/narration is this browser's voice/.test(vo.message),
+            `R62: the voice item states the file's sound (${vo?.message})`); }
+        /* R62: the file is still in this page (export.js heldFile): Save is enough, and every hand-off screen says so */
+        /* (skipped when this page keeps a real file under the same take id: the check never replaces his file) */
+        if (typeof EX.holdFile === 'function' && typeof EX.keepsFileFor === 'function' && !EX.keepsFileFor(tk().id) && typeof Blob !== 'undefined' && typeof URL?.createObjectURL === 'function') {
+          try {
+            EX.holdFile(tk().id, { blob: new Blob(['x']), name: tk().file.name, at: tk().file.at, version: tk().file.version });
+            const dh = LD(), hh = fileHandoff(LT(dh), dh), uh = LI(dh, tt, 'file-unsaved');
+            ok(hh.held && hh.state === 'unsaved' && /^It is not saved yet: press Save to this computer on Studio's Video file card\. Tubeline keeps it only until this page is closed or reloaded\.$/.test(hh.keep)
+              && uh?.message.includes(hh.keep) && uh.fix === 'Open the take in Studio and press Save to this computer, under Video file.', `R62: a made file still in this page: save it, no need to make it again (${uh?.message})`);
+            /* R64: the same held file in the demo: watch it, never save it */
+            const hdh = fileHandoff(tk(), D());
+            ok(hdh.held && hdh.state === 'demo' && !/press Save|save it/i.test(hdh.keep.replace(/In your own workspace, Save to this computer is on Studio's Video file card\./, '')) && !item(tt, 'file-unsaved'), `R64: a demo file still in this page: watch it, never save it (${hdh.keep})`);
+          } finally { if (typeof EX.releaseFile === 'function') EX.releaseFile(tk().id); run(1); }
+        } else pass.push('R62 (note): the "file still in this page" case was not run: this page keeps a real file of that take');
+        const dp = LD('2026-12-11T15:41:00Z'), hp = fileHandoff(LT(dp), dp);
+        ok(!LI(dp, tt, 'file-unsaved') && !LI(dp, yt, 'file-unsaved') && hp.state === 'pressed' && hp.ready
+          && /^You pressed Save to this computer on /.test(hp.pressed) && !/\bsaved the\b/i.test(hp.pressed + hp.keep),
+          `R61: Save pressed: no "not saved" item; it says he pressed Save (${hp.pressed} ${hp.keep})`); }
+      /* only the title changed (not in the picture): still matches; a scene's words changed: out of date, in fileWords' own words */
+      const d1 = JSON.parse(JSON.stringify(D())), t1 = videoOf(d1, V).variants[0]; t1.title = 'Self check: a new title'; t1.version += 1;
+      const s1 = fileJudge(t1);
+      ok(s1.state === 'current' && !s1.sameVersion && (fileStillMatches(t1, d1) === '' || /^Still matches:/.test(fileStillMatches(t1, d1))), `Wave 7: only the title changed: the file still matches (${fileStillMatches(t1, d1) || 'no note'})`);
+      const d2 = JSON.parse(JSON.stringify(D())), v2 = videoOf(d2, V), t2 = v2.variants[0]; t2.scenes[1].text = `${t2.scenes[1].text} Self check.`; t2.version += 1;
+      const j2 = { ...jobOf(d2, yt), version: t2.version }, o2 = reviewItems(j2, d2).find(r => r.id === 'file-old'), w2 = fileWordsOf(t2, d2);
+      ok(fileJudge(t2).state === 'old' && o2?.severity === SEVERITY.WARN && !o2.canMarkFine && o2.message.startsWith('The video file is out of date: ') && o2.message.endsWith(' Make it again in Studio.')
+        && o2.message.includes(fileOldWhy(t2, d2)) && w2.short === 'File out of date' && !reviewItems(j2, d2).some(r => r.id === 'file-none'),
+        `Wave 7: a scene changed: "file-old", in fileWords' words, and it can't be marked as fine (${o2?.message} | ${w2.line})`);
+      /* his audio file, which he said is an AI voice: a note on both reviews, never an answer filled in */
+      ok(A.markFileMade(V, tk().id, { ...rec, sound: 'file', soundLabel: 'Your file: narration.mp3, cut to 0:49', soundAi: true }) === '', 'Wave 7: a file with his own audio file noted');
+      run(1);
+      const ay = item(yt, 'file-ai'), at = item(tt, 'file-ai');
+      ok(ay?.severity === SEVERITY.INFO && at?.severity === SEVERITY.INFO && ay.source === SOURCES.synthetic && at.source === SOURCES.ttAiLabel && /: Not confirmed\.$/.test(ay.message) && !item(yt, 'file-voice')
+        && J(yt).synthetic === JSON.parse(ans0)[2] && J(tt).tiktok.aigc === JSON.parse(ans0)[0].aigc, `Wave 7: an AI voice he named: a note on both reviews, his answers left for him (${ay?.message})`);
+      ok(A.markFileMade(V, tk().id, { ...rec, soundAi: false, sound: 'file' }) === '' && (run(1), !item(yt, 'file-ai')), 'Wave 7: "No, not an AI voice": no AI note');
+      /* R61: the sound he chose is kept with the take (store.ACTIONS setTakeSound): another audio file chosen after the file was made
+       * is out of date here exactly as on Studio's card (export.js fileState with the take alone); choosing the file's sound again
+       * matches; a version and the approval are kept */
+      { const K1 = 'a1a1a1a1a1a1a1a1', K2 = 'b2b2b2b2b2b2b2b2', vr = tk().version;
+        ok(A.markFileMade(V, tk().id, { ...rec, sound: 'file', soundKey: K1, soundAi: false }) === '' && tk().sound?.kind === 'file' && tk().sound.key === K1 && (run(1), fileJudge(tk()).state === 'current' && !item(yt, 'file-old')),
+          'R61: making the file keeps its sound as the take\'s chosen sound: it matches');
+        ok(A.setTakeSound(V, tk().id, 'file', K2) === '' && (run(1), fileJudge(tk()).why === 'sound') && item(yt, 'file-old')?.message === `The video file is out of date: ${fileOldWhy(tk(), D())}. Make it again in Studio.`
+          && item(tt, 'file-old') && fileWordsOf(tk(), D()).line === EX.fileWords(EX.fileState(tk()), tk(), D()).line && tk().version === vr && vv().approvedVariantId === tk().id,
+          `R61: another audio file chosen: out of date on both reviews, in fileWords' words (${item(yt, 'file-old')?.message})`);
+        ok(A.setTakeSound(V, tk().id, 'none', '') === '' && (run(1), /you have now chosen “No voice/.test(fileWordsOf(tk(), D()).line)) && A.setTakeSound(V, tk().id, 'file', K1) === '' && (run(1), fileJudge(tk()).state === 'current' && !item(yt, 'file-old')),
+          `R61: "No voice" chosen: says the file was made with another sound (${fileWordsOf(tk(), D()).line}); the file's own sound chosen again: it matches`);
+        ok(A.setTakeSound(V, tk().id, 'voice', 'nothex') !== '' && A.setTakeSound(V, tk().id, 'music', '') !== '' && tk().sound.key === K1, 'R61: setTakeSound refuses a sound it does not know and a key that is not a fingerprint'); }
+      ok(J(tt).status === st0 || PUB_OPEN.includes(J(tt).status), `Wave 7: the TikTok review's status moves only by its own rules (${st0} -> ${J(tt).status})`);
+      ok(JSON.parse(ans0)[1] === J(yt).madeForKids && JSON.parse(ans0)[2] === J(yt).synthetic && JSON.parse(ans0)[3] === J(yt).paidPlacement, 'Wave 7: no YouTube answer was filled in by the file items');
+      ok(readyRule(), 'Wave 7: every open review is ready exactly when nothing blocks it'); }
   } catch (e) { fail.push('selfCheck stopped: ' + (e?.stack || e)); }
   return { ok: !fail.length, pass, fail };
 }

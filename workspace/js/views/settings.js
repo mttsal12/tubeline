@@ -9,6 +9,8 @@ import { learnedPreferences, suggestFirst, goodVoices } from '../production-demo
 import { fieldValue, profileDetail, missingFields, whyFor, finishedBefore, answerHtml } from '../richard.js';
 import { connWhen, unconfirmedWhy, ytConfirmed, automationState, AUTO_STOPPED, autoWaiting, pausedLeft, windowWords, hourWords, DAY_NAMES, zoneWords, relTime, cadenceOwn, TIKTOK_APP_RULE, ytConfirmedBy, autoConnFix, autoStatusHtml, jobTakeWords, capWeekWords } from '../shell.js';
 import * as PUB from '../publish-demo.js';
+/* R64 (the owner's rule): in the demo no video file is saved to his computer (publish-demo.js canSaveFileOf: export.js canSaveFile) */
+const VF_UNTOUCHED = (doc) => (typeof PUB.canSaveFileOf === 'function' ? PUB.canSaveFileOf(doc, null) : doc?.mode !== MODE.DEMO) ? 'Video files you saved are not touched.' : 'Video files are not touched (in the demo they are for watching only and are never saved to your computer).';
 import * as LE from '../live-demo.js';
 import { fieldInputs, wireField, readField, focusIn, connectionBlock, wireConnections, usedInHtml, hasRealDraft, liveDraft, putDraft, wireDraft, snapVals, restoreForm, isDraftWrite, changedPart, disconnect } from './setup.js';
 
@@ -835,6 +837,8 @@ const ENTRY_KEY = 'tl-ws-entry', NOTE_KEY = 'tl-ws-note';
 async function freshDemo(store) {
   store.ACTIONS.resetDemo();
   await store.flush?.();
+  /* Wave 7: the voice recordings and chosen audio files on this device go too (its dialog says so); a failure never stops the reset */
+  try { await (await voiceover())?.deleteAll?.(); } catch (e) { console.warn('The voice recordings could not be deleted', e); }
   const clear = () => { try {
     for (let i = sessionStorage.length - 1; i >= 0; i--) { const k = sessionStorage.key(i); if (k && k !== ENTRY_KEY) sessionStorage.removeItem(k); }
     sessionStorage.setItem(NOTE_KEY, 'Demo data reset: fresh made-up data, and setup starts again.');
@@ -842,6 +846,32 @@ async function freshDemo(store) {
   clear(); addEventListener('pagehide', clear);   // again after pages that save their place as the page unloads (Research)
   history.replaceState(null, '', location.pathname + location.search + '#/setup');
   location.reload();
+}
+
+/* ---------- Wave 7: voice recordings on this device (docs/WAVE7-BRIEF.md section 6) ----------
+ * Recordings and chosen audio files live in this browser only (voiceover.js, IndexedDB tl-voice-v1), never in the workspace document,
+ * so nothing here goes through the store or writes an activity line. Counted when the page is drawn (reading only); deleted only
+ * when he confirms. voiceover.js is loaded on the side: a missing module never stops Settings drawing. */
+const voiceover = () => import('../voiceover.js').catch((e) => { console.warn('voiceover.js', e); return null; });
+let voUsage = null;   // { count, bytes, recordings, files } last read, or { error: true }
+let VOM = null;       // voiceover.js once loaded (R63: its usageWords counts recordings and audio files apart)
+/** R63: the words for what is kept on this device, from voiceover.js usageWords (the one function): line, ask (the confirm
+ *  question, each kind counted: "Delete the 2 audio files you chose on this device?"), done. */
+const voSay = (u) => { try { if (typeof VOM?.usageWords === 'function') return VOM.usageWords(u); } catch { /* the plain words below */ }
+  return { line: !u ? 'Voice recordings and audio files on this device: counting them…' : u.error ? 'Voice recordings and audio files on this device: Tubeline could not read them in this browser.' : !u.count ? 'Voice recordings and audio files on this device: none.' : `Voice recordings and audio files on this device: ${u.count}, ${((Number(u.bytes) || 0) / 1e6).toFixed(1)} MB.`,
+    ask: u?.count === 1 ? 'Delete the one voice recording or audio file on this device?' : `Delete all ${u?.count || 0} recordings or audio files on this device?`, done: `Deleted ${u?.count || 0} ${u?.count === 1 ? 'item' : 'items'} from this device.` }; };
+const voWords = (u) => voSay(u).line;
+function voFill(root) {
+  const n = root?.querySelector('[data-vo-usage]'), b = root?.querySelector('[data-vo-delete]'), w = voWords(voUsage);
+  if (n && n.textContent !== w) n.textContent = w;
+  if (b) { const off = !voUsage || voUsage.error || !voUsage.count; if (off) b.setAttribute('aria-disabled', 'true'); else b.removeAttribute('aria-disabled'); }
+}
+async function voRefresh(root) {
+  const m = await voiceover();
+  if (m) VOM = m;
+  try { const u = m?.usage ? await m.usage() : null; voUsage = u ? { count: Math.max(0, Number(u.count) || 0), bytes: Math.max(0, Number(u.bytes) || 0), recordings: Math.max(0, Number(u.recordings) || 0), files: Math.max(0, Number(u.files) || 0) } : { error: true }; }
+  catch (e) { console.warn('voiceover.usage', e); voUsage = { error: true }; }
+  voFill(root);
 }
 
 function render(el, ctx) {
@@ -888,6 +918,7 @@ function render(el, ctx) {
     <div class="rs-conns">
       ${raw(demo ? `<div class="rs-conn"><h3>Demo data</h3><p class="rs-small">Start over with the made-up channel. Your answers and changes in this browser are replaced.</p><div class="rs-row"><button type="button" class="btn btn-ghost rs-sm" data-reset data-k="reset">Reset demo data</button><button type="button" class="btn btn-ghost rs-sm" data-leave data-k="leave">Leave the demo</button></div></div>`
         : `<div class="rs-conn"><h3>Account</h3><p class="rs-small" id="rs-acct">Signed in.</p><div class="rs-row"><button type="button" class="btn btn-ghost rs-sm" data-signout data-k="signout">Sign out</button></div></div>`)}
+      <div class="rs-conn" id="rs-vo"><h3>Voice recordings</h3><p class="rs-small" data-vo-usage>${voWords(null)}</p><p class="rs-small">Your own recordings and any audio file you chose for a video file. They stay in this browser on this device and are never sent anywhere.</p><div class="rs-row"><button type="button" class="btn btn-ghost rs-sm" data-vo-delete data-k="vo-delete" aria-describedby="rs-vo-n">Delete all recordings</button></div><p class="rs-small" id="rs-vo-n">${VF_UNTOUCHED(d)}</p></div>
       <div class="rs-conn"><h3>Setup</h3><p class="rs-small">Go through the questions again. Your answers are kept.</p><div class="rs-row"><button type="button" class="btn btn-ghost rs-sm" data-restart data-k="restart">Restart setup</button></div></div>
       <div class="rs-conn"><h3>Privacy</h3><p class="rs-small">What Tubeline keeps, where, and how to delete it.</p><div class="rs-row"><a class="btn btn-ghost rs-sm" href="#/privacy">Read the privacy page</a></div></div>
     </div>
@@ -896,6 +927,7 @@ function render(el, ctx) {
    * so an open list or a half-typed answer is never rebuilt under the owner */
   if (ctx._painted && el._html === markup && el.firstElementChild) return;
   el._html = markup; el.innerHTML = markup;
+  voFill(el); voRefresh(el);
 
   const sec = el.firstElementChild;
   const form = $('form[data-field]', sec);
@@ -969,8 +1001,21 @@ function render(el, ctx) {
       return;
     }
     if (b.matches('[data-reset]')) {
-      confirmDialog({ title: 'Reset the demo data?', body: '<p>This replaces everything in the demo workspace in this browser with fresh made-up data. Your setup answers here are cleared too. It cannot be undone.</p>',
+      confirmDialog({ title: 'Reset the demo data?', body: '<p>This replaces everything in the demo workspace in this browser with fresh made-up data. Your setup answers here are cleared too. It cannot be undone.</p><p>Your voice recordings on this device are deleted too.</p>',
         actions: [{ label: 'Keep my demo' }, { label: 'Reset demo data', primary: true, run: () => freshDemo(store) }] });
+      return;
+    }
+    if (b.matches('[data-vo-delete]')) {
+      await voRefresh(el);
+      const n = voUsage?.count || 0;
+      if (!n) { toast(voUsage?.error ? 'Tubeline could not read the voice recordings in this browser.' : 'There are no voice recordings on this device.'); return; }
+      const said = voSay(voUsage);   // R63: each kind counted ("2 audio files you chose" is never "2 voice recordings")
+      confirmDialog({ title: voUsage?.files && !voUsage?.recordings ? (voUsage.files === 1 ? 'Delete the audio file you chose?' : 'Delete the audio files you chose?') : 'Delete all voice recordings?', body: html`<p>${said.ask} This can't be undone. ${VF_UNTOUCHED(store.get())}</p>`,
+        actions: [{ label: n === 1 ? 'Keep it' : 'Keep them' }, { label: voUsage?.files && !voUsage?.recordings ? (n === 1 ? 'Delete it' : 'Delete them') : 'Delete all recordings', primary: true, run: async () => {
+          let gone = 0, bad = false; try { const m = await voiceover(); gone = Number(await m?.deleteAll?.()) || 0; if (!m?.deleteAll) bad = true; } catch (e) { console.warn('voiceover.deleteAll', e); bad = true; }
+          await voRefresh(el);
+          toast(bad ? 'The recordings could not be deleted. Try again, or clear this site\'s data in your browser.' : said.done || `Deleted ${gone || n} ${(gone || n) === 1 ? 'item' : 'items'} from this device.`, { kind: bad ? 'warn' : 'ok' });
+          el.querySelector('#rs-vo h3')?.setAttribute('tabindex', '-1'); el.querySelector('#rs-vo h3')?.focus(); } }] });
       return;
     }
     if (b.matches('[data-leave]')) { (await import('../auth.js')).leaveDemo(); return; }

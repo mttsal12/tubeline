@@ -2618,7 +2618,7 @@ function doneMessage(t, s, doc) {
     case 'visuals': return `Drew ${sc.length} vertical scene pictures in your browser (drawn by Tubeline for the demo).`;
     case 'narration': return `Narration plays in the browser voice${t.voice.name ? ' “' + t.voice.name + '”' : ''} at ${t.voice.rate}x when you press play. Not ElevenLabs; nothing is recorded.`;
     case 'captions': { const cues = cuesFor(t); return `Timed ${cues.length} captions from the script, up to ${Math.max(0, ...cues.map(c => c.lines.length))} lines each.`; }
-    case 'assembly': return `Put ${sc.length} scenes in order with narration and captions for version ${t.version}. The full-quality vertical file is made on your PC once real production is switched on.`;
+    case 'assembly': return `Put ${sc.length} scenes in order with narration and captions for version ${t.version}. The video file is made from it in Studio, under Video file.`;
     case 'metadata': return `Title (${t.title.length} characters), description (${fmtInt(t.description.length)} characters) and cover text are ready.`;
     case 'preflight': { const f = t.findings || [], open = (k) => f.filter(x => x.severity === k && !x.resolved).length, dealt = f.filter(x => x.resolved && x.severity !== SEVERITY.INFO).length;
       return `Final checks for version ${t.version}: ${needYou(open('block'))}, ${open('warn')} to look at, ${f.filter(x => x.severity === SEVERITY.INFO).length} notes${dealt ? `, ${dealt} you already dealt with (kept from before)` : ''}.`; }

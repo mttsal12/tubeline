@@ -608,7 +608,7 @@ function render(el, ctx, fresh = true) {
       <p class="rs-lede">Once switched on, ElevenLabs would read your scripts aloud in a voice you pick.</p>
       <ul class="rs-facts"><li><strong>Your key is kept on your own computer (or Tubeline's private server), never in this page</strong>, and never shown again after you add it.</li>
       <li>Only the script of a video you send to narration would go to ElevenLabs, and the cost is compared with your budget answers first. In the demo nothing is sent.</li>
-      <li>In the demo, takes are read aloud by this browser's own voice, chosen in Settings, Voice. It is free, stays on this device and is not ElevenLabs, so nothing waits on this connection.</li></ul>
+      <li>In the demo, takes are read aloud by this device's own voice, chosen in Settings, Voice. It is free, stays on this device and is not ElevenLabs, so nothing waits on this connection.</li></ul>
       ${raw(connectionBlock(d, 'elevenlabs', { inSetup: true }))}`;
     /* Skip is always there until everything on the step works: it marks what is not connected as skipped.
      * Confirming the channel is only needed once the owner has connected one. Continue appears only when everything works. */

@@ -34,6 +34,18 @@ export function privacyHtml(ctx = {}) {
       <li>Signing out removes the sign-in from this browser.</li>
     </ul>
 
+    <h2>Video files and your voice</h2>
+    <p class="muted">True in the demo and in the private beta.</p>
+    <ul>
+      <li>Video files are made in this browser, on this device. Nothing is uploaded. Tubeline keeps a note that it was made (its name, size, length, time and take version) in your workspace, not the file. The file itself stays only in this page's memory, until the page is closed or reloaded.</li>
+      <li>In the demo a video file is for watching only: nothing is saved to your computer, and there is no Save button.</li>
+      <li>In your own workspace (the private beta), Save to this computer on Studio's Video file card saves it; the file goes only where you save it.</li>
+      <li>The microphone is used <strong>only when you press Record</strong>, and switched off when the recording stops (your browser's microphone light goes off). Tubeline never listens at any other time.</li>
+      <li>Your recordings and any audio file you choose stay in this browser on this device (storage name <code>tl-voice-v1</code>). They are never sent anywhere, and in the private beta they are not copied to Tubeline's database.</li>
+      <li>Delete them one by one in Studio, or all at once in Settings. Reset demo data deletes them too.</li>
+      <li>Tubeline never contacts ElevenLabs or any other voice service when making a file.</li>
+    </ul>
+
     <h2>YouTube, TikTok and ElevenLabs <span class="rs-when">when switched on</span></h2>
     <ul>
       <li><strong>YouTube</strong>: you connect through Google's own sign-in screen, which lists exactly what Tubeline may do (read your channel's numbers, and upload only the Shorts you approve). Your Google password never reaches Tubeline.</li>

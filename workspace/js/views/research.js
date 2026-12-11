@@ -407,7 +407,7 @@ export async function productionDialog(ctx, { ideaId = '', videoId = '' } = {}, 
         : html`<p class="small" data-pd="length"><strong>Length:</strong> ${ls.row}</p>`)}
       <h3 style="font-size:var(--fs-md)">The estimate line by line: time, and what real takes would cost</h3>
       ${raw(lines)}
-      <p class="note"><span><strong>Nothing is charged in the demo.</strong> It uses this browser's own voice, pictures drawn by Tubeline and no music. The takes are made one step at a time while this page is open. Nothing runs while it is closed; it carries on when you come back.</span></p>
+      <p class="note"><span><strong>Nothing is charged in the demo.</strong> It uses this device's own voice, pictures drawn by Tubeline and no music. The takes are made one step at a time while this page is open. Nothing runs while it is closed; it carries on when you come back.</span></p>
     </div>`, actions: [{ label: 'Not now' }, { label: 'Make three takes', primary: true, run: () => {
       const d2 = store.get(), v2 = d2.videos.find(x => x.id === v.id);
       if (v2?.variants?.length) { leave('#/studio/' + v2.id); return; }   // already started (another tab or a quick second press)

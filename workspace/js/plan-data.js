@@ -122,11 +122,13 @@ export const PLAN = {
           { platforms: ['youtube'], route: true, src: ['yt-related'] }),
         post(3, ['Keep to your pace; one more Short beats a late perfect one.',
           'Answer what each Short earns from before you send it.']),
-        s('sp-clean-file', "Post to TikTok from Tubeline's own file, never from a download that shows another app's mark", '5 min', '$0', '#/publishing',
+        s('sp-clean-file', "Post to TikTok from Tubeline's own file, never from a download that shows another app's mark", '5 min', '$0', '#/studio',
           'Tubeline\'s own file is your original, with nothing from another app drawn on it.',
-          ['Use the TikTok job in Publishing, or the file it gives you for your phone.',
-            'Never upload a copy saved from another app with its mark on it.'],
-          { platforms: ['tiktok'] })] }
+          ['Make the file in Studio, then post that file: open the approved take, find Video file, and press Make the video file.',
+            'Press Save to this computer, find the file where your browser saves files, move it to your phone (AirDrop works), and pick it in the TikTok app. Never upload a copy saved from another app with its mark on it.'],
+          /* R64: the demo's how-to (money.js stepText shows it in the demo): the demo's file is for watching only */
+          { platforms: ['tiktok'], howDemo: ['Make the file in Studio: open the approved take, find Video file, and press Make the video file. Then press Watch the file to see it.',
+            'This is the demo, so the file is for watching only and is not saved to your computer. In your own workspace, you save it there, move it to your phone (AirDrop works), and pick it in the TikTok app. Never upload a copy saved from another app with its mark on it.'] })] }
     ] },
     { name: 'Rhythm, an offer of your own, the first money check', sub: 'Enough Shorts out to compare, then something of your own to sell.', weeks: [
       { n: 4, title: 'Your baseline', goal: 'Enough Shorts out to compare, and one experiment running.', steps: [

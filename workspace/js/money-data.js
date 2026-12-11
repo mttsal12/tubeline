@@ -70,6 +70,16 @@ export const SOURCES = Object.freeze({
   'yt-paid': src('yt-paid', 'YouTube', 'help page', 'Add paid product placements, sponsorships and endorsements', 'https://support.google.com/youtube/answer/154235', '',
     'Yes, my video includes branded content.'),
   'yt-ai': src('yt-ai', 'YouTube', 'help page', 'Disclosing altered or synthetic content', 'https://support.google.com/youtube/answer/14328491', '', ''),
+  /* Wave 7 (docs/EXPORT.md): the video file's upload facts, read 2026-12-11 */
+  'yt-shorts-length': src('yt-shorts-length', 'YouTube', 'help page', 'Understand three-minute YouTube Shorts', 'https://support.google.com/youtube/answer/15424877', '',
+    'with a square or vertical aspect ratio up to three minutes in length'),
+  'yt-shorts-upload': src('yt-shorts-upload', 'YouTube', 'help page', 'Upload YouTube Shorts', 'https://support.google.com/youtube/answer/12779649', '',
+    'To upload a Short from a computer:'),
+  'yt-encoding': src('yt-encoding', 'YouTube', 'help page', 'YouTube recommended upload encoding settings', 'https://support.google.com/youtube/answer/1722171', '',
+    'No Edit Lists (or the video might not get processed correctly)'),
+  'yt-upload-size': src('yt-upload-size', 'YouTube', 'help page', 'Upload videos longer than 15 minutes', 'https://support.google.com/youtube/answer/71673', '',
+    'The maximum file size you can upload is 256 GB or 12 hours'),
+  'yt-aspect': src('yt-aspect', 'YouTube', 'help page', 'Video resolution & aspect ratios', 'https://support.google.com/youtube/answer/6375112', '', ''),
   /* TikTok */
   'tt-bio': src('tt-bio', 'TikTok', 'help page', 'Adding a website link to your profile', 'https://www.tiktok.com/support/faq_detail?id=7581821550328896012', '',
     'at least 1,000 followers, or if you have a Verified Business Account'),
@@ -81,6 +91,12 @@ export const SOURCES = Object.freeze({
     'will be labeled as Paid partnership or Promotional content and can\'t be changed'),
   'tt-guidelines-commercial': src('tt-guidelines-commercial', 'TikTok', 'Community Guidelines page', 'Regulated commercial activities', 'https://www.tiktok.com/safety/en/policies-and-engagement/regulated-commercial-activities', 'September 24, 2026 (effective date)', ''),
   'tt-integrity': src('tt-integrity', 'TikTok', 'Community Guidelines page', 'Integrity and authenticity (unoriginal content, AI labels)', 'https://www.tiktok.com/safety/en/policies-and-engagement/integrity-authenticity', 'September 24, 2026 (effective date)', ''),
+  /* Wave 7 (docs/EXPORT.md): the video file's upload facts, read 2026-12-11. tt-upload-help could not be read (drawn by JavaScript):
+   * everything resting on it alone is Not confirmed. */
+  'tt-studio-web': src('tt-studio-web', 'TikTok', 'Creator Academy article', 'The power of TikTok Studio on the web (upload limits)', 'https://www.tiktok.com/creator-academy/article/power-of-tiktok-studio-web', 'January 14, 2026', ''),
+  'tt-api-media': src('tt-api-media', 'TikTok', 'developer page', 'TikTok for Developers: media transfer guide (limits for apps)', 'https://developers.tiktok.com/doc/content-posting-api-media-transfer-guide', 'November 26, 2026 (last updated)',
+    'Maximum of 4096 pixels for both height and width'),
+  'tt-upload-help': src('tt-upload-help', 'TikTok', 'help page', 'Creator tools: upload limits (could not be read)', 'https://www.tiktok.com/support/faq_detail?id=7581820704895703564', '', ''),
   'tt-ai-label': src('tt-ai-label', 'TikTok', 'help page', 'AI-generated content label', 'https://www.tiktok.com/support/faq_detail?id=7636670084747893268', '', ''),
   'tt-rewards': src('tt-rewards', 'TikTok', 'help page', 'Creator Rewards Program', 'https://www.tiktok.com/support/faq_detail?id=7581821550694013452', '',
     'Have at least 100,000 video views in the last 30 days.'),

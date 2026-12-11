@@ -43,6 +43,13 @@ import * as LE from '../live-demo.js';
 import * as PUB from '../publish-demo.js';
 import * as TITLES from '../titles.js';
 import * as MONEY from '../money.js';
+/* Wave 7: the video file. export.js is the one judge of every file fact (fileState, fileWords, framePlan, fileName, sizeEstimate,
+ * audioFit) and makes the file (makeFile); by namespace, each with a guard, so a renamed helper never stops Studio loading. The
+ * voice recorder and audio-file dialogs (builder C) are loaded on their own, later: a broken recorder never stops Studio either. */
+import * as EX from '../export.js';
+let VO = {}, VOUI = {};
+const voReady = Promise.all([import('../voiceover.js').then(m => { VO = m; }, (e) => console.warn('Studio: voice recordings could not be loaded', e)),
+  import('../voiceover-ui.js').then(m => { VOUI = m; }, (e) => console.warn('Studio: the voice recorder could not be loaded', e))]);
 
 /* ---------- css: index.html links css/studio.css; add it once if a page forgot ---------- */
 (function ensureCss() {
@@ -550,6 +557,9 @@ function listHtml(doc) {
     if (isQueued(v)) return `Asked for three takes ${ago(v.productionRequestedAt)} · waits for RICHARD's AI`;
     if (isOpenDraft(v)) return `Draft${seedFor(v) ? ' · example project: you can make its three takes now' : ', not sent to production yet'}`;
     if (!v.variants.length) return 'No takes yet';
+    /* Wave 7: an approved video's row says where its file stands, in export.js fileWords' short words (text, not colour alone) */
+    const at = videoBucket(v) === 'approved' && v.variants.find(x => x.id === v.approvedVariantId);
+    if (at) { let fsw = ''; try { fsw = fileWordsOf(exf('fileState')?.(at) || { state: at.file ? 'current' : 'none', rec: at.file }, at, doc).short; } catch { fsw = ''; } if (fsw) return `${takesLine(v)} · ${fsw}`; }
     return takesLine(v);
   };
   const groups = GROUPS.map(([k, l, d]) => ({ k, l, d, items: vids.filter(v => videoBucket(v) === k).sort(ORDER_IN[k] || (() => 0)) })).filter(g => g.items.length);
@@ -777,7 +787,7 @@ function noticeHtml(doc, v) {
   const perWords = cc.byTake.map(x => `Take ${x.label} ${off && Number.isFinite(x.exact) ? `$${(Math.round(x.exact * 1000) / 1000).toFixed(3)}` : money(x.amount)}`);
   const extraShort = extra ? ` · ${cc.words}` : '';
   return html`<div class="st-notice">
-    ${R(ex ? html`<p class="note">${R(ICONS.info)}<span><strong>Example project.</strong> Example scripts written for the demo, checked against the sources listed. Narration is your browser's voice (not ElevenLabs), pictures are drawn by Tubeline, and there is no music. Takes are made only while this page is open; nothing runs while it is closed. Nothing is charged.</span></p>` : '')}
+    ${R(ex ? html`<p class="note">${R(ICONS.info)}<span><strong>Example project.</strong> Example scripts written for the demo, checked against the sources listed. Narration is this device's own voice (not ElevenLabs), pictures are drawn by Tubeline, and there is no music. Takes are made only while this page is open; nothing runs while it is closed. Nothing is charged.</span></p>` : '')}
     ${R(est ? html`<details class="st-det" data-open="estimate" ${R(S.open.has('estimate') ? 'open' : '')}><summary><span>Estimate shown before starting, for ${all}</span><span class="faint small">${est.minutesDemo ? `about ${est.minutesDemo} minutes of demo time · ` : ''}up to ${money(sum.total)} if made for real (Tubeline estimate)${extraShort} · charged $0.00</span></summary>
       <div class="st-det-in"><p class="small">This is the estimate for the whole video, ${all} together, not only the take on screen.</p><p class="small"><strong>Time:</strong> ${sum.timeWords}</p>${R(costLines(est.lines, ex))}
         <p class="small"><strong>Total for real takes:</strong> ${sum.totalWords}</p><p class="small"><strong>Against your budget:</strong> ${sum.budgetWords} <a href="#/settings/answer/budget">Your budget answers</a></p>
@@ -926,7 +936,7 @@ function nextHtml(doc, v, t) {
       /* R32: an earlier version (or another take) already out is named: "nothing is sent" was said while version 2 was scheduled */
       p = autoW ? `Next: ${autoW}${waitW}`
         : early.length ? `Next: review version ${t.version} for each place you post and confirm it on Publishing; it is not sent anywhere until you do.${skipW ? ` ${skipW}` : ''} ${PUB.outHead(early)}: ${early.map(x => `${x.name} ${x.words}`).join('; ')}. ${early.length === 1 ? 'That one stays' : 'Those stay'} as ${early.length === 1 ? 'it is' : 'they are'}${early.some(x => x.j.status === 'scheduled') ? ' unless you keep it private' : ''} (see Approve below).`
-        : `Next: review it for each place you post and confirm the upload on Publishing. Nothing is sent until you do.${skipW ? ` ${skipW}` : ''} The full-quality vertical file is made on your PC once real production is switched on.`;
+        : `Next: review it for each place you post and confirm the upload on Publishing. Nothing is sent until you do.${skipW ? ` ${skipW}` : ''}`;
       btn = btnsFor(autoW ? '' : 'Review and send') || sendBtn(tg[0] || 'youtube', 'See it on Publishing');
     } else if (!pl.todo.length && !pl.going.length) {
       /* R39: a place made ready for his phone is not posted: nothing was sent there, and it waits for him (approvedPlaces.phone) */
@@ -962,6 +972,20 @@ function nextHtml(doc, v, t) {
     if (others.length) btn = html`<button type="button" class="btn btn-primary" data-take="${others[0].id}" data-toplayer data-k="next-watch">Watch Take ${others[0].label}</button>`;
   }
   else { h = 'Waiting to start'; p = 'It starts a step after the take before it, while this page is open.'; }
+  /* Wave 7: an approved take with nothing else needing him (no final check, nothing on Publishing) whose video file is not current
+   * (export.js fileState, the one judge): the next action is to make the file. Its button goes to the card and focuses Make; it
+   * never starts making by itself. The places to send stay beside it. */
+  if (s.approved && !s.blocks && !nextPubNeed && playable(t)) {
+    let fs = null; try { fs = fileStateOf(v, t); } catch { fs = null; }
+    /* R62: a file that matches but is neither saved nor in this page any more is no file for him either: make it again */
+    const fw0 = fs && fs.state === 'current' ? fileWordsOf(fs, t, doc) : null, gone = !!fw0 && !fw0.held && !fw0.saved;
+    if (fs && (fs.state !== 'current' || gone)) {
+      const mk = html`<button type="button" class="btn btn-primary" data-exnext data-k="next-file">${fs.state === 'none' ? 'Make the video file' : 'Make it again'}</button>`;
+      p = `${fs.state === 'none' ? 'No video file made yet: make it under Video file below to post it yourself.' : gone ? `${fw0.line} ${fw0.keep}` : fileWordsOf(fs, t, doc).line} ${p || ''}`.trim();
+      const open = '<div class="st-next-btns">';
+      btn = String(btn || '').startsWith(open) ? open + mk + String(btn).slice(open.length) : html`<div class="st-next-btns">${R(mk)}${R(btn || '')}</div>`;
+    }
+  }
   const glance = s.ready || s.approved ? glanceHtml(doc, v, t, /data-goto="checks"/.test(btn), s.approved ? nextPubNeed : '', s.approved ? nextPubTodo : '') : '';
   return html`<div class="st-next st-next-${s.kind}" data-focus tabindex="-1"><div><strong class="st-next-h">${h}</strong><p class="small muted">${p}</p></div>${R(btn)}</div>${R(glance)}`;
 }
@@ -1118,7 +1142,9 @@ function reviewSig(doc, v, t) {
     /* Wave 4: the approved area's send links and automation line follow Publishing and Settings */
     v.approvedVariantId ? sendLinksHtml(doc, v) : '', shf('afterApprovalWords')?.(doc, v, t.id) || '',
     /* R32: uploads already out (they change by themselves: a release, a send, his phone) */
-    v.approvedVariantId === t.id ? '' : earlierHtml(doc, v, t, 'approving')]);
+    v.approvedVariantId === t.id ? '' : earlierHtml(doc, v, t, 'approving'),
+    /* R62: the Approve block's words about the video file (made, saved, still in this page) follow the card */
+    approveFileWords(v, t, 'below')]);
 }
 /* ---- Wave 4, approved-take area: "Review and send" for each place the video goes, and what automation will do ----
  * Read through shell.js (the same words Overview and Publishing use), by namespace with a guard, so an older shell.js never
@@ -1292,7 +1318,7 @@ function reviewHtml(doc, v, t) {
           ${R(!refuse ? reqNote : '')}
           ${R(!refuse ? html`<p class="small ${w.all ? 'faint' : 'st-apnote'}" data-k="appr-watch" id="st-appr-watch">${watchWords(w, t)}${R(!w.all ? html` <button type="button" class="btn btn-quiet btn-sm" data-seek="${w.from}" data-k="appr-watchbtn">${w.sec ? 'Watch the rest' : 'Watch it'}</button>` : '')}</p>` : '')}
           <div class="row-flex"><button type="button" class="btn btn-primary${refuse ? ' is-off' : ''}" data-approve data-k="approve" aria-describedby="st-appr-why${R(refuse ? '' : ' st-appr-watch')}"${R(refuse ? ' aria-disabled="true"' : '')}>Approve this take</button></div>
-          <p class="small ${refuse && S.approveTry === t.id ? 'st-refused' : 'faint'}" id="st-appr-why">${refuse ? 'Not yet: ' + lc(refuse) : 'Approving is separate from thumbs up, and asks you to confirm. The full-quality vertical file is made on your PC once real production is switched on.'}${R(refuse && s.blocks && !s.failed && s.ready ? html` <button type="button" class="btn btn-quiet btn-sm" data-goto="checks" data-k="appr-checks">See final checks</button>` : '')}</p>
+          <p class="small ${refuse && S.approveTry === t.id ? 'st-refused' : 'faint'}" id="st-appr-why">${refuse ? 'Not yet: ' + lc(refuse) : `Approving is separate from thumbs up, and asks you to confirm. ${approveFileWords(v, t, 'below')}`}${R(refuse && s.blocks && !s.failed && s.ready ? html` <button type="button" class="btn btn-quiet btn-sm" data-goto="checks" data-k="appr-checks">See final checks</button>` : '')}</p>
           ${R(!refuse && looks ? html`<p class="small st-apnote">${looks} <button type="button" class="btn btn-quiet btn-sm" data-goto="checks" data-k="appr-looks">See final checks</button></p>` : '')}
           ${R(shf('afterApprovalWords')?.(doc, v, t.id) ? html`<p class="small st-apauto" data-k="appr-auto">${shf('afterApprovalWords')(doc, v, t.id)}</p>` : '')}`)}
     </div></section>`;
@@ -1577,7 +1603,7 @@ function approveAsk(v, t) {
     ${R(looks ? html`<p class="small">${looks}</p>` : '')}
     ${R(reqs ? html`<p class="small">${reqs === 1 ? 'Your written change request on this take is' : `${reqs} written change requests on this take are`} still open. Approving does not close ${reqs === 1 ? 'it' : 'them'}.</p>` : '')}
     ${R(S.rcOpen || fixing ? html`<p class="small">${S.rcOpen ? 'The Request changes form is open.' : 'A change in the final checks is open.'} Nothing typed there is made unless you press ${S.rcOpen ? 'Make these changes' : 'Make this change'}: approving approves version ${ver} as it is now.</p>` : '')}
-    <p class="small muted">Approving marks version ${ver} of Take ${t.label} as the one to publish. It is separate from thumbs up.${sendW} The full-quality vertical file is made on your PC once real production is switched on. You can take the approval back.</p>
+    <p class="small muted">Approving marks version ${ver} of Take ${t.label} as the one to publish. It is separate from thumbs up.${sendW} ${approveFileWords(v, t, 'on this page')} You can take the approval back.</p>
     ${R(autoW ? html`<p class="small" data-k="dlg-auto"><strong>${autoW}</strong>${backW}</p>` : '')}</div>`;
   const go = () => doApprove(v.id, t.id, ver), watch = () => { seekTo(w.sec ? w.from : 0); };
   const actions = w.all ? [{ label: 'Not now' }, { label: `Approve Take ${t.label}`, primary: true, run: go }]
@@ -2362,6 +2388,7 @@ function paintDetail() {
   region('stages', () => stagesHtml(doc, v, t));
   region('pkg', () => packageHtml(doc, v, t));
   region('review', () => reviewHtml(doc, v, t), () => reviewSig(doc, v, t));
+  region('file', () => fileHtml(doc, v, t));
   region('checks', () => checksHtml(doc, v, t), () => checksSig(doc, v, t));
   region('inspect', () => inspectHtml(doc, v, t));
   if (fk && top0 != null) { const n = root.querySelector(`[data-k="${CSS.escape(fk)}"]`); if (n && n === document.activeElement) { const dy = n.getBoundingClientRect().top - top0; if (Math.abs(dy) > 2) window.scrollBy(0, dy); } }
@@ -2455,7 +2482,7 @@ function buildShell(hasTakes) {
       <div class="st-r-notice" data-region="notice" tabindex="-1"></div>
       <div class="st-r-takes st-takes" data-region="takes" tabindex="-1"></div>
       <div class="st-r-player st-player" data-region="player"></div>
-      <div class="st-r-side st-side" data-slot="side"><div data-region="next" tabindex="-1"></div><div data-region="review" tabindex="-1"></div></div>
+      <div class="st-r-side st-side" data-slot="side"><div data-region="next" tabindex="-1"></div><div data-region="review" tabindex="-1"></div><div data-region="file" tabindex="-1"></div></div>
       <div class="st-r-lower st-lower" data-slot="lower"><div class="st-lower-l"><div data-region="stages" tabindex="-1"></div><div data-region="pkg" tabindex="-1"></div></div><div data-region="checks" tabindex="-1"></div></div>
       <div class="st-r-inspect st-inspect" data-region="inspect" tabindex="-1"></div>
       <p class="sr-only" role="status" aria-live="polite" data-live></p>
@@ -2634,6 +2661,606 @@ function applyRequest(v, t) {
   return { kinds, what };
 }
 
+/* =====================================================================================================================
+ * WAVE 7: THE VIDEO FILE (docs/WAVE7-BRIEF.md section 1; builder B)
+ * The "Video file" card sits right after the Review card (on narrow pages too: after Review, before Steps). Any take whose cut
+ * plays can be made into a file; approval is not needed (an unapproved take's file is a draft). Every file fact is export.js's:
+ * fileState (is the take's file up to date), fileWords (its words), framePlan (frames and length), fileName, sizeEstimate,
+ * audioFit; Studio only arranges them. The file itself is made on this device (export.js makeFile), shown in a dialog that plays
+ * the FILE (never the live player), and saved with a real <a download>. Tubeline keeps only the note store.ACTIONS.markFileMade
+ * writes. R62: the file stays in this page's memory for the whole page session (export.js holdFile / heldFile, the one judge of
+ * whether it is still here): leaving Studio and coming back still offers Watch and Save. It goes when he makes a new file of that
+ * take, or the page is closed or reloaded; the card and the ready dialog say so.
+ * The practice voice (this device's own voice) can never go into a file, and the card always says so. Nothing is uploaded.
+ * Opening the page changes nothing: only Make, Save, Stop and the sound choice (R61: kept with the take, store.ACTIONS
+ * setTakeSound, when he picks it or records or chooses an audio file) do anything.
+ * ===================================================================================================================== */
+const exf = (name) => (typeof EX[name] === 'function' ? EX[name] : null);
+const EXS = () => EX.EXPORT || { width: 1080, height: 1920, fps: 30, maxSec: 180 };
+const exClock = (sec) => exf('clock')?.(sec) ?? (() => { const s = Math.round(Number(sec) || 0); return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`; })();
+const exMB = (bytes) => exf('megabytes')?.(bytes) ?? `${((Number(bytes) || 0) / 1e6).toFixed(1)} MB`;
+const SOUND_OPTS = [['none', 'No voice: pictures and captions only'], ['voice', 'My own voice, recorded here'], ['file', 'An audio file I made']];
+const SOUND_FACT = { none: 'None: pictures and captions only', voice: 'Your voice', file: 'Your audio file' };
+/* R61: Tubeline sees only that Save was pressed: a download can be blocked or cancelled, and the page is not told */
+/** R62: how long making takes, said honestly before it starts: it depends on the device (a busy computer took 1.5 to 2 minutes for
+ *  a 0:49 Short, where an idle one took about 30 seconds). Once the pictures are being drawn, the live "About N seconds left
+ *  (estimate)" is measured from this device's own speed. */
+const MAKE_TIME = 'How long it takes depends on this device: from about half a minute to a few minutes (estimate)';
+/* R63: names the button actually on screen ("Save the older file" for an out-of-date file still in this page) */
+const saveSeen = (btn = 'Save to this computer') => `Your browser decides where it goes (usually your Downloads folder). Tubeline sees only that you pressed Save, not whether the file was saved: if you can't find it, press ${btn} again.`;
+const PRACTICE_VOICE = 'The practice voice you hear in the player is this device\'s own voice. Browsers don\'t let any page record it, so it can\'t go into the file.';
+/** R62: the take's made file while this page holds it (export.js heldFile: the one judge, the same for every screen), or null.
+ *  { vid, takeId, label, version, url, name, bytes, sec, frames, sound, soundLabel, noTrack, noted, at }. */
+const heldOf = (t) => { try { return exf('heldFile')?.(t) || null; } catch { return null; } };
+/** R64 (the owner's rule, 11 Dec 2026): export.js canSaveFile, THE judge of whether Save to this computer exists: never in the demo
+ *  (and never for a file made from demo data). When export.js is not there, no Save is offered in the demo either. */
+const canSaveNow = (doc, t) => { const f = exf('canSaveFile'); try { return f ? !!f(doc, t) : !(doc?.mode === 'demo' || t?.file?.demo === true); } catch { return false; } };
+const DEMO_WORDS = () => EX.DEMO_FILE_WORDS || { watch: 'This is the demo, so the file is for watching only and is not saved to your computer.', card: 'In your own workspace, Save to this computer is here.', elsewhere: 'In your own workspace, Save to this computer is on Studio\'s Video file card.' };
+/** A file made on this page whose note could not be written (store.ACTIONS.markFileMade refused): offered in its ready dialog only,
+ *  since no screen can say which note it belongs to. */
+let LOOSE = null;
+function dropLoose() { if (LOOSE?.url) { try { URL.revokeObjectURL(LOOSE.url); } catch { /* already gone */ } } LOOSE = null; }
+/** The file being made now (one at a time): { ac, d, vid, takeId, ... } */
+let MK = null;
+/** Can this browser make video files (export.js canExport, asked once per page load)? null while it is being asked. */
+let CAN = null, canAsked = false;
+function canNow() {
+  if (!canAsked) {
+    canAsked = true;
+    Promise.resolve().then(() => exf('canExport')?.() ?? { ok: false, why: 'The video file maker could not be loaded. Reload the page.' })
+      .catch(() => ({ ok: false, why: "This browser can't make video files. Use Chrome on your Mac." }))
+      .then((r) => { CAN = r || { ok: false, why: "This browser can't make video files. Use Chrome on your Mac." }; if (root?.isConnected && S) paintDetail(); });
+  }
+  return CAN;
+}
+/** His recordings and chosen audio file for a take, as voiceover.js voiceSummary says them (read from this browser only; reading
+ *  changes nothing). null while being read. { clips, way, hasVoice, file, fit, defaultSound, ai, counts, choice(kind), key(kind),
+ *  notes(kind), label(kind) } */
+const SUMS = new Map();
+const AI_WORDS = { yes: 'Yes', no: 'No', unsure: 'Not sure' };
+function sumOf(v, t) {
+  const k = v.id + ':' + t.id + ':' + t.version;
+  if (!SUMS.has(k)) {
+    SUMS.set(k, null);
+    voReady.then(() => (typeof VO.voiceSummary === 'function' ? VO.voiceSummary(v, t) : null))
+      .then((x) => x || noSum(), (e) => { console.warn('Studio: the recordings could not be read', e); return noSum(); })
+      .then((x) => { SUMS.set(k, x); if (root?.isConnected && S?.vid === v.id) paintDetail(); });
+  }
+  return SUMS.get(k);
+}
+/** When voiceover.js is missing: nothing recorded, "No voice" works. */
+const noSum = () => ({ clips: [], way: '', hasVoice: false, file: null, fit: null, defaultSound: 'none', ai: null, counts: { scene: 0, whole: 0, file: 0 },
+  choice: (kind) => ({ kind }), key: (kind) => (kind === 'none' ? '' : undefined), notes: () => [], label: (kind) => SOUND_FACT[kind] || SOUND_FACT.none });
+const forgetSums = (v, t) => { for (const k of [...SUMS.keys()]) if (k.startsWith(v.id + ':' + t.id + ':')) SUMS.delete(k); };
+/** The sound choice on the card: the one he picked, kept with the take (take.sound, store.ACTIONS setTakeSound; R61: a reload keeps
+ *  it, and every screen judges the file against it); while his pick is being saved, that pick; else voiceSummary's default ("My own
+ *  voice" when this take has a recording chosen, else "No voice"), shown only and never saved by showing it. Never a choice that
+ *  needs the microphone by itself. */
+function soundChoice(v, t, sum) {
+  const picked = S?.sound?.[t.id];
+  if (picked && SOUND_OPTS.some(o => o[0] === picked)) return picked;
+  if (t.sound && SOUND_OPTS.some(o => o[0] === t.sound.kind)) return t.sound.kind;
+  /* join: while his recordings are read again (after the recorder closes, or a new version) keep the choice shown last, so the
+   * group does not flick to "No voice" and back (that also dropped focus from Record my voice) */
+  if (!sum && SHOWN.has(t.id)) return SHOWN.get(t.id);
+  const k = sum?.defaultSound === 'voice' ? 'voice' : 'none';
+  if (sum) SHOWN.set(t.id, k);
+  return k;
+}
+const SHOWN = new Map();
+/** R61: keep his sound choice with the take (store.ACTIONS setTakeSound), with the fingerprint of that sound as his recordings are
+ *  now (voiceover.js voiceSummary key, read fresh from this browser). Called only from what he pressed: a sound choice, or the
+ *  recorder or audio-file chooser closing. Painting never calls it. Returns '' or the plain reason. */
+const KEEP_SEQ = new Map();
+async function keepSound(vid, takeId, kind, tries = 0) {
+  const seq = tries ? KEEP_SEQ.get(takeId) : (KEEP_SEQ.get(takeId) || 0) + 1; KEEP_SEQ.set(takeId, seq);
+  const v0 = CTX.store.get().videos.find(x => x.id === vid), t0 = v0?.variants.find(x => x.id === takeId); if (!t0) return 'That take was not found.';
+  let key = '';
+  if (kind !== 'none') {
+    await voReady;
+    let sum = null; try { sum = typeof VO.voiceSummary === 'function' ? await VO.voiceSummary(v0, t0) : null; } catch { sum = null; }
+    if (!sum) return 'Your recordings on this device could not be read.';
+    const ready = kind === 'file' ? !!sum.file : !!sum.hasVoice;
+    if (ready) {
+      try { key = sum.key(kind) || ''; } catch { key = ''; }
+      if (!key) return 'Your recordings on this device could not be read.';
+    } else {
+      /* Nothing of this sound is kept any more (he deleted it in the recorder or chooser) and it was already his choice, the very
+       * sound his file was made with: the choice stays as it was, as Settings > Delete all recordings leaves it. The file did not
+       * change, so it still matches. */
+      const t1 = CTX.store.get().videos.find(x => x.id === vid)?.variants.find(x => x.id === takeId);
+      if (t1?.sound?.kind === kind && t1.file && t1.file.sound === kind && t1.sound.key === (t1.file.soundKey || '')) return '';
+      /* R62: picked, but nothing recorded or chosen yet: kept with an empty key, so export.js fileState does not judge the file on
+       * it (Make could not make a different file yet); the card says to record or choose first */
+      key = '';
+    }
+  }
+  if (KEEP_SEQ.get(takeId) !== seq) return '';   // he picked again meanwhile: that pick is the one kept
+  const v = CTX.store.get().videos.find(x => x.id === vid), t = v?.variants.find(x => x.id === takeId); if (!t) return 'That take was not found.';
+  if (t.version !== t0.version && kind !== 'none' && tries < 3) return keepSound(vid, takeId, kind, tries + 1);   // a new version came while reading: read again for its length
+  return CTX.store.ACTIONS.setTakeSound(vid, takeId, kind, key);
+}
+/** THE judge of the take's file (export.js fileState) with the take alone, exactly as Publishing, Overview, RICHARD and the engine
+ *  ask it (R61: the sound he chose is kept with the take, so no screen has a sound key of its own). */
+function fileStateOf(v, t) {
+  const f = exf('fileState'); if (!f) return { state: t?.file ? 'current' : 'none', why: '', rec: t?.file || null, sameVersion: true };
+  return f(t);
+}
+const fileWordsOf = (fs, t, doc) => exf('fileWords')?.(fs, t, doc) || { line: fs.state === 'none' ? 'No video file made yet.' : '', short: fs.state === 'none' ? 'No file yet' : fs.state === 'old' ? 'File out of date' : 'File made', kind: fs.state === 'old' ? 'warn' : fs.state === 'none' ? 'idle' : 'ok' };
+/** Why Make cannot go now ('' when it can). Each reason is said under the button, which stays focusable (aria-disabled). */
+function makeRefusal(v, t, s, plan, kind, sum) {
+  if (!playable(t) || !plan) {
+    if (s.failed) return `This take's cut stopped at ${STAGE_WORDS[s.failed]}. Retry that step first.`;
+    return `This take's cut is being made${t.version > 1 && everMade(t) ? ' again' : ''}. The file can be made once it plays.`;
+  }
+  if (plan.sec > (EXS().maxSec || 180)) return 'Over 3 minutes: YouTube would not count it as a Short. Shorten the take first.';
+  const can = canNow();
+  if (!can) return 'Checking whether this browser can make video files.';
+  if (!can.ok) return can.why || "This browser can't make video files. Use Chrome on your Mac.";
+  if (MK) return 'A video file is being made.';
+  if (kind !== 'none' && !sum) return 'Reading your recordings on this device.';
+  if (kind === 'voice' && !sum.hasVoice) return 'Record your voice first (Record my voice), or pick another sound.';
+  if (kind === 'file' && !sum.file) return 'Choose an audio file first, or pick another sound.';
+  return '';
+}
+const noteP = (n) => html`<p class="small${n.kind === 'warn' ? ' st-apnote' : ''}">${n.text}</p>`;
+/** Under "My own voice": what is recorded and how it fits the scenes (voiceover.js voiceNotes, from export.js placeSound), said
+ *  before he makes the file. */
+function voiceUnder(t, sum) {
+  if (!sum) return html`<p class="xs faint">Reading your recordings on this device…</p>`;
+  if (!sum.hasVoice) return html`<p class="small">${sum.counts.scene || sum.counts.whole ? 'None of your recordings of this take is chosen.' : 'No recording of this take yet.'} The recorder asks for the microphone only when you press Record in it.</p>`;
+  const n = sum.way === 'scene' ? new Set(sum.clips.filter(c => c.mode === 'scene' && c.chosen && t.scenes.some(x => x.id === c.sceneId)).map(c => c.sceneId)).size : 0;
+  const head = sum.way === 'whole' ? `${sum.label('voice')}.` : `${sum.label('voice')}: ${n} of ${plural(t.scenes.length, 'scene', 'scenes')}.`;
+  return html`<div class="ex-sum"><p class="small">${head}</p>${R((sum.notes('voice') || []).map(noteP).join(''))}<p class="xs faint">Captions follow the planned timing. Use them as your prompt to stay in time.</p></div>`;
+}
+/** Under "An audio file I made": the file he chose, how its length fits (export.js audioFit) and his own answer about it.
+ *  R63: the question "Is this an AI voice?" is answered right here too (Yes / No / Not sure, none picked until he picks), kept
+ *  with the audio file as the chooser keeps it (voiceover.js setFileAi) and, when the video file was made with this audio file,
+ *  on the file's note (store.ACTIONS.setFileSoundAi), so Publishing's notes follow. Tubeline never answers it for him. */
+function audioUnder(sum, t) {
+  if (!sum) return html`<p class="xs faint">Reading your audio file on this device…</p>`;
+  const f = sum.file; if (!f) return '';
+  const ai = AI_WORDS[f.ai] ? f.ai : '', id = t?.id || 'x';
+  const opt = ([k, w]) => html`<label class="vo-radio" for="ex-ai-${k}"><input type="radio" name="ex-ai-${id}" id="ex-ai-${k}" value="${k}" data-exai data-k="ex-ai-${k}"${R(ai === k ? ' checked' : '')}><span>${w}</span></label>`;
+  return html`<div class="ex-sum"><p class="small">Chosen: <strong>${f.name || 'your audio file'}</strong>, ${exClock(f.sec)}.</p>${R((sum.notes('file') || []).map(noteP).join(''))}
+    <fieldset class="ex-ai" data-k="ex-ai" aria-describedby="ex-ai-n"><legend class="small">Is this an AI voice?</legend>
+      <div class="ex-ai-opts">${R([['yes', 'Yes'], ['no', 'No'], ['unsure', 'Not sure']].map(opt).join(''))}</div>
+      <p class="xs faint" id="ex-ai-n">${ai ? 'Your answer is kept with this audio file. It changes only which notes Publishing shows.' : 'Not answered yet. Your answer changes only which notes Publishing shows; Tubeline never answers it for you.'}</p></fieldset></div>`;
+}
+/** The card: the state line, what the file will be, the sound (one choice), then Make. One primary action per state: Make until a
+ *  file of this take is on hand (R61: on a draft too: it is the card's one decision), Save to this computer while this visit's file
+ *  matches the take. A take whose cut does not play shows only why, with the step to retry (R61: no sound choice it can't use). */
+function fileHtml(doc, v, t) {
+  const s = takeState(t, v), plan = exf('framePlan')?.(t) || null, sum = sumOf(v, t), kind = soundChoice(v, t, sum);
+  const fs = fileStateOf(v, t), fw = fileWordsOf(fs, t, doc), approved = v.approvedVariantId === t.id;
+  const mine = heldOf(t);   // R62: still in this page (export.js heldFile), current or older
+  const why = makeRefusal(v, t, s, plan, kind, sum), again = !!fs.rec || !!mine;
+  const plays = playable(t) && !!plan, off = !!why, label = again ? 'Make it again' : 'Make the video file';
+  /* R64 (the owner's rule): no Save anywhere in the demo (export.js canSaveFile, through fileWords' canSave): Watch takes its place */
+  const canSave = fw.canSave !== false && canSaveNow(doc, t);
+  const primaryMake = mine ? fs.state === 'old' : fs.state !== 'current' || !fs.rec?.savedAt;
+  const savePrimary = !!mine && !primaryMake;
+  /* the state line: export.js fileWords (one sentence for every screen). R61: no "File made" chip beside "File made ..." (it said it
+   * twice, in the success colour, also for a file that was never saved); a file made but not saved and no longer in this page reads
+   * as not on this computer (a plain "Not saved" mark, from fileWords' `saved`), not as success. */
+  const unsaved = canSave && fs.state === 'current' && !mine && !fw.saved;
+  const keep = !mine && fs.rec && fs.state === 'current' && fw.keep ? ' ' + fw.keep : '';
+  const stateLine = html`<p class="small ex-state ex-${unsaved ? 'idle' : fw.kind}" data-k="ex-state">${R(unsaved ? chip('Not saved', 'idle') : '')}<span>${fw.line}${keep}</span></p>`;
+  const head = html`<div class="st-card-h"><h3 id="ex-h" tabindex="-1" data-focus>Video file</h3><span class="xs faint">Take ${t.label} · version ${t.version}</span></div>`;
+  const makeBtn = (primary) => html`<button type="button" class="btn ${primary ? 'btn-primary' : 'btn-ghost'}${off ? ' is-off' : ''}" data-exmake data-k="ex-make" aria-describedby="ex-make-why"${R(off ? ' aria-disabled="true"' : '')}>${label}</button>`;
+  /* R61: after Save, say what Tubeline can and can't know (it sees the press, not where the browser put the file, or whether it did) */
+  /* R62: the file is still in this page: Save and Watch, with how long Tubeline keeps it. An out-of-date file still held is offered
+   * as the older file (export.js fileWords `older`), never as the take's file. */
+  const older = mine && fs.state === 'old';
+  const pressed = canSave && mine && fs.rec?.savedAt ? html`<p class="xs faint" data-k="ex-saved">${saveSeen(older ? 'Save the older file' : 'Save to this computer')}</p>` : '';
+  const holdP = mine ? html`<p class="small${older ? '' : ' ex-hold'}" data-k="ex-hold">${older ? fw.older : fw.hold}</p>` : '';
+  const facts = mine ? html`<div class="ex-file${older ? ' ex-older' : ''}" data-k="ex-file">${R(older ? html`<p class="st-lab" data-k="ex-older-h">The older file</p>` : '')}${R(factsDl(v, mine, 'ex-c'))}${R(holdP)}
+    <div class="ex-btns">${R(canSave ? html`<a class="btn ${savePrimary ? 'btn-primary' : 'btn-ghost'}" href="${mine.url}" download="${mine.name}" data-exsave data-k="ex-save">${older ? 'Save the older file' : 'Save to this computer'}</a>` : '')}<button type="button" class="btn ${!canSave && savePrimary ? 'btn-primary' : 'btn-ghost'}" data-exwatch data-k="ex-watch">${older ? 'Watch the older file' : 'Watch the file'}</button></div>${R(pressed)}</div>` : '';
+  /* R61: the cut does not play (being made, or stopped at a step): the reason and the step to retry, nothing he can't use yet */
+  if (!plays) {
+    const retry = s.failed ? html`<button type="button" class="btn btn-ghost" data-retry="${s.failed}" data-k="ex-retry">Retry ${lc(STAGE_WORDS[s.failed] || 'that step')}</button>` : '';
+    return html`<section class="st-card ex-card ex-card-wait" aria-labelledby="ex-h" data-anchor="file" data-k="ex-card">${R(head)}
+      ${R(fs.state === 'none' ? '' : stateLine)}
+      ${R(facts)}
+      <p class="small ex-wait" id="ex-make-why" data-k="ex-wait">${why}</p>
+      <div class="ex-btns">${R(retry)}${R(makeBtn(false))}</div>
+    </section>`;
+  }
+  /* R61: the file's sound is no longer kept in this browser (deleted in Settings or in the recorder): the file still matches what he
+   * chose, but making it again needs that sound again. Said from what is read on this device; nothing changes by showing it. */
+  const goneSound = fs.state === 'current' && fs.rec && sum && kind === fs.rec.sound && (fs.rec.sound === 'file' ? !sum.file : fs.rec.sound === 'voice' ? !sum.hasVoice : false);
+  const notes = [goneSound ? (fs.rec.sound === 'file' ? 'This file was made with your audio file. That audio file is no longer kept in this browser, so to make the file again, choose it again.' : 'This file was made with your own voice. Those recordings are no longer kept in this browser, so to make the file again, record your voice again.') : '',
+    !approved ? 'This take is not approved yet. You can make a file to watch; Publishing uses only the approved take.' : ''].filter(Boolean);
+  /* R62: a sound he picked that is not complete yet: the file he has still matches (export.js fileWords' own sentence) */
+  const pendingP = fw.pending ? html`<p class="small" data-k="ex-pending">${fw.pending}</p>` : '';
+  /* R62: open final checks are said beside Make, about a file he makes now (never beside an out-of-date line, which it would
+   * contradict) */
+  const blocksP = s.blocks ? html`<p class="small" data-k="ex-blocks">${plural(s.blocks, 'final check needs', 'final checks need')} you. A file you make now shows the take as it is now, before you deal with ${s.blocks === 1 ? 'it' : 'them'}.</p>` : '';
+  /* the size estimate only while no file of this take tells the real size (R61: "About 50 MB (estimate)" beside "31.4 MB" confused) */
+  const known = fs.state === 'current' || (mine && fs.state === 'none');
+  const est = known ? '' : exf('sizeEstimate')?.(plan.sec)?.words || '';
+  const willBe = html`<p class="small" data-k="ex-will">A vertical MP4 video file, 1080 x 1920, 30 frames a second, ${exClock(plan.sec)} long (the planned length of its ${plural(plan.scenes.length, 'scene', 'scenes')}), with the captions drawn into the picture.${est ? ' ' + cap(est) + '.' : ''}</p>`;
+  const opt = ([k, w]) => html`<label class="ex-opt" for="ex-sound-${k}"><input type="radio" name="ex-sound-${t.id}" id="ex-sound-${k}" value="${k}" data-exsound data-k="ex-sound-${k}"${R(kind === k ? ' checked' : '')}><span>${w}</span></label>`;
+  const under = kind === 'voice' ? html`<div class="ex-under" data-k="ex-under-voice">${R(voiceUnder(t, sum))}<div><button type="button" class="btn btn-ghost btn-sm" data-exrecord data-k="ex-record">Record my voice</button></div></div>`
+    : kind === 'file' ? html`<div class="ex-under" data-k="ex-under-file"><p class="xs faint">For example a voice you made yourself with ElevenLabs: download it there and choose it here. Tubeline doesn't contact ElevenLabs.</p>${R(audioUnder(sum, t))}<div><button type="button" class="btn btn-ghost btn-sm" data-exchoose data-k="ex-choose">${sum?.file ? 'Choose another audio file' : 'Choose an audio file'}</button></div></div>` : '';
+  /* Before you post (section 5), on the card too once a file of this take exists: every Checked / Not confirmed fact, closed */
+  const before = fs.rec || mine ? html`<details class="ex-more" data-k="ex-before" data-open="exbefore" ${R(S.open?.has('exbefore') ? 'open' : '')}><summary data-k="ex-before-sum">Before you post: what YouTube and TikTok say (Checked or Not confirmed)</summary>${R(beforePostHtml({ id: 'ex-bpc', heading: false }))}</details>` : '';
+  return html`<section class="st-card ex-card" aria-labelledby="ex-h" data-anchor="file" data-k="ex-card">${R(head)}
+    ${R(stateLine)}
+    ${R(pendingP)}
+    ${R(notes.map(n => html`<p class="small st-apnote">${n}</p>`).join(''))}
+    ${R(facts)}
+    ${R(willBe)}
+    <fieldset class="ex-sound" aria-describedby="ex-practice"><legend class="st-lab">Sound in the file</legend>
+      <div class="ex-opts">${R(SOUND_OPTS.map(opt).join(''))}</div>
+      ${R(under)}
+    </fieldset>
+    <p class="small ex-practice" id="ex-practice">${PRACTICE_VOICE}</p>
+    <div class="ex-make">${R(makeBtn(primaryMake))}
+      <p class="small ${off ? (S.exTry === t.id ? 'st-refused' : 'faint') : 'faint'}" id="ex-make-why">${why || `Made on this device; nothing is uploaded. ${MAKE_TIME}.`}</p>${R(blocksP)}</div>
+    <ul class="ex-aside xs faint"><li>The file keeps each scene's planned length. The practice voice can run longer than that in the player.</li>
+      <li>Your device's Reduce motion setting changes Tubeline's screens, not the file: viewers see the camera moves.</li></ul>
+    ${R(before)}
+  </section>`;
+}
+/** R61: what the Approve block and the approval dialog say about the take's video file, from the one judge (export.js fileState):
+ *  a file that already matches this version is not asked for again. */
+function approveFileWords(v, t, where) {
+  let fs = null; try { fs = fileStateOf(v, t); } catch { fs = null; }
+  /* R62: from the same export.js fileState and fileWords as the card: a file that matches but is neither in this page nor saved is
+   * not "already made" for him (he has no file), so it says so */
+  if (fs?.state === 'current') {
+    const fw = fileWordsOf(fs, t, CTX.store.get());
+    /* R64: in the demo the file is for watching only (export.js canSaveFile): nothing here asks him to save it */
+    if (fw.canSave === false || !canSaveNow(CTX.store.get(), t)) return fw.held
+      ? `This take's video file is made and matches this version: watch it under Video file ${where}. ${DEMO_WORDS().watch}`
+      : `This take's video file was made and matches this version, and this page no longer has it: make it again under Video file ${where} to watch it. ${DEMO_WORDS().watch}`;
+    if (fw.held) return `This take's video file is made and matches this version. ${fw.saved ? 'You pressed Save to this computer for it' : 'It is not saved yet: press Save to this computer'} under Video file ${where}. ${EX.HOLD_WORDS || 'Tubeline keeps it only until this page is closed or reloaded'}.`;
+    if (fw.saved) return `This take's video file was made and matches this version; you pressed Save to this computer for it (Video file ${where}).`;
+    return `This take's video file was made and matches this version, but it was not saved and this page no longer has it: once approved, make it again under Video file ${where}.`;
+  }
+  if (fs?.state === 'old') return `This take's video file is out of date: once approved, make it again under Video file ${where}.`;
+  return `Once approved, make the video file under Video file ${where}.`;
+}
+/** The facts of a file made on this visit, read from the file and its plan. */
+function factsDl(v, f, id) {
+  /* R63: the Sound and Made from facts come from export.js fileSoundWords and madeFromWords, the same functions Publishing uses:
+   * "approved" only when the approved version is this file's version (approval belongs to a version) */
+  const t = v.variants.find(x => x.id === f.takeId) || null;
+  const sound = exf('fileSoundWords')?.(f) || (f.noTrack ? 'No sound track at all' : f.soundLabel || SOUND_FACT[f.sound] || SOUND_FACT.none);
+  const from = exf('madeFromWords')?.(v, t, f) || `Take ${f.label}, version ${f.version}`;
+  const rows = [['File name', f.name], ['Size', exMB(f.bytes)], ['Length', exClock(f.sec)], ['Picture', '1080 x 1920, vertical, 30 frames a second'],
+    ['Sound', sound], ['Made from', from]];
+  return html`<dl class="ex-facts" data-k="${id}-facts">${rows.map(([k, x]) => R(html`<div><dt>${k}</dt><dd${R(k === 'File name' ? ' class="ex-name"' : '')}>${x}</dd></div>`))}</dl>`;
+}
+/* ---- Before you post (section 5): each sentence with its Checked / Not confirmed label (money.js statusFor, as on Plan) ----
+ * R61: every NOT CONFIRMED item of the brief's section 5 is listed (not only the AI voice one), and every label carries the day the
+ * pages were read ("Checked on YouTube's and TikTok's own pages, read 11 Dec 2026"; "Not confirmed: ... Read 11 Dec 2026."), as
+ * Plan > Money route and Publishing say it. An item with no first-party page to point at (nothing says it) has no source link. */
+const BEFORE_POST = [
+  { text: 'This file is a vertical video for YouTube Shorts and TikTok, well inside both sites\' limits.', status: 'checked', sources: ['yt-shorts-length', 'yt-upload-size', 'tt-studio-web', 'tt-api-media'] },
+  { text: 'Whether YouTube wants exactly 1080 x 1920 (9:16) for a Short.', status: 'unconfirmed', why: 'YouTube\'s page says only “square or vertical”. Tubeline uses 1080 x 1920, the usual size.', sources: ['yt-shorts-length'] },
+  { text: 'Whether TikTok recommends 1080 x 1920.', status: 'unconfirmed', why: 'Only other sites\' guides say so; Tubeline found no TikTok page that does.', sources: [] },
+  { text: 'Whether TikTok\'s own upload limits differ from the ones checked above.', status: 'unconfirmed', why: 'TikTok\'s help page on upload limits could not be read (the page is drawn by JavaScript), and limits for the phone app quoted by other sites are not confirmed either.', sources: ['tt-upload-help'] },
+  { text: 'Whether YouTube and TikTok accept a file with no sound track.', status: 'unconfirmed', why: 'Neither site says. Tubeline adds a sound track to every file when this browser can (silent with No voice).', sources: [] },
+  { text: 'Drawn pictures like these need no AI label on either site.', status: 'checked', sources: ['yt-ai', 'tt-integrity'] },
+  { text: 'If you add a realistic AI voice, or one that sounds like a real person, answer Yes to YouTube\'s altered or synthetic content question and turn on TikTok\'s AI-generated label.', status: 'checked', sources: ['yt-ai', 'tt-integrity'] },
+  { text: 'Whether a voice that is clearly not a real person needs either.', status: 'unconfirmed', why: 'YouTube\'s page asks only about content that seems realistic, and TikTok\'s help page on AI labels could not be read.', sources: ['yt-ai', 'tt-ai-label'] }
+];
+const OWN_SITE = { YouTube: 'YouTube\'s', TikTok: 'TikTok\'s' };
+function labelOf(item) {
+  try { const r = MONEY.statusFor?.(item); if (r) return r; } catch { /* the plain label below */ }
+  return { label: item.status === 'checked' ? 'Checked' : 'Not confirmed', readWords: 'read 11 Dec 2026', stale: false, staleWords: '', sources: [] };
+}
+/** "YouTube's own help page" | "YouTube's and TikTok's own pages": whose pages a Checked label rests on. */
+function ownPagesOf(srcs) {
+  const pubs = [...new Set(srcs.map(x => x.publisher).filter(Boolean))];
+  if (pubs.length === 1) return `${OWN_SITE[pubs[0]] || pubs[0] + '\'s'} own ${new Set(srcs.map(x => x.kind)).size === 1 ? srcs[0].kind || 'page' : 'pages'}`;
+  return pubs.length ? `${pubs.map(p => OWN_SITE[p] || p + '\'s').join(' and ')} own pages` : 'the sites\' own pages';
+}
+function beforePostHtml({ id = 'ex-bp', heading = true } = {}) {
+  const srcs = (st) => (st.sources || []).length ? html` <span class="xs faint ex-src">${st.sources.length > 1 ? 'Sources' : 'Source'}: ${R(st.sources.map(s => html`<a href="${s.url}" target="_blank" rel="noopener noreferrer">${s.title || s.publisher}<span class="sr-only"> (opens in a new tab)</span></a>`).join('; '))}</span>` : '';
+  const one = (it) => { const st = labelOf(it), ok = st.label === 'Checked', stale = st.stale ? html` <span class="ex-stale">${st.staleWords}</span>` : '';
+    const read = st.readWords || 'read 11 Dec 2026';
+    return html`<li class="ex-bp ${ok ? 'ex-bp-ok' : 'ex-bp-nc'}"><span class="ex-lab" aria-hidden="true">${R(ok ? ICONS.check : '?')}</span><span>${R(ok
+      ? html`${it.text.replace(/\.$/, '')} <span class="ex-chk">(<strong>Checked</strong> on ${ownPagesOf(st.sources || [])}, ${read})</span>.`
+      : html`<strong>Not confirmed:</strong> ${lc(it.text)} <span class="faint">${it.why} ${cap(read)}.</span>`)}${R(stale)}${R(srcs(st))}</span></li>`; };
+  return html`<section class="ex-before" aria-labelledby="${id}-h">${R(heading ? html`<h3 class="small" id="${id}-h">Before you post</h3>` : html`<h3 class="sr-only" id="${id}-h">Before you post</h3>`)}<ul class="ex-bps">${R(BEFORE_POST.map(one).join(''))}</ul>
+    <p class="xs faint">Tubeline adds no Content Credentials data to the file, so neither site labels it automatically from the file.</p></section>`;
+}
+/* ---- making it: a dialog with Stop, then "Your video file is ready" ---- */
+const PHASE_SHARE = { start: [0, 0], fonts: [0, 0.02], frames: [0.02, 0.92], sound: [0.92, 0.97], mux: [0.97, 1], done: [1, 1] };
+const nfmt = (n) => Number(n || 0).toLocaleString('en-US');
+const looksTechnical = (m) => /codec|encoder|decoder|mux|bitrate|webcodecs|\bapi\b|blob|h\.?264|aac|undefined|null|typeerror|referenceerror|placeholder|wave 7/i.test(String(m || ''));
+function plainFailure(e) {
+  const m = String(e?.message || '').trim();
+  if (/memory/i.test(m) || e?.name === 'QuotaExceededError') return 'this device ran out of memory. Close other tabs and try again';
+  if (/not built yet/i.test(m)) return 'the video file maker is not ready on this page yet';
+  if (!m || looksTechnical(m)) return 'something went wrong while drawing the pictures or putting the file together';
+  return m.replace(/[.\s]+$/, '').replace(/^\w/, c => c.toLowerCase());
+}
+/** Start making Take t's file (the Make button). One at a time; the dialog is the only way to stop it. */
+function startMaking(vid, takeId) {
+  if (MK) { MK.d?.querySelector('h2')?.focus(); return; }
+  const doc = CTX.store.get(), v = doc.videos.find(x => x.id === vid), t = v?.variants.find(x => x.id === takeId); if (!v || !t) return;
+  const sum = sumOf(v, t), kind = soundChoice(v, t, sum), plan = exf('framePlan')?.(t) || null;
+  const why = makeRefusal(v, t, takeState(t, v), plan, kind, sum);
+  if (why) { S.exTry = t.id; last.file = ''; paintDetail(); root.querySelector('[data-k="ex-make"]')?.focus({ preventScroll: true }); say(why); return; }
+  S.exTry = '';
+  const ac = new AbortController(), r0 = root;
+  const st = MK = { ac, vid, takeId, label: t.label, version: t.version, kind, plan, soundAi: kind === 'file' ? (sum?.ai ?? null) : null, phase: 'start', frac: 0, frame: 0, frames: plan.frames, scene: 0, scenes: plan.scenes.length,
+    left: '', leftAt: 0, rate: null, t0: 0, f0: 0, paused: false, wasPaused: false, said: 0, paintAt: 0, state: 'making', error: '' };
+  const d = stDialog({ title: 'Making the video file', body: '<div class="ex-dbody" data-exd></div>', actions: [] });
+  st.d = d; d.classList.add('st-dlg', 'ex-dlg'); d.setAttribute('closedby', 'none');
+  const h2 = d.querySelector('h2'); h2.tabIndex = -1;
+  /* Esc does nothing while it is being made (Stop is the one way); afterwards it closes the dialog */
+  d.addEventListener('cancel', (e) => { if (st.state === 'making') { e.preventDefault(); const n = d.querySelector('[data-exesc]'); if (n) { n.classList.add('is-said'); n.textContent = 'Press Stop making it to stop.'; } } });
+  /* R61: closing tidies up at once (Close, Try again, Escape), focus back on the card's Save or Make. It used to wait for the
+   * dialog's close event, which the browser may send late (seen: not at all while the window was not being drawn), so focus fell
+   * to the page itself: the Make button it came from had been drawn again while the file was made. */
+  let tidied = false;
+  const tidy = () => {
+    if (tidied) return; tidied = true;
+    clearInterval(st.tick);
+    if (st.state === 'making') ac.abort();
+    document.removeEventListener('visibilitychange', st.onVis);
+    if (MK === st) MK = null;
+    openDlgs.delete(d);
+    if (samePage(r0)) { last.file = ''; paintDetail(); const sel = st.state === 'done' && st.file && !st.file.loose ? '[data-k="ex-save"]' : '[data-k="ex-make"]'; r0.querySelector(sel)?.focus({ preventScroll: true }); focusLater(sel); }
+  };
+  d.addEventListener('close', tidy);
+  st.closeNow = () => { if (d.open) d.close(); tidy(); if (!d.open) d.remove(); };
+  st.onVis = () => { if (st.state !== 'making') return; if (document.hidden) { st.paused = true; st.wasPaused = true; } else { st.paused = false; st.t0 = 0; st.left = ''; } paintMaking(st, true); };
+  /* R63: twice a second, the time left is worked out again even when no frame came (a stall makes it rise, never fall) */
+  st.tick = setInterval(() => { if (st.state !== 'making') { clearInterval(st.tick); return; } const was = st.left; leftNow(st); if (st.left !== was) paintMaking(st, true); }, 500);
+  document.addEventListener('visibilitychange', st.onVis);
+  if (document.hidden) { st.paused = true; st.wasPaused = true; }
+  paintMaking(st, true); h2.focus();
+  const onProgress = (p) => { if (st.state !== 'making' || !p) return; progressed(st, p); paintMaking(st); };
+  const snap = (() => { try { return structuredClone(t); } catch { return JSON.parse(JSON.stringify(t)); } })();
+  Promise.resolve().then(() => { const mk = exf('makeFile'); if (!mk) throw new Error('The video file maker could not be loaded. Reload the page.'); return mk(v, snap, { sound: kind === 'none' ? 'none' : sum.choice(kind), onProgress, signal: ac.signal }); })
+    .then((res) => {
+      if (st.state !== 'making') return;
+      if (ac.signal.aborted) { st.state = 'stopped'; paintMaking(st, true); return; }
+      if (!res?.blob) throw new Error('');
+      finished(st, res);
+    })
+    .catch((e) => {
+      if (st.state !== 'making') return;
+      if (ac.signal.aborted || e?.name === 'AbortError') st.state = 'stopped';
+      else { st.state = 'failed'; st.error = plainFailure(e); console.warn('Studio: the video file could not be made', e); }
+      paintMaking(st, true); d.querySelector('h2')?.focus();
+    });
+}
+/** A progress report from export.js makeFile: { phase, frame, frames, scene, scenes, paused, fraction } (any of them). */
+function progressed(st, p) {
+  if (p.phase && PHASE_SHARE[p.phase]) st.phase = p.phase;
+  if (p.frames) st.frames = p.frames;
+  if (Number.isFinite(p.frame)) { st.frame = p.frame; if (st.phase === 'start' || st.phase === 'fonts') st.phase = 'frames'; }
+  if (Number.isFinite(p.scene)) st.scene = p.scene; else if (st.plan && Number.isFinite(p.frame)) { const i = st.plan.scenes.findIndex(x => p.frame <= x.last); st.scene = i < 0 ? st.plan.scenes.length - 1 : i; }
+  if (p.scenes) st.scenes = p.scenes;
+  if (typeof p.paused === 'boolean') { st.paused = p.paused; if (p.paused) st.wasPaused = true; }
+  const [a, b] = PHASE_SHARE[st.phase] || [0, 0];
+  const inPhase = st.phase === 'frames' && st.frames ? Math.min(1, (st.frame + 1) / st.frames) : Number.isFinite(p.fraction) ? p.fraction : st.phase === 'done' ? 1 : 0;
+  st.frac = Math.max(st.frac, Math.min(1, a + (b - a) * inPhase));
+  /* time left (an estimate). R63: from the RECENT drawing speed (export.js timeLeft: the last ~3 s of frames, smoothed), so it
+   * follows the computer when it slows; the marks start again after a pause in the background */
+  if (st.phase === 'frames' && !st.paused) {
+    const now = performance.now();
+    if (!st.marks || !st.t0 || st.frame < (st.marks[st.marks.length - 1]?.frame ?? 0)) { st.marks = []; st.t0 = now; st.f0 = st.frame; st.rate = null; }
+    const lastM = st.marks[st.marks.length - 1];
+    if (!lastM || st.frame > lastM.frame) st.marks.push({ t: now, frame: st.frame });
+    while (st.marks.length > 2 && now - st.marks[1].t > (EX.LEFT_WINDOW || 3000)) st.marks.shift();
+    leftNow(st, now);
+  } else if (st.phase === 'sound' || st.phase === 'mux') st.left = 'Almost done';
+}
+/** R63: the time-left words, at most twice a second; also called by the dialog's half-second tick, so while no frame comes the
+ *  figure is worked out again from the slower speed (it rises; it never keeps falling while nothing moves). */
+function leftNow(st, now = performance.now()) {
+  if (st.state !== 'making' || st.phase !== 'frames' || st.paused || !st.marks?.length || now - st.leftAt < 500) return;
+  const r = exf('timeLeft')?.({ marks: st.marks, now, frame: st.frame + 1, frames: st.frames, prevRate: st.rate, startFrame: st.f0 });
+  if (!r) return;
+  st.rate = r.rate; st.left = r.words; st.leftAt = now;
+}
+const phaseWords = (st) => st.phase === 'frames' ? `Drawing the pictures: frame ${nfmt(Math.min(st.frames, st.frame + 1))} of ${nfmt(st.frames)} (scene ${Math.min(st.scenes, st.scene + 1)} of ${st.scenes})`
+  : st.phase === 'sound' ? (st.kind === 'none' ? 'Adding a silent sound track' : 'Adding the sound') : st.phase === 'mux' || st.phase === 'done' ? 'Putting the file together' : 'Getting the fonts ready';
+/** Paint the dialog for where the making stands (at most every 250 ms, unless `now`). */
+function paintMaking(st, now = false) {
+  const d = st.d; if (!d?.isConnected) return;
+  const t = performance.now(); if (!now && t - st.paintAt < 250) return; st.paintAt = t;
+  const body = d.querySelector('[data-exd]'), acts = d.querySelector('.dlg-actions'), h2 = d.querySelector('h2');
+  d.classList.toggle('ex-dlg-done', st.state === 'done');
+  if (st.state === 'making') {
+    const pct = Math.round(st.frac * 100), words = phaseWords(st);
+    const bar = body.querySelector('progress');
+    /* a polite announcement only at 25, 50 and 75 percent (and when done) */
+    /* R61: said with the count shown at that moment, and cleared a few seconds later, so the live text never sits on an old number
+     * ("25 percent made." while the line showed frame 752 of 1,470); the bar's own value text always has the current one */
+    const step = [75, 50, 25].find(x => pct >= x) || 0, sayNow = step > st.said ? `${pct} percent made${st.phase === 'frames' ? `: frame ${nfmt(Math.min(st.frames, st.frame + 1))} of ${nfmt(st.frames)}` : ''}.` : '';
+    if (sayNow) st.said = step;
+    if (!bar) {
+      h2.textContent = 'Making the video file';
+      body.innerHTML = html`<p>Keep this page open and in front until it finishes. ${MAKE_TIME}. Once it is under way, the time left shows below.</p>
+        <progress class="ex-prog" max="100" value="0" aria-labelledby="ex-pw"></progress>
+        <p class="small ex-pw" id="ex-pw" data-expw></p><p class="small faint ex-left" data-exleft></p><p class="small ex-paused" data-expaused hidden></p>
+        <p class="xs faint ex-esc" data-exesc>Press Stop making it to stop.</p><p class="sr-only" aria-live="polite" data-exlive></p>`;
+      acts.innerHTML = html`<button type="button" class="btn btn-ghost" data-exstop>Stop making it</button>`;
+      acts.querySelector('[data-exstop]').addEventListener('click', () => { if (st.state !== 'making') return; st.state = 'stopped'; st.ac.abort(); paintMaking(st, true); d.querySelector('h2')?.focus(); });
+    }
+    const b2 = body.querySelector('progress'); b2.value = pct; b2.setAttribute('aria-valuetext', `${pct} percent: ${words}`);
+    body.querySelector('[data-expw]').textContent = words;
+    body.querySelector('[data-exleft]').textContent = st.paused ? '' : st.left;
+    const pz = body.querySelector('[data-expaused]');
+    pz.hidden = !(st.paused || st.wasPaused);
+    pz.textContent = st.paused ? 'Paused: this page is in the background. Come back to it to carry on.' : st.wasPaused ? 'It paused while this page was in the background and carried on when you came back.' : '';
+    if (sayNow) {
+      const live = body.querySelector('[data-exlive]'); live.textContent = sayNow;
+      clearTimeout(st.liveT); st.liveT = setTimeout(() => { if (live.isConnected && live.textContent === sayNow) live.textContent = ''; }, 4000);
+    }
+    return;
+  }
+  if (st.state === 'stopped' || st.state === 'failed') {
+    h2.textContent = st.state === 'stopped' ? 'Stopped' : 'The file could not be made';
+    body.innerHTML = st.state === 'stopped' ? html`<p>Stopped. Nothing was saved.</p>` : html`<p>The file could not be made: ${st.error}. Nothing was saved.</p>`;
+    acts.innerHTML = st.state === 'failed' ? html`<button type="button" class="btn btn-ghost" data-exclose>Close</button><button type="button" class="btn btn-primary" data-exagain>Try again</button>` : html`<button type="button" class="btn btn-primary" data-exclose>Close</button>`;
+    const shut = () => (st.closeNow ? st.closeNow() : d.close());
+    acts.querySelector('[data-exclose]').addEventListener('click', shut);
+    acts.querySelector('[data-exagain]')?.addEventListener('click', () => { const { vid, takeId } = st; shut(); setTimeout(() => { if (root?.isConnected && S?.vid === vid) startMaking(vid, takeId); }, 0); });
+    d.setAttribute('closedby', 'any');
+    return;
+  }
+  if (st.state === 'done') paintFinished(st);
+}
+/** The file is made: note it (store.ACTIONS.markFileMade), keep it in this page for the session (R62: export.js holdFile, matched
+ *  to that note by its time), and show "Your video file is ready". */
+function finished(st, res) {
+  const rec = res.rec || {};
+  const sound = rec.sound || st.kind;
+  const f = { vid: st.vid, videoId: st.vid, takeId: st.takeId, label: st.label, version: Number(rec.version) || st.version, blob: res.blob, name: res.name || rec.name, bytes: res.bytes ?? res.blob.size,
+    sec: res.sec ?? rec.sec, frames: res.frames, sound, soundLabel: rec.soundLabel || '', noTrack: res.audio === false || res.noTrack === true || rec.noTrack === true, noted: false, noteWhy: '', at: null };
+  const why = CTX.store.ACTIONS.markFileMade(st.vid, st.takeId, { ...rec, version: f.version, name: f.name, bytes: f.bytes, sec: f.sec, sound, soundAi: rec.soundAi ?? res.soundAi ?? (sound === 'file' ? st.soundAi : null) });
+  f.noted = why === ''; f.noteWhy = why || '';
+  const note = CTX.store.get().videos.find(x => x.id === st.vid)?.variants.find(x => x.id === st.takeId)?.file || null;
+  let kept = null;
+  if (f.noted && note) { f.at = note.at; try { kept = exf('holdFile')?.(st.takeId, f) || null; } catch { kept = null; } }
+  if (!kept) { dropLoose(); LOOSE = { ...f, loose: true, url: URL.createObjectURL(res.blob) }; kept = LOOSE; }
+  st.state = 'done'; st.file = kept;
+  paintMaking(st, true);
+  st.d.querySelector('h2')?.focus();
+}
+function paintFinished(st) {
+  const d = st.d, f = st.file, body = d.querySelector('[data-exd]'), acts = d.querySelector('.dlg-actions'), h2 = d.querySelector('h2');
+  const doc = CTX.store.get(), v = doc.videos.find(x => x.id === f.vid), t = v?.variants.find(x => x.id === f.takeId);
+  /* R62: an out-of-date file still in this page is shown as the older file, never as the take's file */
+  const olderF = !!t && !f.loose && heldOf(t) === f && fileStateOf(null, t).state === 'old';
+  h2.textContent = olderF ? 'The older video file' : 'Your video file is ready';
+  /* R64: no Save in the demo (export.js canSaveFile): the file is for watching only, and no a[download] is drawn */
+  const canSave = canSaveNow(doc, t);
+  d.setAttribute('closedby', 'any');
+  const moved = t && t.version !== f.version ? html`<p class="small st-apnote" data-k="ex-moved">The take changed while the file was being made. This file shows version ${f.version}; the take is now version ${t.version}. Make it again to match.</p>` : '';
+  const plan = { w: EXS().width || 1080, h: EXS().height || 1920, sec: Number(f.sec) || 0 };
+  body.innerHTML = html`<div class="ex-done">
+    <div class="ex-prev"><video controls playsinline preload="metadata"${R(canSave ? '' : ' controlslist="nodownload"')} src="${f.url}" aria-label="${`Your video file: Take ${f.label}, version ${f.version}`}" data-exvideo></video></div>
+    <div class="ex-info">
+      <p class="small ex-checked" data-exchecked>Checking the file in this browser…</p>
+      ${R(moved)}
+      ${R(f.noted ? '' : html`<p class="small st-apnote">Tubeline could not note that this file was made: ${lc(f.noteWhy || 'the take was not found')}. The file is still here to ${canSave ? 'save' : 'watch'} until you close this window.</p>`)}
+      ${R(f.loose ? (canSave ? '' : html`<p class="small ex-hold" data-k="ex-d-hold">${DEMO_WORDS().watch} ${DEMO_WORDS().card}</p>`) : html`<p class="small ex-hold" data-k="ex-d-hold">${heldWords(f)}</p>`)}
+      ${R(v ? factsDl(v, f, 'ex-d') : '')}
+      ${R(f.noTrack ? html`<p class="small st-apnote">This file has no sound track at all (this browser can't add one).</p>` : f.sound === 'none' ? html`<p class="small">The file has captions and pictures but no spoken voice. You can add sound in the TikTok or YouTube app before you post.</p>` : '')}
+      <p class="small">${canSave ? 'Nothing has been uploaded. Upload it yourself: in YouTube Studio or the YouTube app as a Short, and in the TikTok app or TikTok Studio on the web.' : 'Nothing has been uploaded. In your own workspace you save the file, then upload it yourself: in YouTube Studio or the YouTube app as a Short, and in the TikTok app or TikTok Studio on the web.'}</p>
+      ${R(beforePostHtml())}
+      ${R(canSave ? html`<p class="xs faint" data-exsaved${R(f.savedSeen ? '' : ' hidden')}>${saveSeen(olderF ? 'Save the older file' : 'Save to this computer')}</p>` : '')}
+      <p class="sr-only" aria-live="polite" data-exlive>Your video file is ready.</p>
+    </div></div>`;
+  acts.innerHTML = canSave ? html`<button type="button" class="btn btn-ghost" data-exclose>Close</button><a class="btn btn-primary" href="${f.url}" download="${f.name}" data-exsave>${olderF ? 'Save the older file' : 'Save to this computer'}</a>`
+    : html`<button type="button" class="btn btn-primary" data-exclose>Close</button>`;
+  acts.querySelector('[data-exclose]').addEventListener('click', () => (st.closeNow ? st.closeNow() : d.close()));
+  acts.querySelector('[data-exsave]')?.addEventListener('click', () => noteSaved(f));
+  /* checked by playing it: the element's own size and length, compared with the plan */
+  const vEl = body.querySelector('[data-exvideo]'), out = body.querySelector('[data-exchecked]');
+  /* R64: in the demo the player offers no Download either (its own menu, or right-click "Save video as") */
+  if (!canSave) vEl.addEventListener('contextmenu', (e) => e.preventDefault());
+  vEl.addEventListener('loadedmetadata', () => {
+    const w = vEl.videoWidth, h = vEl.videoHeight, dur = vEl.duration;
+    /* show the file's first picture (with only its size and length read, some browsers leave the preview black) */
+    try { if (vEl.paused && vEl.currentTime === 0) vEl.currentTime = 0; } catch { /* shown when played */ }
+    const off = Math.abs(w - plan.w) > 1 || Math.abs(h - plan.h) > 1 || !Number.isFinite(dur) || Math.abs(dur - plan.sec) > 0.1;
+    out.textContent = `Checked in this browser: ${w} x ${h}, ${exClock(dur)}.`;
+    if (off) { out.classList.add('st-apnote'); out.textContent += ` That differs from the plan (${plan.w} x ${plan.h}, ${exClock(plan.sec)}${Number.isFinite(dur) ? `; this browser reads ${(Math.round(dur * 100) / 100).toFixed(2)} s` : ''}). The file is still offered.`; }
+  }, { once: true });
+  vEl.addEventListener('error', () => { out.classList.add('st-apnote'); out.textContent = 'This browser could not play the file back. The file is still offered.'; }, { once: true });
+}
+/** R62: beside the ready dialog's Save: how long Tubeline keeps the file (export.js fileWords' own sentence for the take now). */
+function heldWords(f) {
+  const t = CTX.store.get().videos.find(x => x.id === f.vid)?.variants.find(x => x.id === f.takeId);
+  const fs = t ? fileStateOf(null, t) : null, fw = fs ? fileWordsOf(fs, t, CTX.store.get()) : null;
+  if (fw?.held && fs.state === 'old') return fw.older;
+  if (fw?.hold) return fw.hold;
+  /* R64: no "save it" in the demo */
+  return canSaveNow(CTX.store.get(), t) ? `${EX.HOLD_WORDS || 'Tubeline keeps it only until this page is closed or reloaded'}, so save it to this computer.` : `${DEMO_WORDS().watch} ${DEMO_WORDS().card}`;
+}
+/** He pressed Save to this computer: the browser saves it (a real link to the file); Tubeline notes only that he pressed it. */
+function noteSaved(f) {
+  if (!f?.noted) return;
+  { const t0 = CTX.store.get().videos.find(x => x.id === f.vid)?.variants.find(x => x.id === f.takeId); if (!canSaveNow(CTX.store.get(), t0)) return; }   // R64: never in the demo
+  const why = CTX.store.ACTIONS.noteFileSaved(f.vid, f.takeId);
+  if (why) { CTX.toast(why, { kind: 'warn' }); return; }
+  const t1 = CTX.store.get().videos.find(x => x.id === f.vid)?.variants.find(x => x.id === f.takeId);
+  const olderF = !!t1 && heldOf(t1) === f && fileStateOf(null, t1).state === 'old';
+  const msg = `Saving ${f.name}. ${saveSeen(olderF ? 'Save the older file' : 'Save to this computer')}`;
+  f.savedSeen = true;
+  const seen = document.querySelector('dialog.ex-dlg[open] [data-exsaved]'); if (seen) seen.hidden = false;
+  const hw = document.querySelector('dialog.ex-dlg[open] [data-k="ex-d-hold"]'); if (hw) hw.textContent = heldWords(f);
+  /* said inside the dialog when it is open (the page behind a dialog is not read out) */
+  const live = document.querySelector('dialog.ex-dlg[open] [data-exlive]');
+  if (live) { live.textContent = ''; setTimeout(() => { live.textContent = msg; }, 30); } else say(msg);
+}
+/** "Watch the file": the finished dialog again, for the take's file while this page holds it (R62: export.js heldFile). */
+function watchFile() {
+  const v = CTX.store.get().videos.find(x => x.id === S?.vid), t = v && curTake(v), f = t ? heldOf(t) : null;
+  if (!f || MK) return;
+  const st = { vid: f.vid, takeId: f.takeId, state: 'done', file: f, paintAt: 0 };
+  const d = stDialog({ title: 'Your video file is ready', body: '<div class="ex-dbody" data-exd></div>', actions: [] });
+  st.d = d; d.classList.add('st-dlg', 'ex-dlg', 'ex-dlg-done'); d.querySelector('h2').tabIndex = -1;
+  const r0 = root;
+  let tidied = false;
+  const tidy = () => { if (tidied) return; tidied = true; openDlgs.delete(d); if (samePage(r0)) { r0.querySelector('[data-k="ex-watch"]')?.focus({ preventScroll: true }); focusLater('[data-k="ex-watch"]'); } };
+  d.addEventListener('close', tidy);
+  st.closeNow = () => { if (d.open) d.close(); tidy(); if (!d.open) d.remove(); };
+  paintFinished(st); d.querySelector('h2').focus();
+}
+/** The recorder (builder C, voiceover-ui.js openRecorder) and the audio-file chooser: they read and keep his recordings in this
+ *  browser only. Afterwards the card reads them again. */
+async function openVoice(which) {
+  const doc = CTX.store.get(), v = doc.videos.find(x => x.id === S?.vid), t = v && curTake(v); if (!t) return;
+  await voReady;
+  const fn = which === 'record' ? VOUI.openRecorder : VOUI.chooseAudioFile;
+  if (typeof fn !== 'function') { CTX.toast(which === 'record' ? 'The voice recorder could not be loaded. Reload the page.' : 'Choosing an audio file could not be loaded. Reload the page.', { kind: 'warn' }); return; }
+  const r0 = root;
+  try { await (which === 'record' ? fn({ store: CTX.store, video: v, take: t, mode: undefined, sceneId: undefined }) : fn({ video: v, take: t, store: CTX.store })); }
+  catch (e) { console.warn('Studio: the voice dialog stopped', e); }
+  forgetSums(v, t);
+  /* R61: what he recorded or chose is now this take's sound (kept with the take, so Publishing and Overview judge the file by it) */
+  const kind = which === 'file' ? 'file' : 'voice';
+  if (samePage(r0) && S) S.sound = { ...(S.sound || {}), [t.id]: kind };
+  const why = await keepSound(v.id, t.id, kind);
+  if (S?.sound?.[t.id] === kind) { const nx = { ...S.sound }; delete nx[t.id]; S.sound = nx; }
+  if (why) CTX.toast(why, { kind: 'warn' });
+  if (kind === 'file') await syncFileAi(v.id, t.id);   // R63: an answer given in the chooser reaches the file's note too
+  if (samePage(r0)) { last.file = ''; paintDetail(); focusLater(which === 'record' ? '[data-k="ex-record"]' : '[data-k="ex-choose"]'); }
+}
+/** R63: his answer to "Is this an AI voice?" from the card: kept with the audio file (voiceover.js setFileAi, the chooser's own
+ *  way), then on the file's note when the file was made with this audio file. Only from what he pressed; painting never calls it. */
+async function answerAi(v, t, ai) {
+  await voReady;
+  const sum = sumOf(v, t), f = sum?.file; if (!f || typeof VO.setFileAi !== 'function') return;
+  const vid = v.id, tid = t.id;
+  let kept = null;
+  try { kept = await VO.setFileAi(f.id, ai); } catch (e) { console.warn('Studio: the answer could not be kept', e); }
+  if (!kept) { CTX.toast('Your answer could not be kept in this browser.', { kind: 'warn' }); return; }
+  /* the summary read from this browser, brought up to date in place (reading it again would redraw the question while he is on it) */
+  sum.file = { ...f, ai: kept.ai }; sum.ai = kept.ai === 'yes' ? true : kept.ai === 'no' ? false : null;
+  await syncFileAi(vid, tid);
+  if (root?.isConnected && S?.vid === vid) { last.file = ''; paintDetail(); focusLater(`[data-k="ex-ai-${ai}"]`); say('Your answer is kept with this audio file.'); }
+}
+/** R63: when the take's video file was made with the audio file chosen now (the same sound key), its note carries his answer about
+ *  that audio file (store.ACTIONS.setFileSoundAi). Reads this browser; changes the note only when the answers differ. */
+async function syncFileAi(vid, tid) {
+  const v = CTX.store.get().videos.find(x => x.id === vid), t = v?.variants.find(x => x.id === tid), rec = t?.file;
+  if (!rec || rec.sound !== 'file' || !rec.soundKey || typeof VO.voiceSummary !== 'function') return;
+  let sum = null; try { sum = await VO.voiceSummary(v, t); } catch { sum = null; }
+  if (!sum?.file || sum.key('file') !== rec.soundKey) return;
+  const want = sum.file.ai === 'yes' ? true : sum.file.ai === 'no' ? false : null;
+  if (rec.soundAi !== want) { const why = CTX.store.ACTIONS.setFileSoundAi?.(vid, tid, want); if (why) console.warn('Studio: setFileSoundAi', why); }
+}
+/** The next action's "Make the video file": the card, with focus on its Make button (it never starts making by itself). */
+function toFileCard() {
+  const n = root.querySelector('[data-anchor="file"]'); if (!n) return;
+  const b = n.querySelector('[data-k="ex-make"]');
+  jumpTo(n, b || n.querySelector('[data-focus]'));
+}
+
 function wire() {
   root.addEventListener('click', (e) => {
     const b = e.target.closest('button, a[data-claim]'); if (!b || !root.contains(b) || b.closest('.pl')) return;
@@ -2657,6 +3284,12 @@ function wire() {
     if ('captionson' in d) { const cc = root.querySelector('[data-region="player"] [data-a="cc"]'); if (cc && cc.getAttribute('aria-pressed') !== 'true') cc.click();   // the player says "Captions on." itself
       /* the button goes once captions are on (the box is painted again): focus stays in the box, on its next control */
       setTimeout(() => (root?.querySelector('[data-k="voice-test"]') || root?.querySelector('[data-k="voice-change"]') || root?.querySelector('#st-checks-h'))?.focus({ preventScroll: true }), 60); return; }
+    /* Wave 7: the Video file card */
+    if ('exmake' in d) { startMaking(v.id, t.id); return; }
+    if ('exwatch' in d) { watchFile(); return; }
+    if ('exnext' in d) { toFileCard(); return; }
+    if ('exrecord' in d) { openVoice('record'); return; }
+    if ('exchoose' in d) { openVoice('file'); return; }
     if (d.goto) { if ('openpassed' in d && !S.open.has('passed')) { S.open.add('passed'); paintDetail(); } scrollToRegion(d.goto); return; }
     if (d.seek != null) { seekTo(d.seek); return; }
     if ('bigthumb' in d) { bigThumb(t); return; }
@@ -2825,6 +3458,31 @@ function wire() {
     if (pv) { const t = curTake(CTX.store.get().videos.find(x => x.id === S.vid)), m = t ? linePreview(t, S.fix.line, n.value) : ''; if (pv.textContent !== m) pv.textContent = m; }
   });
   /* Wave 6: what this Short earns from. A choice is saved when pressed; the name a moment after typing stops, or on leaving the box */
+  /* Wave 7: the sound choice. R61: it is kept with the take when he picks it (store.ACTIONS setTakeSound, through keepSound), so a
+   * reload keeps it and every screen judges the file against it. Save to this computer notes only that he pressed it */
+  /* R63: "Is this an AI voice?" answered on the card: kept with the audio file (voiceover.js setFileAi, as the chooser does) and on
+   * the video file's note when it was made with this audio file (store.ACTIONS.setFileSoundAi) */
+  root.addEventListener('change', (e) => {
+    const n = e.target; if (!S || !n.matches?.('[data-exai]')) return;
+    const v = CTX.store.get().videos.find(x => x.id === S.vid), t = v && curTake(v); if (!t) return;
+    answerAi(v, t, n.value);
+  });
+  root.addEventListener('change', (e) => {
+    const n = e.target; if (!S || !n.matches?.('[data-exsound]')) return;
+    const v = CTX.store.get().videos.find(x => x.id === S.vid), t = v && curTake(v); if (!t) return;
+    const kind = n.value, vid = v.id, tid = t.id;
+    S.sound = { ...(S.sound || {}), [tid]: kind }; S.exTry = ''; paintDetail();
+    keepSound(vid, tid, kind).then((why) => {
+      if (S?.sound?.[tid] === kind) { const nx = { ...S.sound }; delete nx[tid]; S.sound = nx; }
+      if (why) CTX.toast(why, { kind: 'warn' });
+      if (root?.isConnected && S?.vid === vid) { last.file = ''; paintDetail(); }
+    });
+  });
+  root.addEventListener('click', (e) => {
+    const a = e.target.closest('a[data-exsave]'); if (!a || !root.contains(a)) return;
+    const v = CTX.store.get().videos.find(x => x.id === S?.vid), t = v && curTake(v), f = t ? heldOf(t) : null;
+    if (f) noteSaved(f);
+  });
   root.addEventListener('change', (e) => {
     const n = e.target; if (!S || !(n.matches?.('[data-money-kind]') || n.matches?.('[data-money-product]'))) return;
     if (n.matches('[data-money-kind]')) return saveMoney({ kind: n.value });
@@ -2940,6 +3598,59 @@ function onResize() {
 }
 const onWinResize = onResize;
 
+/** R64 self check (the owner's rule: nothing from the demo is downloaded). Renders the Video file card from a fresh copy of the demo
+ *  data (no storage read or written, nothing drawn on screen), with this take's file kept in this page under a self-check id:
+ *  in the demo there is no a[download], no Save, and no sentence that asks him to save; in his own workspace Save is there.
+ *  Returns { ok, pass, fail }. */
+export async function selfCheck() {
+  const pass = [], fail = [], ok = (c, m) => (c ? pass : fail).push(m);
+  const wasS = S, ID = 'var_r64_selfcheck';
+  try {
+    if (!S) S = { open: new Set(), sound: {} };
+    await seedsReady;
+    const F = await import('../fixtures.js'), C = await import('../contracts.js'), d0 = F.demoWorkspace();
+    if (PD.ready?.then) await PD.ready;
+    /* the example project's takes, made and finished on this copy (as publish-demo.js's self check does) */
+    { const vx = d0.videos.find(x => x.id === 'vid_d6') || d0.videos.find(x => x.seed) || d0.videos[0];
+      if (vx && !vx.variants.some(x => playable(x)) && typeof PD.buildTakes === 'function') {
+        vx.variants = PD.buildTakes(vx, d0);
+        for (const t of vx.variants) for (const st of STAGES) t.stages[st] = C.stageState({ status: JOB.DONE, version: t.version, updatedAt: new Date().toISOString() });
+      } }
+    const v0 = d0.videos.find(v => v.variants.some(x => playable(x))); if (!v0) { fail.push('R64 Studio: no demo take that plays'); return { ok: false, pass, fail }; }
+    const t0 = v0.variants.find(x => playable(x));
+    const mk = (mode, demoFile) => {
+      const doc = JSON.parse(JSON.stringify(d0)); doc.mode = mode;
+      const v = doc.videos.find(x => x.id === v0.id), t = v.variants.find(x => x.id === t0.id); t.id = ID; v.id = 'vid_r64_selfcheck';
+      t.sound = { kind: 'none', key: '', at: '2026-12-11T15:40:00.000Z' };
+      t.file = { at: '2026-12-11T15:40:00.000Z', version: t.version, picture: exf('filePicture')?.(t) || '', engine: EX.EXPORT?.engine || '', name: 'self-check-take-a-novoice-demo.mp4', bytes: 31.2e6, sec: 49,
+        width: 1080, height: 1920, fps: 30, codec: '', sound: 'none', soundLabel: 'None: pictures and captions only', soundKey: '', soundAi: null, savedAt: null, demo: demoFile };
+      return { doc, v, t };
+    };
+    const parse = (h) => { const tp = document.createElement('template'); tp.innerHTML = h; return tp.content; };
+    const SAVE_ASK = /save it|press Save|not saved yet|\bNot saved\b(?! to your computer)|Save the older|Make it again to save/i;
+    const strip = (x) => x.replace(DEMO_WORDS().card, '').replace(DEMO_WORDS().elsewhere, '');
+    const seen = (c) => { const m = SAVE_ASK.exec(strip(c.textContent)); return m ? ` (found “${strip(c.textContent).slice(Math.max(0, m.index - 60), m.index + 40)}”)` : c.textContent.includes(DEMO_WORDS().watch) ? '' : ` (no demo sentence: ${c.querySelector('[data-k="ex-state"]')?.textContent || ''})`; };
+    if (exf('keepsFileFor')?.(ID)) { pass.push('R64 Studio (note): skipped: this page keeps a file under the self-check id'); return { ok: !fail.length, pass, fail }; }
+    /* not kept in this page */
+    { const { doc, v, t } = mk('demo', true), c = parse(fileHtml(doc, v, t));
+      ok(!c.querySelector('a[download], [data-exsave]') && !SAVE_ASK.test(strip(c.textContent)) && c.textContent.includes(DEMO_WORDS().watch), `R64 Studio card (demo, file no longer in this page): no Save, no a[download], says it is for watching only${seen(c)}`); }
+    /* kept in this page: Watch only in the demo; Save in his own workspace */
+    try {
+      const { doc, v, t } = mk('demo', true);
+      exf('holdFile')?.(ID, { blob: new Blob(['x'], { type: 'video/mp4' }), name: t.file.name, at: t.file.at, version: t.version, videoId: v.id, label: t.label, sec: 49, sound: 'none' });
+      const c = parse(fileHtml(doc, v, t));
+      ok(!!c.querySelector('[data-exwatch]') && !c.querySelector('a[download], [data-exsave]') && !SAVE_ASK.test(strip(c.textContent)) && c.textContent.includes(DEMO_WORDS().watch),
+        `R64 Studio card (demo, file in this page): Watch the file, and no a[download] anywhere in the card${seen(c)}`);
+      const L = mk('live', false), cl = parse(fileHtml(L.doc, L.v, L.t));
+      ok(!!cl.querySelector('a[download][data-exsave]') && /Save to this computer/.test(cl.textContent), 'R64 Studio card (his own workspace): Save to this computer stays');
+      const P = mk('live', true), cp = parse(fileHtml(P.doc, P.v, P.t));
+      ok(!cp.querySelector('a[download]'), 'R64 Studio card: a file made from demo data has no Save even outside the demo');
+    } finally { exf('releaseFile')?.(ID); }
+  } catch (e) { fail.push('R64 Studio self check stopped: ' + (e?.message || e)); }
+  finally { S = wasS; }
+  return { ok: !fail.length, pass, fail };
+}
+
 export default {
   title: 'Studio',
   render(el, ctx) {
@@ -2972,6 +3683,8 @@ export default {
     /* a link to a check jumps there. Otherwise the page opens with focus at its top, as every page does (the router focuses the
      * page): R22, it used to focus the selected take's card, so the first Tab skipped the skip link, the player and the scenes */
     if (fq) setTimeout(() => { const n = root?.querySelector(`#f-${CSS.escape(ctx.query.finding)}`); if (n) jumpTo(n, n, 'center'); }, 80);
+    /* Wave 7: &panel=file goes to the Video file card and focuses its heading */
+    else if (v && ctx.query.panel === 'file') setTimeout(() => { if (!root?.isConnected || !S) return; const n = root.querySelector('[data-anchor="file"]'); if (n) jumpTo(n, n.querySelector('[data-focus]')); }, 80);
     /* R28: a link to a take that stopped at a step (Overview's "Retry it in Studio") lands on the frame's Retry button, in view,
      * with focus on it: on a phone that button used to sit about 1.6 screens down, and focus went to the page */
     else if (v && ctx.query.take && ctx.query.take === S.takeId) setTimeout(() => {
@@ -2996,6 +3709,7 @@ export default {
   destroy() {
     try { flushMoney({ paint: false }); } catch (e) { console.warn('what this Short earns from could not be saved', e); }   // a name typed just before leaving is kept
     closeDlgs();   // R34: a dialog of this page never stays over the next one (it closes with its first, safe choice)
+    try { MK?.ac?.abort(); } catch { /* already stopped */ } MK = null; SUMS.clear(); SHOWN.clear();   // Wave 7: leaving the page stops a file being made. R62: a made file stays in this page (export.js holdFile) until the page is closed or reloaded
     const w = player?.state?.()?.watched; if (w) queueMicrotask(() => noteWatch(w));
     player?.destroy(); player = null; root = null; ro?.disconnect(); ro = null; window.removeEventListener('resize', onWinResize);
     if ('speechSynthesis' in window) speechSynthesis.removeEventListener?.('voiceschanged', onVoices);

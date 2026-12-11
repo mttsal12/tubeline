@@ -3,7 +3,7 @@
  * Shapes are plain JSON so the same records live in the demo (browser storage) and in Supabase (jsonb + columns).
  * Bump SCHEMA and add a step to MIGRATIONS whenever a shape changes. Never delete a field that saved data may hold.
  */
-export const SCHEMA = 11;
+export const SCHEMA = 13;
 
 import { demoHistory, DEMO_KINDS, demoMoney, demoShortsPlan, demoVideoMoney } from './fixtures.js';
 import { SEED as MOON_SEED } from './seed/moon.js';
@@ -61,6 +61,9 @@ export const META_STATUS = Object.freeze(['staged', 'confirmed', 'dropped']);
 export const MONEY_KINDS = Object.freeze(['none', 'affiliate', 'own']);
 /* a step of the Shorts plan (js/plan-data.js): ids are kept forever, so saved ticks always match */
 export const SHORTS_STEP_ID = /^sp-[a-z0-9-]{1,30}$/;
+/* Wave 7 (docs/WAVE7-BRIEF.md): the sound in a video file made in Studio (Video file). 'none' = pictures and captions only (a silent
+ * sound track), 'voice' = his own voice recorded here, 'file' = an audio file he chose. The practice voice is never one of them. */
+export const FILE_SOUND = Object.freeze(['none', 'voice', 'file']);
 /* What has to be made again when something changes. A change bumps the take's version and re-queues these stages only. */
 export const DEPENDS = Object.freeze({
   scene:        ['facts', 'storyboard', 'narration', 'captions', 'assembly', 'preflight'],   // a line of the script was edited (its scene is re-timed to its words)
@@ -211,8 +214,49 @@ export function variant(x = {}) {
     findings: Array.isArray(x.findings) ? x.findings.slice(0, 80).map(preflightFinding) : [],
     history: Array.isArray(x.history) ? x.history.slice(-50).map(h => ({ version: num(h?.version, 1, 999, 1), at: h?.at || now(), what: str(h?.what, 200), actor: oneOf(h?.actor, ['owner', 'richard', 'system'], 'system') })) : [],
     costs: Array.isArray(x.costs) ? x.costs.slice(-60).map(costLine) : [],
-    log: Array.isArray(x.log) ? x.log.slice(-60).map(l => ({ at: l?.at || now(), stage: str(l?.stage, 20), kind: oneOf(l?.kind, ['info', 'error', 'retry'], 'info'), provider: str(l?.provider, 30), message: str(l?.message, 300) })) : []
+    log: Array.isArray(x.log) ? x.log.slice(-60).map(l => ({ at: l?.at || now(), stage: str(l?.stage, 20), kind: oneOf(l?.kind, ['info', 'error', 'retry'], 'info'), provider: str(l?.provider, 30), message: str(l?.message, 300) })) : [],
+    /* Wave 7 (schema 12): the latest video file made of this take (one; making it again replaces it), or null. Only store.ACTIONS
+     * markFileMade sets it; export.js fileState is the one judge of whether it still matches the take. */
+    file: fileMade(x.file),
+    /* R61 (schema 13): the sound he chose for this take's video file (Studio, Video file), kept with the take so a reload keeps it
+     * and every screen judges the file against the same choice (export.js fileState). Only store.ACTIONS setTakeSound and
+     * markFileMade set it. A take saved before schema 13 that has a file starts with the sound that file was made with. */
+    sound: takeSound(x.sound) || soundOfFile(fileMade(x.file))
   };
+}
+/** R61: the sound chosen for a take's video file, or null (not chosen yet). kind: FILE_SOUND; key: voiceover.js soundKey of that
+ *  choice when he picked it or his recordings changed (16 hex, '' for none; only a fingerprint, never the sound); at: when. */
+export function takeSound(x) {
+  if (!x || typeof x !== 'object' || !FILE_SOUND.includes(x.kind)) return null;
+  return { kind: x.kind, key: x.kind === 'none' ? '' : str(x.key, 16), at: isoOr(x.at) };
+}
+/** R61: the sound a made file has, as a take's chosen sound (null when there is no file). */
+export const soundOfFile = (f) => f ? takeSound({ kind: f.sound, key: f.soundKey, at: f.at }) : null;
+/** Wave 7: the note that a video file was made of a take (Tubeline never keeps the file itself). null when empty (no name).
+ *  version: the take version it shows; picture: export.js filePicture at the time (16 hex); engine: EXPORT.engine; name: its file
+ *  name; bytes, sec, width, height, fps, codec: read from the made file; sound: FILE_SOUND; soundLabel: the words for its sound;
+ *  soundKey: voiceover.js soundKey (16 hex, '' for none); soundAi: his answer "Is this an AI voice?" (null = not answered);
+ *  savedAt: when he pressed Save to this computer (null = not yet); demo: made from demo data. */
+export function fileMade(x) {
+  if (!x || typeof x !== 'object' || !str(x.name, 120)) return null;
+  return { at: isoOr(x.at), version: num(x.version, 1, 999, 1), picture: str(x.picture, 16), engine: str(x.engine, 12), name: str(x.name, 120),
+    bytes: num(x.bytes, 0, 4e9, 0), sec: num(x.sec, 0, 600, 0), width: num(x.width, 1, 8192, 1080), height: num(x.height, 1, 8192, 1920), fps: num(x.fps, 1, 120, 30),
+    codec: str(x.codec, 20), sound: oneOf(x.sound, FILE_SOUND, 'none'), soundLabel: str(x.soundLabel, 120), soundKey: str(x.soundKey, 16), soundAi: tri(x.soundAi),
+    savedAt: typeof x.savedAt === 'string' && !Number.isNaN(Date.parse(x.savedAt)) ? x.savedAt : null, demo: !!x.demo };
+}
+/** R64: the demo's words for a file he can't save (canSaveFile below), the same on every screen. watch: the one sentence; card: on Studio's card and the ready and
+ *  watch dialogs (where Save is in his own workspace); elsewhere: on screens that send him to Studio's card. */
+export const DEMO_FILE_WORDS = Object.freeze({
+  watch: 'This is the demo, so the file is for watching only and is not saved to your computer.',
+  card: 'In your own workspace, Save to this computer is here.',
+  elsewhere: 'In your own workspace, Save to this computer is on Studio\'s Video file card.'
+});
+/** R64 (the owner's rule, 11 Dec 2026: nothing from the demo is downloaded to his computer): THE judge of whether a made video file
+ *  may be saved to this computer. Never in the demo workspace (doc.mode === 'demo') and never for a file made from demo data
+ *  (take.file.demo): a demo file is for watching only. export.js re-exports it; every screen (Save links, words) and
+ *  store.ACTIONS.noteFileSaved ask it. doc may be null (then only the file's own demo flag decides). */
+export function canSaveFile(doc, take) {
+  return !(doc?.mode === MODE.DEMO || take?.file?.demo === true);
 }
 /** One scene of a take: what is said, what is shown, which claims it makes. `dur` = planned seconds. */
 export function scene(x = {}) {
@@ -565,7 +609,13 @@ export const MIGRATIONS = [
   /* 10 -> 11 (R52): money.tiktokVerified, his answer that TikTok has verified his business (false until he ticks it). A business
    * account's bio link counts as on only with that answer and the plan's step that adds the link (money.js bioLinkOn); choosing
    * "business" alone no longer turns it on. Nothing else changes. */
-  (old) => { const w = workspace(old); w.schema = 11; return w; }
+  (old) => { const w = workspace(old); w.schema = 11; return w; },
+  /* 11 -> 12 (Wave 7): variant.file, the note that a video file was made of a take. Every take gains file: null (variant() does it);
+   * nothing else changes. No demo document gets a file record: a "File made" with no file behind it would be untrue. */
+  (old) => { const w = workspace(old); w.schema = 12; return w; },
+  /* 12 -> 13 (R61): variant.sound, the sound he chose for the take's video file (variant() does it): a take with a file gets the
+   * sound that file was made with (so nothing that matched before is called out of date); every other take gets null. */
+  (old) => { const w = workspace(old); w.schema = 13; return w; }
 ];
 /* L2 (Wave 6): ONE baseline rule for every experiment, the demo's finished one included. The rule lives in the Live engine
  * (live-demo.js), which cannot be imported here (it imports this file). store.js registers it before the first load; a demo

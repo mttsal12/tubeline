@@ -28,8 +28,12 @@ import('./live-demo.js').then(m => { LIVE = m; }).catch(() => {});
 let MONEY = null, MDATA = null;
 import('./money.js').then(m => { MONEY = m; }).catch(() => {});
 import('./money-data.js').then(m => { MDATA = m; }).catch(() => {});
+/* Wave 7: the video file's engine and words (export.js framePlan, sizeEstimate, fileState, fileWords), loaded on the side as above,
+ * for the help topic "How do I get the video file?" (topic 'video-file'). Until it is there the answer gives the plain steps only. */
+let EXPORTER = null;
+import('./export.js').then(m => { EXPORTER = m; }).catch(() => {});
 /** The help topics anyone can ask from the panel ("Questions you can ask"), by key: open(key) or the 'richard:open' event with it. */
-export const HELP_TOPICS = Object.freeze({ 'money-link': 'Where can my link go?' });
+export const HELP_TOPICS = Object.freeze({ 'money-link': 'Where can my link go?', 'video-file': 'How do I get the video file?' });
 const PN = { youtube: 'YouTube Shorts', tiktok: 'TikTok' };
 /* R51: what one platform's uploads are called in RICHARD's Live answers, the same nouns as Live's own lists (a TikTok post is never
  * called a Short) */
@@ -158,6 +162,49 @@ function moneyLinkCards(doc) {
       itemsLater: notNow.map(toItem), laterLabel: `Not now, or not for you: ${notNow.length} ${notNow.length === 1 ? 'place' : 'places'} on ${PN[p]}` });
   }
   return out;
+}
+
+/* ---------- Wave 7: "How do I get the video file?" (docs/WAVE7-BRIEF.md section 4) ----------
+ * Answered from export.js: the take's planned frames and length (framePlan), the size estimate (sizeEstimate, always labelled an
+ * estimate) and whether its file is up to date (fileState, said in fileWords' words), with the brief's fixed sentences for the rest.
+ * The practice voice is never said to be in a file; nothing is uploaded; Tubeline never contacts ElevenLabs. */
+const VF_PRACTICE = 'The practice voice you hear in the player is this device\'s own voice. Browsers don\'t let any page record it, so it can\'t go into the file.';
+const VF_UPLOAD = 'Nothing is uploaded. Upload it yourself: in YouTube Studio or the YouTube app as a Short, and in the TikTok app or TikTok Studio on the web.';
+const vfClock = (sec) => { const s = Math.round(Number(sec) || 0); return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`; };
+/** The take whose page is open in Studio (#/studio/<vid>?take=<id>), or null. */
+function openTake(doc, r) {
+  if (r?.id !== 'studio' || !r.params?.[0] || !r.query?.take) return null;
+  const v = (doc?.videos || []).find(x => x.id === r.params[0]), t = v ? (v.variants || []).find(x => x.id === r.query.take) : null;
+  return t ? { v, t } : null;
+}
+function videoFileCards(doc, r) {
+  const here = openTake(doc, r), EX = EXPORTER, call = (name, ...a) => { try { return typeof EX?.[name] === 'function' ? EX[name](...a) : null; } catch (e) { console.warn(`export.js ${name}`, e); return null; } };
+  const link = here ? `#/studio/${here.v.id}?take=${here.t.id}&panel=file` : '#/studio';
+  /* R64 (the owner's rule): in the demo nothing is saved to his computer (export.js canSaveFile: THE judge) */
+  const canSave = EX && typeof EX.canSaveFile === 'function' ? !!call('canSaveFile', doc, here?.t || null) : doc?.mode !== 'demo';
+  const DW = EX?.DEMO_FILE_WORDS || { watch: 'This is the demo, so the file is for watching only and is not saved to your computer.', elsewhere: 'In your own workspace, Save to this computer is on Studio\'s Video file card.' };
+  const intro = { title: HELP_TOPICS['video-file'], kind: 'idle', focus: true, link, linkLabel: here ? `Open take ${here.t.label}'s Video file` : 'Open Studio',
+    why: `In Studio, open a take whose cut plays: the card “Video file” is right after Review. Pick the sound, then press Make the video file. It is made in this browser, on this device, ${canSave ? 'and you save it where you choose.' : `and you can watch it there. ${DW.watch} ${DW.elsewhere}`}${here ? ` You are on take ${here.t.label} now.` : ''}` };
+  const E = EX?.EXPORT || { width: 1080, height: 1920, fps: 30 };
+  let what = `A vertical MP4 video file, ${E.width} x ${E.height}, ${E.fps} frames a second, as long as the take's planned scenes, with the captions drawn into the picture. No Tubeline mark is drawn on it.`;
+  let state = '';
+  if (here) {
+    const plan = call('framePlan', here.t), size = plan ? call('sizeEstimate', plan.sec) : null;
+    if (plan) { const n = plan.scenes.length, sz = size?.words ? ` ${size.words.charAt(0).toUpperCase()}${size.words.slice(1)}.` : '';
+      what = `Take ${here.t.label}: a vertical MP4 video file, ${E.width} x ${E.height}, ${E.fps} frames a second, ${vfClock(plan.sec)} long (the planned length of its ${n} ${n === 1 ? 'scene' : 'scenes'}), with the captions drawn into the picture.${sz} No Tubeline mark is drawn on it.`; }
+    const fs = call('fileState', here.t), fw = fs ? call('fileWords', fs, here.t, doc) : null;
+    /* R61: where the file is now (fileWords' own sentence, as on Publishing and Studio's card on a later visit): "made but not
+     * saved" says so; Tubeline never says a file reached his computer, only that he pressed Save */
+    /* R62: and whether the file is still in this page (export.js heldFile, through fileWords: keep / older) */
+    if (fw?.line) state = ` Take ${here.t.label} now: ${fw.line}${fs?.state === 'current' && fw.keep ? ` ${fw.keep}` : fs?.state === 'old' && fw.older ? ` ${fw.older}` : ''}`;
+  }
+  const sounds = 'No voice: pictures and captions only. My own voice, recorded here: with your microphone, scene by scene or all in one go; the microphone is used only when you press Record. An audio file I made: for example a voice you made yourself with ElevenLabs; download it there and choose it here. Tubeline doesn\'t contact ElevenLabs.';
+  return [intro,
+    { title: 'What is in the file', kind: 'idle', why: `${what}${state}` },
+    { title: 'Why the practice voice can\'t be in it', kind: 'idle', why: VF_PRACTICE },
+    { title: 'Three choices for its sound', kind: 'idle', why: sounds },
+    { title: 'You upload it yourself', kind: 'idle', why: canSave ? `${VF_UPLOAD} Tubeline keeps only a note that the file was made. The file itself stays in this page only until it is closed or reloaded, so save it to this computer.`
+      : `Nothing is uploaded. In your own workspace you save the file, then upload it yourself: in YouTube Studio or the YouTube app as a Short, and in the TikTok app or TikTok Studio on the web. ${DW.watch} Tubeline keeps only a note that it was made; the file stays in this page only until it is closed or reloaded.` }];
 }
 
 const PROVIDER = { youtube: 'YouTube', tiktok: 'TikTok', elevenlabs: 'ElevenLabs' };
@@ -592,6 +639,7 @@ export function mountRichard(el, { store, go, toast }) {
     else if (topic && FIELD[topic]) { const f = FIELD[topic]; cards.push({ title: `Why "${f.label}" matters`, why: whyFor(f.k), link: '#/setup/' + f.k, linkLabel: 'Answer or change it' }); }
     else if (topic === 'connections') cards.push(...connCards(health));
     else if (topic === 'money-link') cards.push(...moneyLinkCards(doc));
+    else if (topic === 'video-file') cards.push(...videoFileCards(doc, r));
 
     switch (r.id) {
       case 'setup': {

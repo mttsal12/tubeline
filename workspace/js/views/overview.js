@@ -19,6 +19,9 @@ import * as LE from '../live-demo.js';
  * visibleSteps), the same ones Plan shows; the week titles are plan-data.js's words. */
 import * as MONEY from '../money.js';
 import { PLAN } from '../plan-data.js';
+/* Wave 7: whether an approved take's video file is up to date is export.js fileState's answer, and its words export.js fileWords',
+ * through publish-demo.js (fileJudge, fileWordsOf): the same as Studio's Video file card and Publishing. */
+import * as PUB from '../publish-demo.js';
 
 const DAY = 864e5;
 /** Two titles that read the same (case, quotes and spaces aside). */
@@ -55,7 +58,7 @@ export function nextAction(doc) {
   const root = item(i => i.root);
   if (root) return asNext(root);
   const studio = item(i => ['publish', 'failed', 'check', 'request', 'review', 'approved', 'phone'].includes(i.key));
-  if (studio) return asNext(studio);
+  if (studio) return phoneFile(doc, asNext(studio));
   const mk = makingNow(doc)[0];
   if (mk) return { key: 'making', title: `Three takes of “${mk.video.title}” are being made`, href: `#/studio/${mk.video.id}`, cta: 'Watch progress in Studio',
     why: `${mk.done} of ${mk.total} steps done.${doc.mode === 'demo' ? ' Steps move only while this page is open; nothing runs while it is closed. Nothing is charged.' : ''}` };
@@ -84,6 +87,37 @@ export function nextAction(doc) {
   return { key: 'idea', title: 'Pick your next idea', href: '#/research?tab=ideas', cta: 'Open ideas in Research',
     why: `Nothing in Studio needs you right now. Save an idea as a draft, then press Proceed to production. Your answer to “Where you post and how long”: “${answerWords(doc)}”.${practiceWords(doc)}` };
 }
+
+/* Wave 7 (docs/WAVE7-BRIEF.md section 4): a TikTok post waiting for his phone needs the video file. When there is no file to post
+ * (none, out of date, or R61: made but never saved, and Tubeline doesn't keep it), the next step says to make it first; nothing else
+ * about the step moves. The state is publish-demo.js fileHandoff's (export.js fileState and fileWords), as on Publishing's phone
+ * step and its review items. */
+const PHONE_FILE = 'Make the video file first (Studio), then post it from your phone.';
+function phoneHandoff(doc, about) {
+  const id = /^publish:(.+)$/.exec(String(about || ''))?.[1], j = id ? (doc.publishJobs || []).find(x => x.id === id) : null;
+  const v = j ? (doc.videos || []).find(x => x.id === j.videoId) : null, t = v ? (v.variants || []).find(x => x.id === j.variantId) : null;
+  return t ? PUB.fileHandoff(t, doc) : null;
+}
+/** The words a phone step starts with when there is no video file to post, or '' (the next step and the attention list alike).
+ *  R62: in fileHandoff's own words, as Publishing's phone step 2 says them: out of date is export.js fileWords' line ("Out of date:
+ *  ... Make it again."); made but not saved is fileWords' `keep` (still in this page: save it; gone: make it again). */
+function phoneFileWords(doc, about) {
+  const ho = phoneHandoff(doc, about);
+  if (!ho || ho.ready) return '';
+  if (ho.state === 'old') return `${ho.w.line} Then post it from your phone.`;
+  if (ho.state === 'unsaved') return `${String(ho.keep || '').replace(/^It (was|is) /, 'Its video file $1 ')} Then post it from your phone.`;
+  /* R64 (the owner's rule): in the demo the file is for watching only (export.js canSaveFile, through fileHandoff): never "save it" */
+  if (ho.state === 'demo') return `Its video file is made. ${ho.keep}`;
+  return PHONE_FILE;
+}
+function phoneFile(doc, na) {
+  if (na?.key !== 'phone') return na;
+  const w = phoneFileWords(doc, na.about);
+  return w ? { ...na, why: `${w} ${na.why || ''}`.trim() } : na;
+}
+/** The approved take's file in a few words for a queue row ("File made", "File made, not saved", "No file yet", "File out of
+ *  date"): publish-demo.js fileHandoff's short words, the same as Publishing's file block. */
+function fileShort(doc, v) { const t = approvedTake(v); return t ? PUB.fileHandoff(t, doc).short : ''; }
 
 /* R34, demo: once the example project was sent somewhere (R38: confirmed, not only a review opened), a practice copy of it is
  * how to try the flow again (automation included). */
@@ -185,7 +219,8 @@ function attentionHtml(doc, na) {
   /* connections still to make are part of the first setup until it is finished; R45: a sign-in that expired (or a connection with a
    * problem) is not a setup step, so it is listed even then: it stops the numbers and the uploads now */
   const all = attention(doc).filter(i => !firstSetupOpen(doc) || i.icon !== 'plug' || (i.key === 'connect' && i.kind === 'bad'));
-  const items = na?.about ? all.filter(i => i.about !== na.about) : all, shown = items.length < all.length;
+  /* Wave 7: a TikTok post waiting for his phone whose file is not up to date says to make it first, as the next step does */
+  const items = (na?.about ? all.filter(i => i.about !== na.about) : all).map(i => { if (i.key !== 'phone') return i; const w = phoneFileWords(doc, i.about); return w ? { ...i, detail: `${w} ${i.detail || ''}`.trim() } : i; }), shown = items.length < all.length;
   const n = items.length, sub = n ? `${n}${shown ? ' more' : ''} ${n === 1 ? 'thing' : 'things'}${shown ? ' after your next step above' : ''}${n > 1 ? ', most urgent first' : ''}`
     : shown ? 'Nothing else besides your next step above' : 'All clear';
   return html`<section class="sec" aria-labelledby="ov-att">
@@ -535,7 +570,8 @@ function queueHtml(doc) {
       /* Wave 4: where it stands on each place it goes, in Publishing's words; R32: with any earlier version still out there */
       const pubs = placeLines(doc, v).map(x => x.words).join(' · ');
       const early = earlierOut(doc, v);
-      return `${f} · take ${t.label}, version ${t.version} approved${own ? ` (on your word: ${own}; listed in Publishing)` : ''} · ${n ? `${n} final ${n === 1 ? 'check needs' : 'checks need'} you in Studio${early.length ? ` · ${pubs}` : ''}` : pubs}`; }
+      const fw = fileShort(doc, v);
+      return `${f} · take ${t.label}, version ${t.version} approved${own ? ` (on your word: ${own}; listed in Publishing)` : ''}${fw ? ` · ${fw}` : ''} · ${n ? `${n} final ${n === 1 ? 'check needs' : 'checks need'} you in Studio${early.length ? ` · ${pubs}` : ''}` : pubs}`; }
     /* nothing approved now, but an earlier version is still out (its approval was taken back): say where it stands */
     if (earlierOut(doc, v).length) return `${f} · ${v.variants.map(t => `Take ${t.label}: ${takeStatusWords(t, v)}`).join(' · ')} · ${placeLines(doc, v).map(x => x.words).join(' · ')}`;
     return `${f} · ${v.variants.map(t => `Take ${t.label}: ${takeStatusWords(t, v)}`).join(' · ')}`;
@@ -707,6 +743,8 @@ export function eventWords(e, doc) {
   /* R38: with the project it is about ("Take C of “Moon”: visuals failed"): the row named no project */
   if ((e.action === 'studio.stage_failed' || e.action === 'studio.retry') && e.detail) { const v = (doc?.videos || []).find(x => x.id === e.target), of = v ? ` of “${v.title}”` : '';
     return e.detail.replace(/^((?:Take|Retried take) \w+)(: )(\w+)/, (m, a, c, k) => a + of + c + (STAGE_WORDS[k] ? STAGE_WORDS[k].toLowerCase() : k)); }
+  /* R63: lines saved before R63 said "You pressed Save ...", which read "You: You pressed Save ..." beside its author */
+  if (e.action === 'studio.file_saved' && e.detail) return String(e.detail).replace(/^You pressed Save\b/, 'Pressed Save');
   if (e.detail) return e.detail;
   if (e.action === 'profile.update') return `Updated your ${e.target.split(', ').map(f => FIELD_WORDS[f] || f).join(', ')}`;
   return ({ analytics: 'Refreshed channel numbers', studio: 'Studio updated a video', publish: 'Publishing updated a video', idea: 'Updated an idea' })[ns] || 'Workspace updated';
