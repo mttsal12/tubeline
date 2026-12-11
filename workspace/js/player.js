@@ -19,6 +19,9 @@
  *     update(opts), state(), layout(), focusRetry()}
  *     fit() -> {top, bottom}: the part of the window the frame and its play controls must fit in (default: the whole window)
  *   drawVisual(kind, params, caption, {pill, look}) -> 9:16 SVG string; drawLayers(...) -> {bg, fg, words, label} (picture, words)
+ *     drawVisual is one scene's bare picture (no hook headline, no caption, nothing timed): never use it as a frame of the cut
+ *   stillAt(take, sec) -> {svg, i, scene, start, sec, cue} | null: one frame of the cut as the player shows it paused at `sec`
+ *     (the hook's picture, the camera, what is on screen at that moment, the scene label and the caption). TikTok's cover frame.
  *   captionCues(take) -> [{start, end, text, lines, scene, weights}]  1 or 2 lines of at most CAPTION.maxChars, timed in proportion
  *     (label: a short label that opens the sentence, "Myth:", shown above the lines when the sentence runs past one cue; cueWords(c))
  *   captionText(text) -> the words as the captions show them (numbers in figures, with their units)
@@ -1284,9 +1287,27 @@ export function thumbnailSvg(take = {}) {
 <radialGradient id="${id}at" r=".5"><stop offset=".8" stop-color="hsl(205 90% 70%)" stop-opacity=".5"/><stop offset="1" stop-color="hsl(205 90% 70%)" stop-opacity="0"/></radialGradient>
 <filter id="${id}ds" x="-10%" y="-20%" width="130%" height="160%"><feDropShadow dx="0" dy="8" stdDeviation="10" flood-color="#000" flood-opacity=".55"/></filter></defs>
 <rect width="${W}" height="${H}" fill="url(#${id})"/>${starsSvg}<rect width="${W}" height="${H}" fill="url(#${id}r)"/>
-<g transform="translate(360 ${mcy}) scale(${zoom}) translate(-360 ${-mcy})">${motifSvg(motif, hue, 360, mcy, id, accH)}</g><rect width="${W}" height="${H}" fill="url(#${id}v)"/><rect width="${W}" height="${Math.round(H * 0.6)}" fill="url(#${id}t)"/>
+${lamp ? lampCover(tl, y0, hue, id, accH) : `<g transform="translate(360 ${mcy}) scale(${zoom}) translate(-360 ${-mcy})">${motifSvg(motif, hue, 360, mcy, id, accH)}</g>`}<rect width="${W}" height="${H}" fill="url(#${id}v)"/><rect width="${W}" height="${Math.round(H * 0.6)}" fill="url(#${id}t)"/>
 <rect x="${XL}" y="${y0 - 52}" width="120" height="14" rx="7" fill="hsl(${accH} 95% 62%)"/>
 <g filter="url(#${id}ds)">${bar}${tl.lines.map(line).join('')}</g></svg>`;
+}
+/* R31: the ball-and-lamp cover drawn whole inside the safe area. Drawn a third bigger and low like the space covers, the ball ran
+ * into the right 15% (where a phone puts its buttons) and the bottom 20%. The lamp, its light and the ball span 530 by 390 of the
+ * drawing's own units (lamp shade 250 left of its centre to the ball's edge 280 right; shade top 200 above to the shadow 190
+ * below): they are scaled to fit between the cover's words and the bottom 20%, and between the left 5% and the right 15%, and
+ * centred in that space. LAMP_BOX is that span, and selfCheck measures the drawing against it. */
+const LAMP_BOX = Object.freeze({ left: 250, right: 280, top: 200, bottom: 190 });
+export function lampFit(tl, y0 = 214) {
+  const x0 = W * SAFE.left + 8, x1 = W * (1 - SAFE.right) - 8, top = y0 + (tl?.h || 0) + 24, bot = H * (1 - SAFE.bottom) - 8;
+  const bw = LAMP_BOX.left + LAMP_BOX.right, bh = LAMP_BOX.top + LAMP_BOX.bottom;
+  const s = Math.max(0.5, Math.min(1.3, (x1 - x0) / bw, (bot - top) / bh));
+  /* the drawing's middle in its own units sits (right - left) / 2 right of its centre */
+  const cx = (x0 + x1) / 2 - (LAMP_BOX.right - LAMP_BOX.left) / 2 * s, cy = Math.min(bot - LAMP_BOX.bottom * s, (top + bot) / 2 + (LAMP_BOX.top - LAMP_BOX.bottom) / 2 * s);
+  return { s: r1(s), cx: r1(cx), cy: r1(cy), box: { left: r1(cx - LAMP_BOX.left * s), right: r1(cx + LAMP_BOX.right * s), top: r1(cy - LAMP_BOX.top * s), bottom: r1(cy + LAMP_BOX.bottom * s) } };
+}
+function lampCover(tl, y0, hue, id, accH) {
+  const f = lampFit(tl, y0);
+  return `<g transform="translate(${f.cx} ${f.cy}) scale(${f.s}) translate(-360 -900)">${motifSvg('at_home', hue, 360, 900, id, accH)}</g>`;
 }
 /** How wide a cover line is drawn (Bricolage Grotesque 800, letter-spacing -0.015em): measured with the page's own font when
  *  there is a page, else from the letter width thumbLines() sizes lines with (0.54 of the size). */
@@ -1593,6 +1614,231 @@ const OPEN_IN = [[{ opacity: 1, transform: 'scale(1.035)' }, { opacity: 1, trans
 const CUE_IN = [{ opacity: 0.35, transform: 'translateY(.18em) scale(.97)' }, { opacity: 1, transform: 'none' }];
 const EASE = 'cubic-bezier(.16,1,.3,1)';          // the workspace's one easing (css/tokens.css --ease)
 const LIVE_AT = 0.35;                              // seconds: a cut into a scene this close to its start gets the small push
+const CAM_EASE = 'cubic-bezier(.37,0,.63,1)';      // the camera's one slow move over a whole scene
+
+/* ---- the edit's plan: how the words and the beats of a scene move on its clock. The player plays it (startFx); stillAt()
+ * shows one moment of it, so a frame chosen from the cut is the frame the player shows paused there. ---- */
+/** A word block's build facts, from its class and data- attributes: {kind, say, at, ev}. */
+function wordInfo(cls, ds = {}) {
+  return { kind: (String(cls || '').match(/pv-w-(\w+)/) || [])[1] || '', say: ds.say || '', at: ds.at, ev: !!ds.ev };
+}
+/** How each word block of a scene builds on: [{kf, d, delay, easing}] in the order given (delays in ms on the scene's clock).
+ *  Words build on one after another; a block tied to a word of the narration (say, such as a verdict) lands as that word is
+ *  said (said(word) -> seconds into the scene, or null), and a block with `at` at that share of the scene (with the part of the
+ *  picture it names). In the hook the words not tied to a moment are there from the first frame, so the cut opens on a full
+ *  picture. */
+function wordPlan(blocks, dur, hook, said) {
+  const seq = blocks.filter(b => !b.say && b.at == null);
+  const gap = seq.length > 1 ? Math.min(450, Math.max(200, (Math.min(2200, dur * 0.5) - 180) / (seq.length - 1))) : 0;
+  let k = 0;
+  return blocks.map((b) => {
+    const tied = !!b.say || b.at != null;
+    if (hook && !tied) return { kf: OPEN_IN[0], d: OPEN_IN[1], delay: 0, easing: EASE };
+    const s = b.say ? said(b.say) : null, [kf, d] = b.ev ? EVENT_IN : BUILD[b.kind] || BUILD[''];
+    const delay = b.at != null ? clamp(Number(b.at) || 0, 0, 0.95) * dur : s != null ? Math.max(180, s * 1000 - 60) : 180 + (k++) * gap;
+    return { kf, d, delay, easing: EASE };
+  });
+}
+/** When a word of scene `si`'s narration is said, in seconds into the scene (s0: the scene's start), from the caption timing,
+ *  or null. */
+function saidIn(cues, si, s0, word) {
+  const want = String(word).toLowerCase();
+  for (const c of cues) {
+    if (c.scene !== si) continue;
+    const ws = cueWords(c), tot = c.weights.reduce((a, b) => a + b, 0) || 1; let acc = 0;
+    for (let i = 0; i < ws.length; i++) { if (ws[i].toLowerCase().replace(/[^\p{L}\p{N}]/gu, '').startsWith(want)) return c.start - s0 + (c.end - c.start) * acc / tot; acc += c.weights[i]; }
+  }
+  return null;
+}
+/** One beat of the picture (see beat() above) as a plan on the scene's clock: {kf, d, delay, easing, origin}. ds: the beat's
+ *  data- attributes (at, fx, dx, dy, deg, o); origin: the point a turn goes round ([x, y] in frame units), or null. */
+function beatPlan(ds = {}, dur) {
+  const at = clamp(Number(ds.at) || 0, 0, 0.95) * dur, rest = Math.max(400, dur - at), o = (ds.o || '').split(' ').map(Number);
+  const num = (k, d) => Number.isFinite(Number(ds[k])) && ds[k] !== undefined ? Number(ds[k]) : d;
+  let kf, d = 480, easing = EASE;
+  switch (ds.fx) {
+    case 'out': kf = [{ opacity: 1 }, { opacity: 0 }]; d = 700; break;
+    /* an event of the scene: not there until it happens (the ball going dark, a cross that gives a verdict) */
+    case 'appear': kf = [{ opacity: 0, transform: 'scale(.9)' }, { opacity: 1, transform: 'scale(1.04)', offset: 0.7 }, { opacity: 1, transform: 'none' }]; d = 460; break;
+    /* a ring of light that bursts out and fades, once (hidden when nothing moves: css/player.css .pv-flash) */
+    case 'flash': kf = [{ opacity: 0, transform: 'scale(.86)' }, { opacity: 1, transform: 'scale(1)', offset: 0.22 }, { opacity: 0, transform: 'scale(1.32)' }]; d = 900; easing = 'cubic-bezier(.2,.7,.3,1)'; break;
+    /* part of the drawing: on the picture from the first frame, popping at its moment (R21) */
+    case 'pop': kf = [{ opacity: 1, transform: 'scale(.86)' }, { opacity: 1, transform: 'scale(1.08)', offset: 0.7 }, { opacity: 1, transform: 'none' }]; d = 460; break;
+    case 'rise': kf = [{ opacity: 1, transform: 'translateY(40px)' }, { opacity: 1, transform: 'none' }]; d = 900; break;
+    /* already there on the first frame and still rising (the hook opens on a full picture): from dy units lower, up into place */
+    case 'surge': kf = [{ transform: `translateY(${num('dy', 80)}px)` }, { transform: 'none' }]; d = Math.min(rest, 1800); easing = 'cubic-bezier(.22,.8,.3,1)'; break;
+    case 'streak': { const dx = num('dx', 60), dy = num('dy', 30); kf = [{ opacity: 0, transform: `translate(${-dx}px,${-dy}px)` }, { opacity: 1, offset: 0.3 }, { opacity: 0, transform: `translate(${dx}px,${dy}px)` }]; d = 900; easing = 'linear'; break; }
+    case 'wipe': kf = [{ transform: `translateX(${num('dx', -300)}px)` }, { transform: 'none' }]; d = Math.min(rest, dur * 0.6); easing = 'linear'; break;
+    case 'drift': kf = [{ transform: 'none' }, { transform: `translateX(${num('dx', 40)}px)` }]; d = rest; easing = CAM_EASE; break;
+    case 'spin': kf = [{ transform: 'none' }, { transform: `rotate(${num('deg', 10)}deg)` }]; d = rest; easing = 'linear'; break;
+    case 'sweep': { const g = num('deg', 20); kf = [{ transform: `rotate(${-g}deg)` }, { transform: `rotate(${g}deg)`, offset: 0.5 }, { transform: `rotate(${-g}deg)` }]; d = rest; easing = 'ease-in-out'; break; }
+    case 'lift': kf = [{ transform: `rotate(${num('deg', 12)}deg)` }, { transform: 'none' }]; d = 900; break;
+    /* 'in': part of the drawing, there from the first frame, settling into place at its moment (R21) */
+    default: kf = [{ opacity: 1, transform: 'scale(.95)' }, { opacity: 1, transform: 'none' }];
+  }
+  return { kf, d, delay: at, easing, origin: o.length === 2 && o.every(Number.isFinite) ? o : null };
+}
+
+/* ---------- one still frame of the cut ----------
+ * R32: TikTok's cover is a frame of the video, chosen by its time. A critic found the frame picker drawing each scene's bare
+ * picture: at 0:00 Take C's showed the kit's "YOU NEED" heading with no caption, while the cut opens on "BALL = MOON" with the
+ * caption "Make the Moon vanish"; Take A's had neither "THE MOON" nor a caption. stillAt() draws the frame the review player
+ * shows paused at that moment, from the same plan the player plays: the hook's own picture, the camera where it has moved, the
+ * beats and words that are on screen then (a verdict or an event only once it has happened, nothing half way in), the scene
+ * label, and the caption with the word being said marked. Like the player, nothing moves under prefers-reduced-motion. */
+const bezier = (x1, y1, x2, y2) => {
+  const B = (a, b, t) => 3 * (1 - t) * (1 - t) * t * a + 3 * (1 - t) * t * t * b + t * t * t;
+  return (x) => { if (x <= 0) return 0; if (x >= 1) return 1; let lo = 0, hi = 1, t = x; for (let i = 0; i < 40; i++) { t = (lo + hi) / 2; if (B(x1, x2, t) < x) lo = t; else hi = t; } return B(y1, y2, t); };
+};
+const EASINGS = new Map();
+function easeFn(s) {
+  if (!s || s === 'linear') return (t) => t;
+  if (!EASINGS.has(s)) {
+    const named = { ease: [0.25, 0.1, 0.25, 1], 'ease-in': [0.42, 0, 1, 1], 'ease-out': [0, 0, 0.58, 1], 'ease-in-out': [0.42, 0, 0.58, 1] };
+    const m = /cubic-bezier\(([^)]*)\)/.exec(s), p = named[s] || (m ? m[1].split(',').map(Number) : null);
+    EASINGS.set(s, p && p.length === 4 && p.every(Number.isFinite) ? bezier(...p) : (t) => t);
+  }
+  return EASINGS.get(s);
+}
+const r3 = (n) => Math.round(n * 1000) / 1000;
+/** A CSS transform as a list of functions with their numbers and units: [{fn, args: [[value, unit]...]}] ('none' is []). */
+const tfList = (s) => !s || s === 'none' ? [] : [...String(s).matchAll(/([a-zA-Z]+)\(([^)]*)\)/g)].map(m => ({ fn: m[1], args: m[2].split(',').map(a => { const x = /^\s*(-?[\d.]+)([a-z%]*)\s*$/i.exec(a); return x ? [Number(x[1]), x[2]] : [0, '']; }) }));
+/** A transform part way (p) from a to b, as the browser blends two lists of the same functions ('none' is each one at rest). */
+function lerpTf(a, b, p) {
+  let A = tfList(a), B = tfList(b);
+  if (!A.length && !B.length) return 'none';
+  const rest = (L) => L.map(x => ({ fn: x.fn, args: x.args.map(([, u]) => [/^scale/i.test(x.fn) ? 1 : 0, u]) }));
+  if (!A.length) A = rest(B); else if (!B.length) B = rest(A);
+  if (A.length !== B.length || A.some((x, i) => x.fn !== B[i].fn || x.args.length !== B[i].args.length)) return (p < 0.5 ? a : b) || 'none';
+  return A.map((x, i) => `${x.fn}(${x.args.map(([v, u], k) => `${r3(v + (B[i].args[k][0] - v) * p)}${u || B[i].args[k][1]}`).join(',')})`).join(' ');
+}
+/** What a plan ({kf, d, delay, easing}) shows at `now` ms on the scene's clock, as the paused player shows it (settleFx): not yet
+ *  due, its first keyframe; a short build (up to 1 s) part way in, as it lands; a slow move, where it has got to. {opacity, transform} */
+function planAt(p, now) {
+  const { kf, d, delay } = p, out = {};
+  const prog = now <= delay + 1 ? 0 : now >= delay + d || d <= 1000 ? 1 : easeFn(p.easing)((now - delay) / d);
+  const offs = kf.map((k, i) => k.offset != null ? k.offset : i === 0 ? 0 : i === kf.length - 1 ? 1 : null);
+  for (let i = 1; i < offs.length - 1; i++) if (offs[i] == null) { let j = i; while (offs[j] == null) j++; for (let q = i; q < j; q++) offs[q] = offs[i - 1] + (offs[j] - offs[i - 1]) * (q - i + 1) / (j - i + 1); }
+  for (const prop of ['opacity', 'transform']) {
+    const at = kf.map((k, i) => i).filter(i => kf[i][prop] !== undefined); if (!at.length) continue;
+    let v;
+    if (prog <= offs[at[0]]) v = kf[at[0]][prop];
+    else if (prog >= offs[at[at.length - 1]]) v = kf[at[at.length - 1]][prop];
+    else for (let n = 0; n + 1 < at.length; n++) {
+      const a = at[n], b = at[n + 1]; if (prog < offs[a] || prog > offs[b]) continue;
+      const q = offs[b] > offs[a] ? (prog - offs[a]) / (offs[b] - offs[a]) : 1;
+      v = prop === 'opacity' ? r3(kf[a].opacity + (kf[b].opacity - kf[a].opacity) * q) : lerpTf(kf[a].transform, kf[b].transform, q); break;
+    }
+    out[prop] = v;
+  }
+  return out;
+}
+const styleOf = (v) => `${v.opacity !== undefined ? `opacity:${v.opacity};` : ''}${v.transform !== undefined ? `transform:${v.transform};` : ''}`;
+const unent = (s) => String(s).replace(/&quot;/g, '"').replace(/&#39;/g, '\'').replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&amp;/g, '&');
+const dataOf = (attrs) => { const o = {}; for (const m of String(attrs).matchAll(/\bdata-([\w-]+)="([^"]*)"/g)) o[m[1]] = unent(m[2]); return o; };
+/* measuring words in the page's display font (Bricolage Grotesque), as the player's caption and label are laid out */
+let textCtx = null;
+function textMeasure() {
+  const c = typeof document !== 'undefined' ? (textCtx ||= document.createElement('canvas').getContext('2d')) : null;
+  const fam = c ? (getComputedStyle(document.documentElement).getPropertyValue('--display') || '').trim() || 'sans-serif' : '';
+  const width = (s, size, weight, ls = 0) => { s = String(s); if (!c) return s.length * size * 0.56 + ls * size * s.length; c.font = `${weight} ${size}px ${fam}`; return c.measureText(s).width + ls * size * s.length; };
+  const box = (size, weight) => { if (c) { c.font = `${weight} ${size}px ${fam}`; const m = c.measureText('Hg'); if (m.fontBoundingBoxAscent > 0) return { asc: m.fontBoundingBoxAscent, desc: m.fontBoundingBoxDescent }; } return { asc: size * 0.95, desc: size * 0.27 }; };
+  return { width, box };
+}
+/** The scene label as the player draws it over the picture (css/player.css .pl-chip): a dark pill under the top 10%, the red dot
+ *  first, at most 2 lines and 80% of the width. */
+function stillChip(text, M) {
+  const size = W * WORDS.label, ls = 0.005, bw = 1.8, pad = [0.3, 0.8, 0.34, 0.66].map(x => x * size), dot = size;   // dot: .5em and its .5em gap
+  const room = W * 0.8 - pad[1] - pad[3] - 2 * bw, lines = [];
+  let cur = '';
+  for (const word of String(text).split(/\s+/).filter(Boolean)) {
+    const t = cur ? cur + ' ' + word : word, lim = room - (lines.length ? 0 : dot);
+    if (cur && M.width(t, size, 700, ls) > lim) { lines.push(cur); cur = word; } else cur = t;
+  }
+  if (cur) lines.push(cur);
+  /* a third line is cut, as the page's line clamp cuts it: the second line ends with an ellipsis */
+  if (lines.length > 2) { let l = lines[1] + '…'; while (l.length > 2 && M.width(l, size, 700, ls) > room) l = l.slice(0, -2).trimEnd() + '…'; lines.length = 2; lines[1] = l; }
+  const wd = Math.max(...lines.map((l, i) => M.width(l, size, 700, ls) + (i ? 0 : dot))), x0 = W * SAFE.left, y0 = H * 0.106;
+  const bxW = wd + pad[1] + pad[3] + 2 * bw, bxH = lines.length * size * 1.2 + pad[0] + pad[2] + 2 * bw, fb = M.box(size, 700), lead = (size * 1.2 - fb.asc - fb.desc) / 2;
+  const base = (i) => y0 + bw + pad[0] + i * size * 1.2 + lead + fb.asc, tx = x0 + bw + pad[3];
+  return `<g class="pv-sc-chip"><rect class="pv-sc-chipbg" x="${r1(x0 + bw / 2)}" y="${r1(y0 + bw / 2)}" width="${r1(bxW - bw)}" height="${r1(bxH - bw)}" rx="${r1(size * 0.7)}" stroke-width="${bw}"/>`
+    + `<circle class="pv-sc-dot" cx="${r1(tx + size * 0.25)}" cy="${r1(base(0) - size * 0.06 - size * 0.25)}" r="${r1(size * 0.25)}"/>`
+    + lines.map((l, i) => `<text class="pv-sc-chipt" x="${r1(tx + (i ? 0 : dot))}" y="${r1(base(i))}" font-size="${r1(size)}">${esc(l)}</text>`).join('') + '</g>';
+}
+/** The caption at time t as the player draws it (css/player.css .pl-cap): big bold lines on dark boxes, centred between 5% and
+ *  85% of the width with their bottom at 79.5% of the height, a label such as "Myth:" above them, figures in red, and the word
+ *  being said on red. A line too wide for the band is shrunk as the player's fitCaption() does, and wraps below 6.8%. */
+function stillCaption(c, t, M) {
+  const base = (c.hook ? CAPTION.hook : CAPTION.size) * W, ls = c.hook ? -0.012 : -0.005, boxW = W * (1 - SAFE.left - SAFE.right), cx = W * SAFE.left + boxW / 2;
+  const lineW = (l, s) => M.width(l, s, 800, ls) + 0.6 * s;
+  let size = base, lines = c.lines.slice();
+  const widest = Math.max(...lines.map(l => lineW(l, base)));
+  if (widest > boxW) {
+    const f = boxW / widest * 0.98, floor = CAPTION.minSize / (c.hook ? CAPTION.hook : CAPTION.size);
+    size = base * Math.max(f, floor);
+    if (f < floor) lines = lines.flatMap(l => { const out = []; let cur = ''; for (const wd of l.split(' ')) { const tt = cur ? cur + ' ' + wd : wd; if (cur && lineW(tt, size) > boxW) { out.push(cur); cur = wd; } else cur = tt; } if (cur) out.push(cur); return out; });
+  }
+  const now = wordAt(c, t), labWords = c.label ? String(c.label).split(' ').filter(Boolean) : [];
+  const rows = [...(labWords.length ? [{ words: labWords, k: true, size: size * 0.5, ls: 0.02, pad: [0.06, 0.42, 0.1], lh: 1.12 }] : []),
+    ...lines.map(l => ({ words: l.split(' ').filter(Boolean), k: false, size, ls, pad: [0.05, 0.3, 0.1], lh: 1.12 }))];
+  /* word numbers run through the label first, then the lines, as cueWords() lists them */
+  let n = 0; for (const r of rows) r.first = (n += r.words.length) - r.words.length;
+  const gap = 0.06 * size;
+  let y = H * (1 - SAFE.bottom) - 0.005 * H;   // the band's bottom edge: 79.5% of the height
+  const out = [];
+  for (let ri = rows.length - 1; ri >= 0; ri--) {
+    const r = rows[ri], s = r.size, h = s * r.lh + (r.pad[0] + r.pad[2]) * s, top = y - h, text = r.words.join(' ');
+    const tw = M.width(text, s, 800, r.ls), bw = tw + 2 * r.pad[1] * s, x0 = cx - bw / 2, tx = x0 + r.pad[1] * s, fb = M.box(s, 800);
+    const bl = top + r.pad[0] * s + (s * r.lh - fb.asc - fb.desc) / 2 + fb.asc;
+    let g = `<rect class="pv-sc-capbg" x="${r1(x0)}" y="${r1(top)}" width="${r1(bw)}" height="${r1(h)}" rx="${r1((r.k ? 0.26 : 0.2) * s)}"/>`;
+    const at = now - r.first;
+    if (at >= 0 && at < r.words.length) {
+      const pre = r.words.slice(0, at).join(' '), wx = tx + (at ? M.width(pre + ' ', s, 800, r.ls) : 0), ww = M.width(r.words[at], s, 800, r.ls), sp = 0.08 * s;
+      g += `<rect class="pv-sc-now" x="${r1(wx - sp)}" y="${r1(bl - fb.asc - sp)}" width="${r1(ww + 2 * sp)}" height="${r1(fb.asc + fb.desc + 2 * sp)}" rx="${r1(0.14 * s + sp)}"/>`;
+    }
+    g += `<text class="pv-sc-cap${r.k ? ' pv-sc-k' : ''}" x="${r1(tx)}" y="${r1(bl)}" font-size="${r1(s)}" letter-spacing="${r3(r.ls * s)}">${r.words.map((wd, i) => `<tspan${i === at ? ' class="pv-sc-on"' : !r.k && /\d/.test(wd) ? ' class="pv-sc-hi"' : ''}>${esc(wd)}</tspan>`).join(' ')}</text>`;
+    out.unshift(g); y = top - gap;
+  }
+  return `<g class="pv-sc-caption">${out.join('')}</g>`;
+}
+const STILLS = new Map();
+/** One still frame of a take's cut at `sec` seconds, as the review player shows the cut paused there (captions on, safe-area
+ *  guide off). Returns {svg, i, scene, start, sec, cue} (i: the scene on screen, start: when it starts; cue: the caption shown,
+ *  or null), or null while the take has no storyboard. The svg is one 9:16 drawing, role="img" with its own label. */
+export function stillAt(take, sec = 0) {
+  if (!planned(take)) return null;
+  const scenes = take.scenes, starts = []; let total = 0;
+  for (const s of scenes) { starts.push(total); total += Math.max(0.5, Number(s.dur) || 0); }
+  const t = clamp(Number(sec) || 0, 0, total), rm = lessMotion();
+  let i = 0; while (i + 1 < starts.length && starts[i + 1] <= t + 1e-6) i++;
+  /* the words are measured in the page's font: a frame drawn before the font arrived is drawn again once it has */
+  const fonts = typeof document !== 'undefined' && document.fonts ? document.fonts.status : '';
+  const key = JSON.stringify([take.id, take.version, take.label, Math.round(t * 1000), rm, fonts, scenes.map(s => [s.id, s.text, s.dur, s.visual])]);
+  if (STILLS.has(key)) return STILLS.get(key);
+  const sc = scenes[i], durMs = Math.max(0.5, Number(sc.dur) || 0) * 1000, now = (t - starts[i]) * 1000, look = lookOf(take), hook = hookOf(take, i), cues = captionCues(take);
+  const L = drawLayers(sc.visual?.kind, sc.visual?.params, sc.visual?.caption, { look, way: shotsOf(take)[i]?.way, hook });
+  let bg = L.bg, fg = L.fg, camT = '';
+  if (!rm) {
+    /* the beats and the words where the scene's clock has them, and the camera where it has moved the picture */
+    bg = bg.replace(/<g class="pv-b"([^>]*)>/g, (m, attrs) => { const p = beatPlan(dataOf(attrs), durMs); return `<g class="pv-b"${attrs} style="${p.origin ? `transform-box:view-box;transform-origin:${p.origin[0]}px ${p.origin[1]}px;` : ''}${styleOf(planAt(p, now))}">`; });
+    const WRE = /<g class="(pv-w(?: pv-w-\w+)?)"([^>]*)>/g, blocks = [...fg.matchAll(WRE)].map(m => wordInfo(m[1], dataOf(m[2])));
+    const plan = wordPlan(blocks, durMs, i === 0, (wd) => saidIn(cues, i, starts[i], wd)); let k = 0;
+    fg = fg.replace(WRE, (m, cls, attrs) => `<g class="${cls}"${attrs} style="${styleOf(planAt(plan[k++], now))}">`);
+    const [c0, c1] = cameraOf(take, i), cp = easeFn(CAM_EASE)(clamp(now / durMs, 0, 1)), cam = c0.map((v, n) => v + (c1[n] - v) * cp);
+    camT = `translate(${CAM_O[0]} ${r1(CAM_O[1])}) scale(${r3(cam[0])}) translate(${r1(cam[1] / 100 * W - CAM_O[0])} ${r1(cam[2] / 100 * H - CAM_O[1])})`;
+  }
+  /* the picture's own svg sits inside the frame's: only the frame is named for a screen reader */
+  const inner = (s) => s.replace(/ role="img"/, '').replace(/ aria-label="[^"]*"/, ' aria-hidden="true"').replace('<svg ', `<svg width="${W}" height="${H}" `);
+  let ci = cues.findIndex(x => x.start <= t && t < x.end);
+  if (ci < 0 && cues.length && t >= total - 1e-6) ci = cues.length - 1;
+  const cue = cues[ci] || null, M = textMeasure(), label = sceneLabel(take, i);
+  const aria = `Frame at ${formatTime(t)} of Take ${take.label || ''}: scene ${i + 1}${label ? ', ' + label : ''}${cue ? `, caption “${cue.text}”` : ''}. Drawn by Tubeline.`;
+  const svg = `<svg class="pv pv-still pv-look-${lookOf(take)}" viewBox="0 0 ${W} ${H}" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="${esc(aria)}" preserveAspectRatio="xMidYMid slice">`
+    + `<rect width="${W}" height="${H}" fill="#05060C"/><g${camT ? ` transform="${camT}"` : ''}>${inner(bg)}</g>${inner(fg)}${label ? stillChip(label, M) : ''}${cue ? stillCaption(cue, t, M) : ''}</svg>`;
+  const out = { svg, i, scene: sc, start: starts[i], sec: t, cue };
+  STILLS.set(key, out); if (STILLS.size > 24) STILLS.delete(STILLS.keys().next().value);
+  return out;
+}
 
 /** Mount the review player in `el`. Returns controls. Never calls the network.
  *  fit() -> {top, bottom, all, maxWidth}: the part of the window the frame must fit in, with everything above and below it (all)
@@ -1606,7 +1852,7 @@ export function mountPlayer(el, { video = null, takes = [], takeId = '', doc = n
   const synth = typeof window !== 'undefined' && 'speechSynthesis' in window ? window.speechSynthesis : null;
   /* voice: 'unknown' (not tried yet) | 'ok' (speech started) | 'silent' (never started) | 'blocked' (browser wants a press) | 'none' (no voice on this device) */
   const st = { takeId: takeId || takes[0]?.id || '', idx: 0, t: 0, playing: false, muted: PREFS.muted, captions: PREFS.captions, safe: PREFS.safe, big: PREFS.big, speed: PREFS.speed, dragging: false, voice: synth ? 'unknown' : 'none', retry: false, testing: false };
-  let noVoice = false, shownVoiceKey = null, take = null, starts = [], total = 0, cues = [], shots = [], voices = [], gen = 0, speechDone = true, holdSince = 0, timer = 0, last = 0, lastEmit = 0, shownKey = '', shownCue = -2, shownWord = -2, capWords = [], destroyed = false, startTimer = 0, noVoiceTimer = 0, wide = null, ro = null, fw = 0, fx = null;
+  let noVoice = false, shownVoiceKey = null, take = null, starts = [], total = 0, cues = [], shots = [], voices = [], gen = 0, speechDone = true, holdSince = 0, timer = 0, last = 0, lastEmit = 0, shownKey = '', shownCue = -2, shownWord = -2, capWords = [], destroyed = false, startTimer = 0, noVoiceTimer = 0, wide = null, ro = null, fw = 0, fx = null, noteHold = { key: '', h: 0 };
   const uid = nid();
 
   el.innerHTML = `<section class="pl" role="region" aria-label="Review player" aria-roledescription="video player">
@@ -1814,6 +2060,18 @@ export function mountPlayer(el, { video = null, takes = [], takeId = '', doc = n
     paintVoice(); paintNoWords();
     const nw = take && !cutPlays() ? '' : noWordsWhy();   // with no cut to play, the voice line above says it (R24)
     E.note.innerHTML = `${voice}${nw ? `<span class="pl-note-k pl-note-warn">Captions are off: ${esc(nw.replace(/^[^,]*, so /, '').replace(/\.$/, ''))}</span>` : ''}<span class="pl-note-v">Pictures drawn by Tubeline for the demo · no music</span>${st.safe ? `<span class="pl-note-v pl-note-safe">Safe area (Tubeline's rule): captions, the words on each picture and the things drawn on it stay out of the shaded edges, the top 10%, the bottom 20% and the right 15%, which are left for the apps' own buttons and text. <span class="pl-key pl-key-w">Blue outline</span>: where words on the picture go (a scene's label or title sits just above it). <span class="pl-key pl-key-c">Green outline</span>: where captions go.</span>` : ''}`;
+    holdNote();
+  }
+  /* R39: the note above the scene list keeps its height when its words get shorter on their own (the voice was heard, so "not heard
+   * yet on this device: press Play or Test the voice" goes): the list under it jumped up about 60 px while the take played, under
+   * a pointer reaching for a scene. It is measured afresh for another take or version, another width, and when the owner turns
+   * the safe area, captions or sound on or off himself (the change is then his own, right where he pressed). */
+  function holdNote() {
+    const n = E.note; if (!n) return;
+    const key = [take?.id || '', take?.version || 0, st.safe, st.captions, st.muted, Math.round(n.clientWidth)].join('|');
+    if (key !== noteHold.key) noteHold = { key, h: 0 };
+    n.style.minHeight = ''; const h = n.offsetHeight; if (!h) return;
+    if (h < noteHold.h) n.style.minHeight = `${noteHold.h}px`; else noteHold.h = h;
   }
   /** Why the take now plays with no words at all, or '' (R23): captions off while there is no voice to hear (none on this device,
    *  silent, held back by the browser, or muted). */
@@ -1980,65 +2238,25 @@ export function mountPlayer(el, { video = null, takes = [], takeId = '', doc = n
     const sc = take?.scenes?.[st.idx], cam = E.vis.querySelector('.pl-cam');
     if (!sc || !cam || lessMotion() || typeof cam.animate !== 'function') return;
     const dur = Math.max(0.5, Number(sc.dur) || 0) * 1000, hook = st.idx === 0;
-    const camA = cam.animate(cameraOf(take, st.idx).map(camCss), { duration: dur, fill: 'both', easing: 'cubic-bezier(.37,0,.63,1)' });
-    /* words build on one after another; a block tied to a word of the narration (data-say, such as a verdict) lands as that
-     * word is said, and a block with data-at at that share of the scene (with the part of the picture it names). In the hook
-     * the label and the words not tied to a moment are there from the first frame, so the cut opens on a full picture. */
-    const groups = [...E.vis.querySelectorAll('.pv-fgl .pv-w')], words = [], seq = groups.filter(g => !g.dataset.say && g.dataset.at == null);
-    const gap = seq.length > 1 ? Math.min(450, Math.max(200, (Math.min(2200, dur * 0.5) - 180) / (seq.length - 1))) : 0;
+    const camA = cam.animate(cameraOf(take, st.idx).map(camCss), { duration: dur, fill: 'both', easing: CAM_EASE });
+    /* words build on one after another (wordPlan: the same plan stillAt() shows a frame of) */
+    const groups = [...E.vis.querySelectorAll('.pv-fgl .pv-w')], words = [];
     if (!E.chip.hidden) { const [kf, d] = hook ? OPEN_IN : CHIP_IN; words.push(E.chip.animate(kf, { duration: d, fill: 'both', easing: EASE })); }
-    let k = 0;
-    groups.forEach((g) => {
-      const tied = !!g.dataset.say || g.dataset.at != null;
-      if (hook && !tied) { words.push(g.animate(OPEN_IN[0], { duration: OPEN_IN[1], fill: 'both', easing: EASE })); return; }
-      const kind = (g.getAttribute('class').match(/pv-w-(\w+)/) || [])[1] || '', said = g.dataset.say ? saidAt(g.dataset.say) : null;
-      const [kf, d] = g.dataset.ev ? EVENT_IN : BUILD[kind] || BUILD[''];
-      const delay = g.dataset.at != null ? clamp(Number(g.dataset.at) || 0, 0, 0.95) * dur : said != null ? Math.max(180, said * 1000 - 60) : 180 + (k++) * gap;
-      words.push(g.animate(kf, { delay, duration: d, fill: 'both', easing: EASE }));
-    });
+    const plan = wordPlan(groups.map(g => wordInfo(g.getAttribute('class'), g.dataset)), dur, hook, saidAt);
+    groups.forEach((g, n) => { const p = plan[n]; words.push(g.animate(p.kf, { delay: p.delay, duration: p.d, fill: 'both', easing: p.easing })); });
     const beats = [...E.vis.querySelectorAll('.pv-bgl .pv-b')].map(b => beatAnim(b, dur)).filter(Boolean);
     fx = { cam: camA, words, beats, all: [camA, ...words, ...beats], key: shownKey };
     for (const a of fx.all) { a.playbackRate = st.speed; a.currentTime = offset * 1000; }
     runFx();
   }
   /** When a word of this scene's narration is said, in seconds into the scene (from the caption timing), or null. */
-  function saidAt(word) {
-    const want = String(word).toLowerCase(), s0 = starts[st.idx] || 0;
-    for (const c of cues) {
-      if (c.scene !== st.idx) continue;
-      const ws = cueWords(c), tot = c.weights.reduce((a, b) => a + b, 0) || 1; let acc = 0;
-      for (let i = 0; i < ws.length; i++) { if (ws[i].toLowerCase().replace(/[^\p{L}\p{N}]/gu, '').startsWith(want)) return c.start - s0 + (c.end - c.start) * acc / tot; acc += c.weights[i]; }
-    }
-    return null;
-  }
-  /** One beat of the picture (see beat() above) as an animation on the scene's clock. */
+  function saidAt(word) { return saidIn(cues, st.idx, starts[st.idx] || 0, word); }
+  /** One beat of the picture (see beat() above) as an animation on the scene's clock (beatPlan: the same plan stillAt() shows). */
   function beatAnim(b, dur) {
     if (typeof b.animate !== 'function') return null;
-    const at = clamp(Number(b.dataset.at) || 0, 0, 0.95) * dur, rest = Math.max(400, dur - at), o = (b.dataset.o || '').split(' ').map(Number);
-    if (o.length === 2 && o.every(Number.isFinite)) { b.style.transformBox = 'view-box'; b.style.transformOrigin = `${o[0]}px ${o[1]}px`; }
-    const num = (k, d) => Number.isFinite(Number(b.dataset[k])) && b.dataset[k] !== undefined ? Number(b.dataset[k]) : d;
-    let kf, d = 480, easing = EASE;
-    switch (b.dataset.fx) {
-      case 'out': kf = [{ opacity: 1 }, { opacity: 0 }]; d = 700; break;
-      /* an event of the scene: not there until it happens (the ball going dark, a cross that gives a verdict) */
-      case 'appear': kf = [{ opacity: 0, transform: 'scale(.9)' }, { opacity: 1, transform: 'scale(1.04)', offset: 0.7 }, { opacity: 1, transform: 'none' }]; d = 460; break;
-      /* a ring of light that bursts out and fades, once (hidden when nothing moves: css/player.css .pv-flash) */
-      case 'flash': kf = [{ opacity: 0, transform: 'scale(.86)' }, { opacity: 1, transform: 'scale(1)', offset: 0.22 }, { opacity: 0, transform: 'scale(1.32)' }]; d = 900; easing = 'cubic-bezier(.2,.7,.3,1)'; break;
-      /* part of the drawing: on the picture from the first frame, popping at its moment (R21) */
-      case 'pop': kf = [{ opacity: 1, transform: 'scale(.86)' }, { opacity: 1, transform: 'scale(1.08)', offset: 0.7 }, { opacity: 1, transform: 'none' }]; d = 460; break;
-      case 'rise': kf = [{ opacity: 1, transform: 'translateY(40px)' }, { opacity: 1, transform: 'none' }]; d = 900; break;
-      /* already there on the first frame and still rising (the hook opens on a full picture): from dy units lower, up into place */
-      case 'surge': kf = [{ transform: `translateY(${num('dy', 80)}px)` }, { transform: 'none' }]; d = Math.min(rest, 1800); easing = 'cubic-bezier(.22,.8,.3,1)'; break;
-      case 'streak': { const dx = num('dx', 60), dy = num('dy', 30); kf = [{ opacity: 0, transform: `translate(${-dx}px,${-dy}px)` }, { opacity: 1, offset: 0.3 }, { opacity: 0, transform: `translate(${dx}px,${dy}px)` }]; d = 900; easing = 'linear'; break; }
-      case 'wipe': kf = [{ transform: `translateX(${num('dx', -300)}px)` }, { transform: 'none' }]; d = Math.min(rest, dur * 0.6); easing = 'linear'; break;
-      case 'drift': kf = [{ transform: 'none' }, { transform: `translateX(${num('dx', 40)}px)` }]; d = rest; easing = 'cubic-bezier(.37,0,.63,1)'; break;
-      case 'spin': kf = [{ transform: 'none' }, { transform: `rotate(${num('deg', 10)}deg)` }]; d = rest; easing = 'linear'; break;
-      case 'sweep': { const g = num('deg', 20); kf = [{ transform: `rotate(${-g}deg)` }, { transform: `rotate(${g}deg)`, offset: 0.5 }, { transform: `rotate(${-g}deg)` }]; d = rest; easing = 'ease-in-out'; break; }
-      case 'lift': kf = [{ transform: `rotate(${num('deg', 12)}deg)` }, { transform: 'none' }]; d = 900; break;
-      /* 'in': part of the drawing, there from the first frame, settling into place at its moment (R21) */
-      default: kf = [{ opacity: 1, transform: 'scale(.95)' }, { opacity: 1, transform: 'none' }];
-    }
-    return b.animate(kf, { delay: at, duration: d, fill: 'both', easing });
+    const p = beatPlan(b.dataset, dur);
+    if (p.origin) { b.style.transformBox = 'view-box'; b.style.transformOrigin = `${p.origin[0]}px ${p.origin[1]}px`; }
+    return b.animate(p.kf, { delay: p.delay, duration: p.d, fill: 'both', easing: p.easing });
   }
   /** A quick push on the picture: on a cut into a scene and when a new sentence starts (a cut on the beat). Picture only. */
   function punch(scale, ms) {
@@ -2466,6 +2684,11 @@ export function selfCheck() {
   if (coverSvg !== thumbnailSvg) problems.push('coverSvg is not the cover');
   if (!/Cover drawn by Tubeline: What if the Moon/.test(thumbnailSvg({ title: 'What if the Moon disappeared tonight' }))) problems.push('cover without text does not use the first 4 words of the title');
   if (thumbLines('Ball, lamp, no Moon').lines.length > 3) problems.push('cover text runs to more than 3 lines');
+  /* R31: the ball-and-lamp drawing stays inside the safe area (clear of the right 15% and the bottom 20%) and under the words */
+  for (const tx of ['Ball, lamp, no Moon', 'Ball, lamp, Moon', 'Try it at home with a ball', 'Lamp']) {
+    const tl = thumbLines(tx), b = lampFit(tl).box;
+    if (b.left < W * SAFE.left || b.right > W * (1 - SAFE.right) || b.bottom > H * (1 - SAFE.bottom) || b.top < 214 + tl.h) problems.push(`the ball-and-lamp cover for “${tx}” leaves the safe area or meets the words: ${JSON.stringify(b)}`);
+  }
   /* captions: figures and units, phrase breaks, size */
   for (const [said, shown] of [['for one point three seconds.', 'for 1.3 s.'], ['Earth\'s twenty-three point four degree tilt', 'Earth\'s 23.4° tilt'], ['In nineteen ninety-three, Jacques', 'In 1993, Jacques'],
     ['to about eighty-five degrees.', 'to about 85°.'], ['about three point eight centimetres a year.', 'about 3.8 cm a year.'], ['about one point two percent of', 'about 1.2% of'], ['from almost zero to about eighty-five degrees.', 'from almost 0 to about 85°.'],
@@ -2487,6 +2710,29 @@ export function selfCheck() {
     if (c.some(x => x.label && x.lines.some(l => l.length > CAPTION.maxChars))) problems.push('a labelled caption has a line that is too long'); }
   { const c = captionCues({ scenes: [{ text: 'Hour one: no giant wave.', dur: 3 }, { text: 'Myth: Earth\'s tilt goes wild.', dur: 3 }] });
     if (c.some(x => x.label)) problems.push(`a label that fits its cue's first line was moved above it: ${c.map(x => x.text).join(' | ')}`); }
+  /* R32: a frame of the cut (stillAt) is the frame the player shows paused there: the hook's own picture and headline, the
+   * caption of that moment, the scene label where the player shows one, and an event only once it has happened */
+  { const tk = { id: 'still', label: 'A', version: 1, stages: { storyboard: { status: 'done', version: 1 } }, scenes: [
+      { id: 's0', text: 'What if the Moon disappeared tonight?', dur: 3, visual: { kind: 'night_sky', params: { light: 'full' }, caption: 'What if the Moon disappeared?' } },
+      { id: 's1', text: 'You need a ball and a lamp.', dur: 4, visual: { kind: 'at_home', params: { items: ['ball', 'lamp'], step: 0 }, caption: 'Your kit' } },
+      { id: 's2', text: 'Lift the ball into your head\'s shadow and it goes dark.', dur: 4, visual: { kind: 'eclipse', params: { type: 'lunar' }, caption: 'An eclipse at home' } }] };
+    const fr = [0, 3.5, 7.2, 10.5, 99].map(s => stillAt(tk, s)), [f0, f1, early, late, end] = fr;
+    if (fr.some(f => !f)) problems.push('stillAt draws no frame for a take with a storyboard');
+    else {
+      for (const f of fr) { const n = formatTime(f.sec); if (bad(f.svg)) problems.push(`the frame at ${n} contains undefined/NaN/object text`); if (!f.svg.includes(`viewBox="0 0 ${W} ${H}"`)) problems.push(`the frame at ${n} is not 9:16`); const d = parse(f.svg); if (d && d.querySelector('parsererror')) problems.push(`the frame at ${n} does not parse`); }
+      if (fr.map(f => f.i).join() !== '0,1,2,2,2') problems.push(`stillAt shows the wrong scenes: ${fr.map(f => f.i).join()}`);
+      const cs = captionCues(tk);
+      if (f0.cue?.text !== cs[0].text || !f0.svg.includes('pv-sc-caption')) problems.push('the frame at 0:00 does not show the first caption');
+      if (end.cue?.text !== cs[cs.length - 1].text) problems.push('the last frame does not keep the last caption on screen, as the player does');
+      if (hookOf(tk, 0) && !f0.svg.includes('pv-hook')) problems.push('the frame at 0:00 has no hook headline (the player draws it)');
+      if (f0.svg.includes('pv-sc-chip') || !f1.svg.includes('pv-sc-chip')) problems.push('a frame shows a scene label where the player shows none, or leaves one off');
+      if (stillAt({ ...tk, stages: { storyboard: { status: 'running', version: 0 } } }, 0)) problems.push('stillAt draws a frame before the storyboard exists');
+      if (!lessMotion()) {
+        const ev = (f) => (/<g class="pv-w pv-w-pop"[^>]*data-ev="1"[^>]*style="([^"]*)"/.exec(f.svg) || [])[1];
+        if (!/opacity:0;/.test(ev(early) || '') || !/opacity:1;/.test(ev(late) || '')) problems.push(`a frame shows an event before it happens, or not after: “${ev(early)}” then “${ev(late)}”`);
+      }
+    }
+  }
   if (CAPTION.maxChars > 32) problems.push('caption lines may be longer than 32 characters');
   if (CAPTION.minSize * 393 < 23.5) problems.push('captions may shrink below about 24 px on a 393 px frame');
   if (cues[0].start !== 0) problems.push('first caption does not start at 0:00');

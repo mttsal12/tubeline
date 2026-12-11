@@ -5,10 +5,12 @@
  */
 import * as store from './store.js';
 import { esc, chip, thumb, tz, when, useRel } from './ui.js';
-import { CONN, STAGES, PLATFORMS, PLATFORM_NAMES } from './contracts.js';
+import { CONN, STAGES, PLATFORMS, PLATFORM_NAMES, PUB_OPEN, PUB_MOVING } from './contracts.js';
 import { requestState, requestParts, takeSeconds, suggestFirst, ownLines, seedFor, metaLine, lengthRange, openLooks, ready as seedsReady } from './production-demo.js';
 import { thumbnailSvg } from './player.js';
 import { ZONE_NAMES, formatLabel, finishedBefore, partAnswer } from './richard.js';
+import * as PUB from './publish-demo.js';
+import { DEMO_CHANNEL } from './fixtures.js';
 
 /* The skip link (index.html, href="#main") must move focus to the page without changing the route: the router reads the
  * hash, so following "#main" would drop the owner out of setup or Studio onto Overview. A "#main" left over in the address
@@ -167,9 +169,11 @@ export function videoBucket(v) {
   if (v.stage === 'draft') return 'producing';   // sent to production and takes exist: no longer a draft
   return v.stage;
 }
-/** Overview's queue numbers: unsent drafts are counted apart from videos in progress. */
+/** Overview's queue numbers: unsent drafts are counted apart from videos in progress. R32: a video counts as published once
+ *  any place has it (the store marks it so when TikTok goes live), so one with an upload still to come elsewhere (YouTube
+ *  scheduled, a TikTok post waiting for his phone, a review open) stays in the queue until nothing of it is still going. */
 export function queueCounts(doc) {
-  const open = (doc.videos || []).filter(v => v.stage !== 'published');
+  const open = (doc.videos || []).filter(v => v.stage !== 'published' || stillGoing(doc, v));
   const drafts = open.filter(v => videoBucket(v) === 'draft').length;
   return { open, drafts, inProgress: open.length - drafts };
 }
@@ -179,13 +183,15 @@ export const isDemoSample = () => false;
 /** Stage chip words for a video, aware of the production queue. */
 export function videoChip(v) {
   if (isQueued(v)) return ['Queued for production', 'info'];
-  if (approvedChecks(v).length) return ['Approved · needs you', 'warn'];   // the approved take's checks found something new (R17)
+  if (approvedChecks(v).length) return [`${v.stage === 'scheduled' ? 'Scheduled' : v.stage === 'published' ? 'Published' : 'Approved'} · needs you`, 'warn'];   // the approved take's checks found something new (R17)
   return VSTAGE_WORDS[videoBucket(v)] || VSTAGE_WORDS[v.stage] || ['Draft', 'idle'];
 }
 /** A thumbnail next to the video's own title: decorative, so screen readers hear the title once, not twice.
  *  Videos are short and vertical (9:16), so css/app.css draws every .thumb tall. */
-export function decorThumb(src, title, cls = '') {
-  /* a Short has a 9:16 cover, not a thumbnail: the empty tile says so in the same word Studio uses (R18) */
+export function decorThumb(src, title, cls = '', tile = '') {
+  /* a Short has a 9:16 cover, not a thumbnail: the empty tile says so in the same word Studio uses (R18). R38: `tile`, the words
+   * on a placeholder tile where the title is already written beside it (Overview's Next upload said the title twice) */
+  if (tile && String(src || '').startsWith('grad:')) return thumb(src, tile, cls).replace(/ role="img" aria-label="[^"]*"/, ' aria-hidden="true"');
   return thumb(src, title, cls).replace(/ role="img" aria-label="[^"]*"/, ' aria-hidden="true"').replace(/^<img ([^>]*)alt="[^"]*"/, '<img $1alt="" aria-hidden="true"')
     .replace('<span>No thumbnail yet</span>', '<span>No cover yet</span>');
 }
@@ -193,10 +199,10 @@ export function decorThumb(src, title, cls = '') {
 export const approvedTake = (v) => (v?.approvedVariantId && (v.variants || []).find(t => t.id === v.approvedVariantId)) || null;
 /** The video's 9:16 cover next to its title (decorative): the approved take's own cover, drawn by the player exactly as Studio
  *  shows it; otherwise the labelled placeholder tile (a demo record, or no take approved yet). */
-export function videoCover(v, cls = '') {
+export function videoCover(v, cls = '', tile = '') {
   const t = approvedTake(v);
   if (t) return `<span class="thumb cover ${esc(cls)}" aria-hidden="true">${thumbnailSvg(t).replace(/ role="img"/, '').replace(/ aria-label="[^"]*"/, ' focusable="false"')}</span>`;
-  return decorThumb(v?.thumb, v?.title || '', cls);
+  return decorThumb(v?.thumb, v?.title || '', cls, tile);
 }
 /** Where the cover shown for a video comes from, in words (for the larger cover on Overview and Publishing). */
 export function coverWords(v) {
@@ -213,6 +219,20 @@ export const outTitle = (v) => String(approvedTake(v)?.title || '').trim() || v?
 export function outTitleNote(v) {
   const t = approvedTake(v);
   return t && outTitle(v) !== v.title ? `Title of take ${t.label}, the approved take · project “${v.title}”` : '';
+}
+/** R37: does another project carry this title (its approved take's title, or the title of one of its uploads)? Practice copies of
+ *  the example share their takes' titles, so a list that names an upload by its title alone could not tell them apart. */
+export function titleShared(doc, v, title) {
+  const ti = normT(title); if (!v || !ti) return false;
+  return (doc?.videos || []).some(x => x.id !== v.id && (normT(outTitle(x)) === ti || normT(x.title) === ti || (doc.publishJobs || []).some(o => o.videoId === x.id && normT(o.title) === ti)));
+}
+/** R37: an upload named for a list: “Title” alone, or, when another project shares that title, “Project” (YouTube title
+ *  “Title”): the engine's own naming (publish-demo.js rowName), the one the Automation cards use. */
+export const uploadName = (doc, v, title) => titleShared(doc, v, title) ? PUB.rowName(v?.title, title) : `“${String(title || v?.title || '').trim()}”`;
+/** R37: "take A, version 2" for a publish job ('' for a demo record with no take). */
+export function jobTakeWords(doc, j) {
+  const v = (doc?.videos || []).find(x => x.id === j?.videoId), t = j?.variantId && (v?.variants || []).find(x => x.id === j.variantId);
+  return t ? `take ${t.label}, version ${j.version}` : '';
 }
 /* ---------- what goes out on the owner's word (R27, R28, R29) ----------
  * Studio marks every line of a take's title, description and cover text that the owner wrote (production-demo.js ownLines:
@@ -406,15 +426,28 @@ function decisionSplit(d) {
   const who = d.kind === 'checked' ? 'Checked by you' : d.kind === 'fine' ? 'Marked as fine by you' : 'Dealt with by you';
   return { who, why: `${d.why ? `Your reason: “${d.why}”` : 'No reason kept'}${d.carried ? ` (${d.carried})` : ''}.` };
 }
-export function ownWords(v, doc = store.get()) {
+/** R39: what a TikTok post does not carry. TikTok has no title, and its cover is a frame of the video: the title and cover text he
+ *  wrote, and the final checks about them (the title, the cover text, and originality, which compares the title), go out on
+ *  YouTube only. One rule for every screen that says what goes out on his word on TikTok (Overview counted "1 line written by you
+ *  in the title" for a TikTok post). */
+export const NOT_ON_TIKTOK = Object.freeze({ fields: Object.freeze(['title', 'cover']), checks: Object.freeze(['title', 'thumbnail', 'originality']) });
+/* the description is posted on TikTok as its caption, and is named so there (the review's own items say "The caption: …") */
+const TT_CAPTION = { the: 'the caption',
+  what: (f) => f.items.length === 1 ? `“${clipT(f.items[0].sen, 60)}” in the caption` : `${f.items.length} lines of the caption`,
+  noun: (f) => f.items.length === 1 ? 'a line of the caption' : `${f.items.length} lines of the caption` };
+/* opts.platform 'tiktok': only what a TikTok post carries (NOT_ON_TIKTOK), the description named as the caption, and `left` says
+ * what was left out ({title, cover, checks, looks}: counts). Any other platform, or none: everything, as before. */
+export function ownWords(v, doc = store.get(), { platform = '' } = {}) {
   const t = approvedTake(v); if (!t || seedPending(v)) return null;
   let st = [];
   try { st = ownLines(t, v) || []; } catch (e) { console.warn('the lines you wrote could not be read', e); return null; }
+  const tt = platform === 'tiktok', left = { title: 0, cover: 0, checks: 0, looks: 0 };
   const fields = OWN_FIELDS.map(F => {
     const items = st.filter(o => o.field === F.k).map(o => ({ sen: o.sentence, state: o.state || 'open', d: ['checked', 'fine'].includes(o.state) ? decisionParts(o.resolution) : null }));
     if (!items.length) return null;
+    if (tt && NOT_ON_TIKTOK.fields.includes(F.k)) { left[F.k] += items.length; return null; }
     const text = String(F.text(t) || '').trim(), whole = F.k !== 'description' && normT(items.map(i => i.sen).join(' ')).replace(/\s/g, '') === normT(text).replace(/\s/g, '');
-    return { ...F, items, text, whole };
+    return { ...F, ...(tt && F.k === 'description' ? TT_CAPTION : {}), items, text, whole };
   }).filter(Boolean);
   /* the approved version's findings: every check he let through (the dialog's own rule: resolved, this version, not one of his
    * lines above), a scene's re-check among them, with the scene's words beside it */
@@ -424,10 +457,11 @@ export function ownWords(v, doc = store.get()) {
   const scenes = scenes0.filter(x => !x.f);
   const ownIds = new Set(st.map(o => o.findingId).filter(Boolean));
   const ownByClaim = new Map(st.filter(o => o.claimId).map(o => [o.claimId, o]));
-  const checks = [...fs.filter(f => f.resolved && !ownIds.has(f.id)).map(f => ({ f, name: checkName(f, t, v, ownByClaim), said: checkSaid(f), d: decisionParts(f.resolution), scene: bySceneCheck.get(f.id) || null })),
+  const offTT = (f) => tt && NOT_ON_TIKTOK.checks.includes(f?.check);
+  const checks = [...fs.filter(f => f.resolved && !ownIds.has(f.id)).filter(f => offTT(f) ? (left.checks++, false) : true).map(f => ({ f, name: checkName(f, t, v, ownByClaim), said: checkSaid(f), d: decisionParts(f.resolution), scene: bySceneCheck.get(f.id) || null })),
     ...approvalKeeps(doc, v, t, fs)];
   /* the "Look at this" checks still open on the approved version: they did not stop approval, and they go out as they are */
-  let looks = []; try { looks = (openLooks(t) || []).map(f => ({ f, name: checkName(f, t, v, ownByClaim), said: checkSaid(f, true) })); } catch (e) { console.warn('the checks to look at could not be read', e); }
+  let looks = []; try { looks = (openLooks(t) || []).filter(f => offTT(f) ? (left.looks++, false) : true).map(f => ({ f, name: checkName(f, t, v, ownByClaim), said: checkSaid(f, true) })); } catch (e) { console.warn('the checks to look at could not be read', e); }
   const watch = watchedWords(doc, v, t);
   const all = fields.flatMap(f => f.items.map(i => ({ ...i, f }))), W = checks.length, N = all.length + W + scenes.length, L = looks.length;
   if (!N && !L && !watch.words) return null;
@@ -458,7 +492,7 @@ export function ownWords(v, doc = store.get()) {
   const lines = mineG.flatMap(g => g.items.map(x => ({ main: `${noStop(x.main)}${x.who ? ` · ${x.who}` : ''}.`, note: x.note || '' })));
   const bad = all.some(i => i.state === 'open');
   const label = N ? `${N} ${N === 1 ? 'thing' : 'things'} on your word` : watch.unwatched ? 'Approved without watching' : L ? '' : 'About your approval';
-  const where = andWords(fields.map(f => f.k === 'cover' ? 'cover text' : f.k));
+  const where = andWords(fields.map(f => f.k === 'cover' ? 'cover text' : f.k === 'description' && tt ? 'caption' : f.k));
   /* compact places (Overview's rows): the same groups, counted the same way, apart with semicolons */
   const short = [all.length ? `${all.length} ${all.length === 1 ? 'line' : 'lines'} written by you in the ${where}` : '', W ? `${W} final ${W === 1 ? 'check' : 'checks'} ${how} by you` : '',
     scenes.length ? `words of ${scenes.length === 1 ? `scene ${scenes[0].n}` : `scenes ${andWords(scenes.map(x => String(x.n)))}`} changed by you` : '',
@@ -466,7 +500,8 @@ export function ownWords(v, doc = store.get()) {
   const words = groups.map(g => [g.k === 'watch' ? '' : `${g.head}.`, g.sub, ...g.items.map(i => `${noStop(i.main)}${i.who ? ` · ${i.who}` : ''}.${i.note ? ` ${i.note}` : ''}`)].filter(Boolean).join(' ')).join(' ').replace(/\s+/g, ' ').trim();
   /* scenes: every scene whose spoken words he changed (the dialog quotes each in full beside the title, cover and description),
    * listed in the "checks" group when it has a re-check of its own, in the "scenes" group otherwise */
-  return { label, tone: bad ? 'bad' : 'warn', N, looksN: L, groups, lead, lines, words, short, watch, fields, scenes: scenes0, checks, looks, whole: !!fields.find(f => f.k === 'title')?.whole, cover: fields.find(f => f.k === 'cover') || null };
+  return { label, tone: bad ? 'bad' : 'warn', N, looksN: L, groups, lead, lines, words, short, watch, fields, scenes: scenes0, checks, looks, whole: !!fields.find(f => f.k === 'title')?.whole, cover: fields.find(f => f.k === 'cover') || null,
+    platform: tt ? 'tiktok' : '', left };
 }
 /** Kept for older imports: the same as ownWords (it was the title only before R28). */
 export const titleOwn = ownWords;
@@ -486,10 +521,12 @@ export function titleOwnHtml(v, cls = 'row-s', doc = store.get(), { links = fals
   return `<span class="${esc(cls)} own-title" style="display:block"><span class="own-chips">${chips}</span>${o.groups.map(g => `<span class="own-group own-${g.k}">${head(g)}<span class="own-items" role="list">${g.items.map(x => row(x, g.k)).join('')}</span></span>`).join('')}</span>`;
 }
 /** R30: the approved take's open "needs you" checks, each named the way Publishing names every check, with the link to it in
- *  Studio: [{f, name, said, href}] ([] when none, or nothing is approved). The note on an approved take is Studio's "approval
+ *  Studio: [{f, name, said, href}] ([] when none, or nothing is approved). platform 'tiktok': only the checks about what a TikTok
+ *  post carries. The note on an approved take is Studio's "approval
  *  note", named with what changed. */
-export function approvedNeeds(v) {
-  const t = approvedTake(v), fs = approvedChecks(v); if (!t || !fs.length) return [];
+export function approvedNeeds(v, platform = '') {
+  /* R40: on TikTok only what a TikTok post carries can hold it: never the title, the cover or the title check (NOT_ON_TIKTOK) */
+  const t = approvedTake(v), fs = approvedChecks(v).filter(f => platform !== 'tiktok' || !NOT_ON_TIKTOK.checks.includes(f.check)); if (!t || !fs.length) return [];
   let st = []; try { st = ownLines(t, v) || []; } catch (e) { st = []; }
   const ownByClaim = new Map(st.filter(o => o.claimId).map(o => [o.claimId, o]));
   return fs.map(f => { const said = checkSaid(f);
@@ -522,7 +559,8 @@ export function videoTarget(doc, v) {
   const p = doc?.profile || {}, want = PLATFORMS.filter(x => (p.platforms?.length ? p.platforms : PLATFORMS).includes(x));
   const t = approvedTake(v), takeSec = t ? Math.round(takeSeconds(t)) : 0, takeLabel = t?.label || '';
   if (!isSent(v)) return { platforms: want, lengthSec: Number(p.lengthSec) || 45, fromAnswer: true, older: false, takeSec, takeLabel };
-  const js = (doc?.publishJobs || []).filter(j => j.videoId === v.id);
+  /* SCHEMA 5: a job only books a platform once it was sent (a job still in review, cancelled or failed books nothing) */
+  const js = (doc?.publishJobs || []).filter(j => j.videoId === v.id && JOB_BOOKED.includes(j.status));
   /* posted: only where there is a record of the post (a YouTube video id, or a live job); booked: where its jobs are */
   const posted = v.stage === 'published' ? PLATFORMS.filter(x => (x === 'youtube' && v.youtubeId) || js.some(j => (j.platform || 'youtube') === x && j.status === 'live')) : [];
   const jobs = js.map(j => j.platform || 'youtube');
@@ -546,7 +584,9 @@ export function olderWords(doc, tg) {
 /** One line: "TikTok · 15 s target · take A runs 49 s" (not sent yet) or "YouTube Shorts · 51 s" (booked or posted), with
  *  the older-setting note when it applies. Every screen that lists videos uses this, so they always agree. */
 export function videoFormat(v, doc = store.get()) {
-  const tg = videoTarget(doc, v), where = platformWords(tg.platforms);
+  /* R34: a sent video whose approved take still has a place to go (YouTube scheduled, TikTok not reviewed yet) names every place
+   * it goes (sendTargets), not only the one booked so far: "YouTube Shorts · 49 s" hid the TikTok still to do on the same row */
+  const tg = videoTarget(doc, v), where = platformWords(!tg.fromAnswer && approvedTake(v) ? sendTargets(doc, v) : tg.platforms);
   /* R28: a length he marked as fine in the final checks says so next to it, as Studio does, so "runs 49 s" against a 30 s
    * target never reads as an open problem on Publishing, Overview or Live */
   /* R29: with the reason he typed, as the approve dialog and the list of what goes out on his word give it */
@@ -560,6 +600,10 @@ export function videoFormat(v, doc = store.get()) {
 /* ---------- times: the owner's time zone, counted in calendar days ---------- */
 /** The owner's time zone in the words setup and Settings use: "US Central (Chicago)". A zone not on that list: its own name. */
 export const zoneWords = (doc = store.get()) => { const z = tz(doc); return ZONE_NAMES[z] || String(z).replace(/_/g, ' '); };
+/** R34: a line written by the publishing engine or the store names a time zone by its code ("America/Chicago"); every screen says
+ *  it in the words setup and Settings use ("US Central (Chicago)"). For activity rows and toasts. */
+const ZONE_CODE = /\b(?:Africa|America|Asia|Atlantic|Australia|Europe|Indian|Pacific)\/[A-Za-z_]+(?:\/[A-Za-z_]+)?\b/g;
+export const plainZones = (s) => String(s ?? '').replace(ZONE_CODE, z => ZONE_NAMES[z] || z.replace(/_/g, ' '));
 const ymdParts = (d, zone) => {
   const f = new Intl.DateTimeFormat('en-US', { timeZone: zone, year: 'numeric', month: 'numeric', day: 'numeric' }).formatToParts(d);
   const g = (t) => Number(f.find(x => x.type === t)?.value);
@@ -650,7 +694,15 @@ export function numbersHold(doc, snap = channelSnapshot(doc)) {
   if (!snap || snap.source === 'manual') return null;
   const list = snap.platform === 'all' ? PLATFORMS : [PLATFORMS.includes(snap.platform) ? snap.platform : 'youtube'];
   for (const p of list) {
-    const st = doc.connections?.[p]?.status || CONN.NONE;
+    const c = doc.connections?.[p] || {}, st = c.status || CONN.NONE;
+    /* R34: connected, but to another channel than the one these numbers are from ("Second Channel (demo)" connected, Pocket
+     * Physics' numbers shown under it): they are not this channel's and cannot refresh, so "Up to date" would be false */
+    const sc = p === 'youtube' ? snapChannel(snap) : null;
+    if (st === CONN.OK && sc && sc.id && c.channelId && c.channelId !== sc.id) {
+      const since = (doc.audit || []).filter(e => e.target === p && /^connection\.(connected|update)$/.test(e.action) && e.detail === c.account).map(e => e.at).sort().pop() || null;
+      return { provider: p, name: PROVIDER_WORDS[p] || p, status: 'other', other: true, owner: sc.title, now: c.account || 'another channel',
+        words: `${PROVIDER_WORDS[p] || p} is connected to ${c.account || 'another channel'}, not ${sc.title}`, gone: `was connected to ${c.account || 'another channel'}`, since, before: !!since && !!snap.fetchedAt && snap.fetchedAt <= since };
+    }
     if (st === CONN.OK || st === CONN.TESTING) continue;
     const name = PROVIDER_WORDS[p] || p;
     const since = (doc.audit || []).filter(e => e.target === p && /^connection\.(not_connected|skipped|expired|error)$/.test(e.action)).map(e => e.at).sort().pop() || null;
@@ -658,32 +710,651 @@ export function numbersHold(doc, snap = channelSnapshot(doc)) {
   }
   return null;
 }
+/** R34: whose numbers a snapshot holds: {id, title}, from the snapshot itself; the demo's own snapshots saved before R34 have no
+ *  channel on them and are the demo channel's. null when it is not recorded. */
+export function snapChannel(snap) {
+  if (!snap) return null;
+  if (snap.channelId) return { id: snap.channelId, title: snap.account || 'another channel' };
+  return snap.source === 'demo' ? { id: DEMO_CHANNEL.id, title: DEMO_CHANNEL.title } : null;
+}
 /** One sentence for a page showing the held numbers: "YouTube is not connected, so these numbers cannot refresh. They were last
  *  refreshed Mon 7 Dec, 1:12 pm (3 hours ago), before YouTube was disconnected (5 minutes ago)." */
 export function holdParts(doc, h, snap = channelSnapshot(doc)) {
   if (!h) return ['', ''];
   const at = snap?.fetchedAt;
+  if (h.other) return [`These are ${h.owner}'s numbers, and ${h.name} is now connected to ${h.now}, so they cannot refresh.`,
+    `${at ? `They were last refreshed ${when(at, doc)} (${relTime(at, doc)}). ` : ''}Tubeline has no numbers for ${h.now}${doc.mode === 'demo' ? ' in the demo' : ' yet'}. These stay as they are until you connect ${h.owner} again.`];
   return [`${h.words}, so these numbers cannot refresh.`, `${at ? `They were last refreshed ${when(at, doc)} (${relTime(at, doc)})${h.before ? `, before ${h.name} ${h.gone} (${relTime(h.since, doc)})` : ''}. ` : ''}They stay as they are until you connect ${h.name} again.`];
 }
 export const holdSentence = (doc, h, snap) => holdParts(doc, h, snap).join(' ').trim();
 /** The owner confirmed the connected YouTube channel is the one to upload to (same test as Setup and Settings). */
 export const ytConfirmed = (doc) => { const y = doc.connections?.youtube; return !!y && y.status === CONN.OK && !!y.channelId && y.verifiedChannelId === y.channelId; };
+/** R34: WHO confirmed the connected YouTube channel, from the activity list (the rule Publishing uses): {by: 'owner' (he pressed
+ *  "Yes, this is my channel" in setup or Settings), 'example' (the demo's example data starts with it confirmed, and he has not
+ *  confirmed it himself), 'unknown' (confirmed, no record of who) or '' (not confirmed), at}. Every screen that says the channel
+ *  is confirmed says by whom, so "the channel you confirmed" is never said of the example data's mark. */
+export function ytConfirmedBy(doc) {
+  if (!ytConfirmed(doc)) return { by: '', at: null };
+  const e = [...(doc.audit || [])].reverse().find(x => x.target === 'youtube' && /^connection\.(un)?verify$/.test(x.action || ''));
+  if (e && e.action === 'connection.verify' && e.actor === 'owner') return { by: 'owner', at: e.at };
+  return { by: doc.mode === 'demo' || doc.connections?.youtube?.demo ? 'example' : 'unknown', at: null };
+}
+/** The confirmed channel in a sentence: "Pocket Physics (demo), the channel you confirmed" or "…, marked as the right channel in
+ *  the demo's example data (not by you)". */
+export function confirmedChannelWords(doc) {
+  const y = doc.connections?.youtube || {}, c = ytConfirmedBy(doc), acc = y.account || 'your channel';
+  return c.by === 'owner' ? `${acc}, the channel you confirmed` : c.by === 'example' ? `${acc}, marked as the right channel in the demo's example data (not by you)` : c.by ? `${acc}, the confirmed channel` : acc;
+}
 /** Why nothing can go to YouTube right now, in plain words, or '' when uploads may go. Setup and Settings promise
- * "nothing uploads until you confirm it", so every upload status must agree with that. */
-export function uploadHold(doc) {
-  const y = doc.connections?.youtube;
-  if (!y || y.status !== CONN.OK) return 'YouTube is not connected';
+ * "nothing uploads until you confirm it", so every upload status must agree with that.
+ * Wave 4: with a video, its YouTube publish job is read too, so this says what Publishing says for that video: a job already
+ * on YouTube (scheduled, uploaded privately, live, being sent) is held by nothing here (YouTube releases a scheduled video
+ * itself), and a job Publishing holds gives its own reason (a different channel, automation paused…). Without a video: the
+ * connection and the channel only, the same reasons Publishing's account items give. */
+export function uploadHold(doc, v = null) {
+  const y = doc.connections?.youtube, j = v ? jobFor(doc, v, 'youtube') : null;
+  if (j && JOB_BOOKED.includes(j.status)) return '';
+  if (!y || y.status !== CONN.OK) return y?.status === CONN.EXPIRED ? 'YouTube sign-in expired' : y?.status === CONN.ERROR ? 'YouTube connection has a problem' : 'YouTube is not connected';
   if (!ytConfirmed(doc)) return 'Channel not confirmed';
-  return '';
+  return j ? jobHold(doc, j) : '';
 }
 /** Videos waiting to go out (scheduled or approved, not yet published). */
 export const waitingUploads = (doc) => (doc.videos || []).filter(v => ['scheduled', 'approved'].includes(v.stage));
+/** The soonest YouTube release (kept for older callers): from the publish jobs, else a video's own release time. */
 export function nextUpload(doc) {
-  const now = Date.now();
-  const list = (doc.videos || []).filter(v => v.scheduledFor && new Date(v.scheduledFor) > now).sort((a, b) => new Date(a.scheduledFor) - new Date(b.scheduledFor));
+  const y = nextUploads(doc).find(u => u.p === 'youtube' && u.kind === 'scheduled');
+  if (y) return { video: y.video, job: y.job, at: y.at, visibility: y.job?.visibility || 'private' };
+  const now = Date.now(), list = (doc.videos || []).filter(v => v.stage === 'scheduled' && v.scheduledFor && new Date(v.scheduledFor) > now).sort((a, b) => new Date(a.scheduledFor) - new Date(b.scheduledFor));
   const v = list[0]; if (!v) return null;
-  const job = (doc.publishJobs || []).find(j => j.videoId === v.id) || null;
+  const job = jobFor(doc, v, 'youtube');
   return { video: v, job, at: v.scheduledFor, visibility: job?.visibility || 'private' };
+}
+
+/* ---------- Wave 4: publish jobs (contracts SCHEMA 5), read the same way on every screen ----------
+ * One job per video per platform (a new approved version makes a new one; a sent job stays as history). Overview, the top bar,
+ * Studio's approved take and Settings > Automation read a job's state through these, so they say what Publishing says. */
+/** A job's status in words, with its chip colour. */
+export const PUB_WORDS = {
+  review: ['In review, not sent', 'warn'], ready: ['Ready to send', 'info'], uploading: ['Uploading', 'info'], processing: ['Processing', 'info'],
+  scheduled: ['Scheduled', 'ok'], live: ['Live', 'ok'], private_done: ['Uploaded privately', 'ok'], phone: ['Waiting for you to post it from your phone', 'warn'],
+  failed: ['Failed', 'bad'], uncertain: ['Checking whether it arrived', 'warn'], missed: ['Missed', 'bad'], cancelled: ['Cancelled', 'idle'], held: ['On hold', 'warn']
+};
+/** Sent: the job left Tubeline (or is leaving), so it books its platform and nothing here holds it any more. */
+const JOB_BOOKED = ['uploading', 'processing', 'scheduled', 'live', 'private_done', 'phone', 'uncertain'];
+/** Things on Publishing that need the owner before anything else happens to that job. */
+const JOB_PROBLEM = ['uncertain', 'failed', 'held', 'missed'];
+const jobTime = (j) => j.updatedAt || j.createdAt || '';
+/** The job that counts for a video on one platform: the one for the approved take and version if there is one, else the newest
+ *  that is not cancelled. `v` is a video or a video id. */
+export function jobFor(doc, v, p) {
+  const id = typeof v === 'string' ? v : v?.id;
+  const js = (doc?.publishJobs || []).filter(j => j.videoId === id && (j.platform || 'youtube') === p && j.status !== 'cancelled');
+  if (!js.length) return null;
+  const t = typeof v === 'object' ? approvedTake(v) : null, key = t ? `${id}:${p}:${t.id}:v${t.version}` : '';
+  return (key && js.find(j => j.idempotencyKey === key)) || js.slice().sort((a, b) => (jobTime(a) < jobTime(b) ? 1 : -1))[0];
+}
+/** The places an approved take goes, for its "Review and send" links: where the video was meant to go when it was made
+ *  (video.platforms; for a video not sent anywhere yet, the owner's answer now), plus any place a job was already sent to.
+ *  Unlike videoTarget, a place still to do stays listed after another one was sent (YouTube scheduled, TikTok not yet). */
+export function sendTargets(doc, v) {
+  const booked = (doc?.publishJobs || []).filter(j => j.videoId === v?.id && [...JOB_BOOKED, 'live'].includes(j.status)).map(j => j.platform || 'youtube');
+  const want = isSent(v) ? (v.platforms || []) : videoTarget(doc, v).platforms;
+  const l = PLATFORMS.filter(p => want.includes(p) || booked.includes(p));
+  return l.length ? l : videoTarget(doc, v).platforms;
+}
+/** Does this job send the take and version that is approved now? */
+export const jobIsCurrent = (v, j) => { const t = approvedTake(v); return !!t && !!j && j.variantId === t.id && Number(j.version) === Number(t.version); };
+/** R38: why the take and version an upload was set up for is no longer the approved one, from what really happened, in order
+ *  (publish-demo.js approvalStory: the engine's warning, its "Live" entry and the review say the same). '' while it still is. */
+export function approvalGoneWords(doc, j) { try { return PUB.approvalGone(doc, j) || ''; } catch (e) { console.warn('why the approval changed could not be read', e); return ''; } }
+/** The unresolved blocking item that holds a job (Publishing's own reason), or null. */
+const holdItem = (j) => (j?.reviewItems || []).find(r => r.severity === 'block' && !r.resolved && (r.kind === 'account' || r.kind === 'automation')) || null;
+/** Why this job cannot be sent now, in Publishing's words ('' when nothing holds it): its own hold, else a different channel or
+ *  account than the one it was set up for (wrong-channel protection; Publishing's review says the same once it has run). */
+export function jobHold(doc, j) {
+  if (!j || JOB_BOOKED.includes(j.status) || ['live', 'cancelled'].includes(j.status)) return '';
+  if (j.status === 'held') return j.holdReason || holdItem(j)?.message || 'On hold';
+  const c = doc.connections?.[j.platform || 'youtube'];
+  if (c && c.status === CONN.OK && j.channelId && c.channelId && j.channelId !== c.channelId)
+    return `This was set up for ${j.account || 'another account'}. ${PROVIDER_WORDS[j.platform] || 'It'} is now connected to ${c.account || 'a different one'}.`;
+  return '';
+}
+/** Jobs Publishing holds because of the account (sign-in, the wrong channel or account, a channel not confirmed), for one
+ *  platform. The top bar reads these, so its connection chips agree with Publishing. */
+export function accountHolds(doc, p) {
+  return (doc?.publishJobs || []).filter(j => (j.platform || 'youtube') === p && PUB_OPEN.includes(j.status)).map(j => {
+    const it = j.status === 'held' ? holdItem(j) : null, why = jobHold(doc, j);
+    return (it && it.kind === 'account') || (j.status !== 'held' && why) || (j.status === 'held' && !it && why) ? { job: j, why } : null;
+  }).filter(Boolean);
+}
+/** Everything on Publishing that waits for the owner: problems first (not sure it arrived, failed, on hold, missed), then
+ *  TikTok posts waiting to be posted from his phone. */
+export function publishProblems(doc) {
+  const rank = (j) => JOB_PROBLEM.includes(j.status) ? JOB_PROBLEM.indexOf(j.status) : 9;
+  return (doc?.publishJobs || []).filter(j => (JOB_PROBLEM.includes(j.status) || j.status === 'phone') && (doc.videos || []).some(v => v.id === j.videoId))
+    .sort((a, b) => rank(a) - rank(b) || (jobTime(a) < jobTime(b) ? 1 : -1));
+}
+/** Where the approved take stands on one platform, in short words for lists ("not reviewed yet", "2 items need you in its
+ *  review", "ready to send", "on hold: …", "scheduled", …). Only a job for the approved take and version counts. */
+/** R36: what the engine's one record (platformRecord) adds to a job's short words: how many copies reached YouTube, and any copy
+ *  left behind ('' when it simply reached it once). */
+function recMore(doc, j) { return copiesMore(PUB.platformRecord(doc, j.videoId).entries.find(x => x.jobId === j.id)); }
+/** R37: the same counts as platformRecord's short words ("; 2 copies on YouTube; 1 copy YouTube could not process is still in
+ *  YouTube Studio"), read from its own fields (copies, leftovers with their attempt and take), but saying which copy is which:
+ *  "; 2 copies reached YouTube: the one from attempt 2, which YouTube processed, and the copy from attempt 1 that YouTube could
+ *  not process (still in YouTube Studio)".
+ *  Publishing names the copies the same way (attempt numbers). '' when it simply reached the platform once. */
+export function copiesMore(rec) {
+  if (!rec) return '';
+  const P = (rec.platform || 'youtube') === 'tiktok' ? 'TikTok' : 'YouTube', left = rec.leftovers || [];
+  const att = (xs) => xs.length === 1 ? `the copy from attempt ${xs[0].attempt}` : `the copies from attempts ${andWords(xs.map(x => String(x.attempt)))}`;
+  const own = (x) => x.label === rec.name || (String(x.version) === String(rec.version) && !/^Take /.test(x.label || ''));
+  const mine = left.filter(own), good = Math.max(0, (rec.copies || 0) - mine.length), out = [];
+  const where = (xs) => `that YouTube could not process${xs.length === 1 ? ' is' : ' are'} still in YouTube Studio`;
+  const last = Number(rec.job?.attempts) || 0, okAt = good === 1 && last && mine.every(x => Number(x.attempt) < last) ? last : 0;
+  if (rec.copies > 1 && mine.length && good) out.push(`${rec.copies} copies reached ${P}: ${okAt ? `the one from attempt ${okAt}, which YouTube processed` : good === 1 ? 'this one' : `${good} it processed`}, and ${att(mine)} that YouTube could not process (still in YouTube Studio)`);
+  else if (rec.copies > 1) out.push(`${rec.copies} copies on ${P}`);
+  else if (mine.length) out.push(`${att(mine)} ${where(mine)}`);
+  if (rec.copies > 1 && mine.length && !good) out.push(`${att(mine)} ${where(mine)}`);
+  const older = new Map(); for (const x of left) if (!own(x)) older.set(x.label, [...(older.get(x.label) || []), x]);
+  for (const [lab, xs] of older) out.push(`${lowFirst(lab)}: ${att(xs)} ${where(xs)}`);
+  return out.length ? `; ${out.join('; ')}` : '';
+}
+/** R38: why the YouTube connection holds an approved take whose review is not opened yet, as a clause ('' when nothing holds
+ *  it): the same three cases Publishing's line shows as "On hold" with its fix, so no screen says "Review and send" for a place
+ *  Publishing shows on hold. {why, label} or null. TikTok's phone route needs no connection, so TikTok is never held here. */
+export function connHoldNow(doc, p) {
+  if (p !== 'youtube') return null;
+  const c = doc?.connections?.youtube || {};
+  if (c.status === CONN.EXPIRED) return { why: 'your YouTube sign-in has expired', label: 'Sign in again', fix: 'sign in again' };
+  if (c.status !== CONN.OK) return { why: c.status === CONN.ERROR ? 'the YouTube connection has a problem' : 'YouTube is not connected', label: 'Reconnect YouTube', fix: 'connect YouTube again' };
+  if (!ytConfirmed(doc)) return { why: `you have not confirmed ${c.account || 'the connected channel'} as the channel to upload to`, label: 'Confirm the channel', fix: 'confirm the channel' };
+  return null;
+}
+export function jobStateWords(doc, v, p) {
+  const j0 = jobFor(doc, v, p), j = jobIsCurrent(v, j0) ? j0 : null;
+  if (!j) { const h = connHoldNow(doc, p); return h ? `on hold: ${h.why}, so nothing can be sent there yet` : 'not reviewed yet'; }
+  if (j.status === 'held') return `on hold: ${inSentence(noStop(jobHold(doc, j)))}`;
+  const open = PUB.needsYou(j, doc).length;   // R36: the one count every screen shows
+  if (j.status === 'review') return open ? `${open} ${open === 1 ? 'item needs' : 'items need'} you in its review` : 'in review';
+  const hold = jobHold(doc, j); if (hold) return `on hold: ${inSentence(noStop(hold))}`;
+  /* R34: a sent one in the words Publishing and the lists use ("marked as posted from your phone", "scheduled for …, private
+   * until then"), never a bare "live (demo)" for a TikTok post he made from his phone */
+  if (OUT_NOW.includes(j.status)) return outShort(doc, j) + recMore(doc, j);   // R36: with the copies the record counts
+  return (PUB_WORDS[j.status] || [j.status])[0].toLowerCase() + (j.demo && JOB_BOOKED.includes(j.status) ? ' (demo)' : '');
+}
+/** R38: where the APPROVED take and version stands on each place it goes, from the engine's one record and decision
+ *  (publish-demo.js approvedPlaces, platformRecord, automationPlanFor, needsYou): [{p, name, state, entry, job, needs, words}].
+ *  Studio's summary, Overview's cards, Uploads this week and Needs your attention read it, so a copy that was sent and failed is
+ *  never called "not sent yet" or "sent only once you confirm it". state: 'done' (on the platform, or ready for his phone) |
+ *  'going' (being sent, or being checked) | 'failed' (sent, and it failed: it goes again only when he presses Try again) |
+ *  'missed' (the time passed with nothing sent) | 'auto' (automation has the YouTube upload) | 'todo' (his to review and send).
+ *  needs: how many things in its open review need him (needsYou, the one count). words: the end of a sentence after the place's
+ *  name ("version 1 was sent by you and failed: the upload did not arrive"; otherwise jobStateWords). */
+export function approvedPlaceStates(doc, v) {
+  const t = approvedTake(v); if (!t) return [];
+  const tg = sendTargets(doc, v), pl = PUB.approvedPlaces(doc, v.id, tg), rec = PUB.platformRecord(doc, v.id).entries;
+  return tg.map(p => {
+    const es = rec.filter(e => e.platform === p && e.takeId === t.id && e.version === t.version && e.status !== 'cancelled'), e = es[es.length - 1] || null;
+    const j0 = jobFor(doc, v, p), job = jobIsCurrent(v, j0) ? j0 : null;
+    const state = pl.done.includes(p) ? 'done' : pl.going.includes(p) ? 'going' : e?.status === 'failed' ? 'failed' : e?.status === 'missed' ? 'missed'
+      : p === 'youtube' && pl.autoYT ? 'auto' : 'todo';
+    const needs = job && PUB_OPEN.includes(job.status) ? PUB.needsYou(job, doc).length : 0;
+    const why = e ? noStop(String(e.statusWords || '').replace(/^(failed|missed)(: )?/, '')) : '';
+    const words = state === 'failed' ? `version ${t.version} was sent ${e.whoWords} and failed${why ? `: ${inSentence(why)}` : ''}`
+      : state === 'missed' ? `the time for version ${t.version} passed with nothing sent` : jobStateWords(doc, v, p);
+    return { p, name: PLATFORM_NAMES[p], state, entry: e, job, needs, words };
+  });
+}
+/** R38: one sentence for a place where the approved version was sent and failed, or was missed: what happened, and that nothing
+ *  goes again on its own. '' for any other state. */
+/** R38: what happens next to a place whose approved version was sent and failed (or whose time passed), as a sentence; ''. */
+export const placeProblemNext = (x) => x?.state === 'missed' ? 'Tubeline never posts late on its own: decide on Publishing.'
+  : x?.state === 'failed' ? 'It is not sent again until you press Try again on Publishing.' : '';
+export function placeProblemWords(x) {
+  if (!x || !['failed', 'missed'].includes(x.state)) return '';
+  return `${x.name}: ${x.words}. ${placeProblemNext(x)}`;
+}
+/** Was this job (or this activity event) the work of automation? */
+export const isAutoJob = (j) => !!j?.auto;
+/** The next upload on each platform, from the publish jobs: [{p, name, kind, at, job, video, hold}] in PLATFORMS order;
+ *  kind '' (and no job) when nothing is planned there.
+ *  kind: 'moving' (being sent now), 'phone' (waiting for him to post it from his phone; `at` is his reminder time, if set),
+ *  'scheduled' (on YouTube as Private; YouTube makes it public at `at`), 'planned' (not sent yet; a time is set in its review). */
+export function nextUploads(doc, now = Date.now()) {
+  const vOf = (j) => (doc.videos || []).find(v => v.id === j.videoId);
+  return PLATFORMS.map(p => {
+    const c = (doc.publishJobs || []).filter(j => (j.platform || 'youtube') === p && vOf(j)).map(j => {
+      const future = j.publishAt && new Date(j.publishAt) > now;
+      if (PUB_MOVING.includes(j.status) || j.status === 'uncertain') return { kind: 'moving', rank: 0, at: j.publishAt || j.sentAt || null, job: j };
+      if (j.status === 'phone') return { kind: 'phone', rank: 1, at: j.publishAt || null, job: j };
+      if (j.status === 'scheduled' && future) return { kind: 'scheduled', rank: 2, at: j.publishAt, job: j };
+      if (PUB_OPEN.includes(j.status) && future) return { kind: 'planned', rank: 2, at: j.publishAt, job: j };
+      return null;
+    }).filter(Boolean).sort((a, b) => a.rank - b.rank || ((a.at || '') < (b.at || '') ? -1 : 1))[0];
+    /* an older record with a release time and no job (before Wave 4) */
+    const old = !c && p === 'youtube' ? (doc.videos || []).filter(v => v.stage === 'scheduled' && v.scheduledFor && new Date(v.scheduledFor) > now && !jobFor(doc, v, 'youtube')).sort((a, b) => (a.scheduledFor < b.scheduledFor ? -1 : 1))[0] : null;
+    if (old) return { p, name: PLATFORM_NAMES[p], kind: 'scheduled', at: old.scheduledFor, job: null, video: old, hold: '' };
+    if (!c) return { p, name: PLATFORM_NAMES[p], kind: '', at: null, job: null, video: null, hold: '' };
+    return { p, name: PLATFORM_NAMES[p], kind: c.kind, at: c.at, job: c.job, video: vOf(c.job), hold: jobHold(doc, c.job) };
+  });
+}
+
+/* ---------- R32: an upload already set up is described by its OWN take and version ----------
+ * Approving a newer version (or another take) makes a new job; an upload already scheduled, uploaded or waiting for his phone
+ * stays the earlier one, with its own title, description, cover and the lines that went out on his word. Overview's cards, the
+ * Production queue, Uploads this week, Needs your attention and Studio's approve area read it through these, so none of them
+ * shows the take approved now as if it were the one on YouTube or TikTok, or says "nothing is sent" while an earlier one is. */
+/** TikTok's rule for apps it has not approved, in the words Publishing uses (docs/PROVIDERS.md 4b, TikTok's own pages). */
+export const TIKTOK_APP_RULE = 'TikTok lets apps it has not approved post only as “Only you”, and only to private accounts.';
+/** Statuses where something of this video left Tubeline, or waits for him to post it from his phone. */
+const OUT_NOW = ['uploading', 'processing', 'scheduled', 'live', 'private_done', 'phone', 'uncertain'];
+/** Statuses that still change by themselves or wait for him (a release to come, a send under way, his phone). */
+const OUT_GOING = ['uploading', 'processing', 'scheduled', 'phone', 'uncertain'];
+/** The take a publish job was set up for (null for a demo record with no take). */
+export const jobTake = (v, j) => (j?.variantId && (v?.variants || []).find(t => t.id === j.variantId)) || null;
+/** "Take A, version 2" for a job ('' for a demo record with no take). */
+export const jobVersionWords = (v, j) => { const t = jobTake(v, j); return t ? `Take ${t.label}, version ${j.version}` : ''; };
+/** An earlier upload named next to the take approved now: "Version 2" (the same take), "Take B, version 1" (another take). */
+export function earlierName(v, j) {
+  const t = jobTake(v, j), ap = approvedTake(v);
+  return !t ? 'An earlier upload' : ap && ap.id === t.id ? `Version ${j.version}` : `Take ${t.label}, version ${j.version}`;
+}
+/** Where one sent job stands, as the end of a sentence that starts with its name ("Version 2 is scheduled on YouTube Shorts…"). */
+export function outWords(doc, j) {
+  const p = j.platform || 'youtube', name = PLATFORM_NAMES[p], D = j.demo ? ' (demo)' : '';
+  switch (j.status) {
+    case 'scheduled': return `is scheduled on ${name}${D}: private now, and YouTube makes it public by itself at ${when(j.publishAt, doc)}, ${zoneWords(doc)} time`;
+    case 'live': return p === 'tiktok' ? (j.action === 'phone' ? 'was marked as posted on TikTok from your phone' : j.action === 'private_post' ? `is posted on TikTok as Only you${D}` : `is posted on TikTok${D}`) : `is live on ${name}${D}`;
+    case 'private_done': return `is on ${name} as Private${D}${j.cancelledAt ? ': you kept it private' : ''}`;
+    case 'phone': return 'is ready for you to post on TikTok from your phone (nothing was sent to TikTok)';
+    case 'uploading': case 'processing': return `is being sent to ${name}${D}`;
+    case 'uncertain': return `may have reached ${name}${D}: Tubeline is checking your channel`;
+  }
+  return `is ${(PUB_WORDS[j.status] || [j.status])[0].toLowerCase()}`;
+}
+/** The same in short words for lists ("scheduled for Tue, Dec 8, 9:00 AM, private until then"). */
+export function outShort(doc, j) {
+  const p = j.platform || 'youtube', D = j.demo ? ' (demo)' : '';
+  switch (j.status) {
+    case 'scheduled': return `scheduled for ${when(j.publishAt, doc)}, private until then${D}`;
+    case 'live': return p === 'tiktok' && j.action === 'phone' ? 'marked as posted from your phone' : p === 'tiktok' && j.action === 'private_post' ? `posted as Only you${D}` : `live${D}`;
+    case 'private_done': return `uploaded as Private${j.cancelledAt ? ', release cancelled by you' : ''}${D}`;
+    case 'phone': return 'waiting for you to post it from your phone';
+    case 'uploading': case 'processing': return `being sent now${D}`;
+    case 'uncertain': return `checking whether it arrived${D}`;
+  }
+  return (PUB_WORDS[j.status] || [j.status])[0].toLowerCase();
+}
+/** Every upload of this video that left Tubeline or waits for his phone: [{j, p, cur, name, words, short, going}] in PLATFORMS
+ *  order, newest first within a platform. cur: it is the take and version approved now. */
+export function jobsOut(doc, v) {
+  if (!v) return [];
+  const recs = PUB.platformRecord(doc, v.id).entries;
+  return (doc?.publishJobs || []).filter(j => j.videoId === v.id && OUT_NOW.includes(j.status))
+    .sort((a, b) => PLATFORMS.indexOf(a.platform || 'youtube') - PLATFORMS.indexOf(b.platform || 'youtube') || (jobTime(a) < jobTime(b) ? 1 : -1))
+    .map(j => { const cur = jobIsCurrent(v, j), st = uploadStory(j, v), rec = recs.find(e => e.jobId === j.id) || null;
+      /* R35: how many times it reached the platform, and any copy YouTube could not process that is still there ('' when it
+       * simply reached it once), so no list reads as if one clean copy went out. R36: the short words carry it too, from the
+       * engine's one record (platformRecord), so Overview's queue and Studio's lines never say only "uploaded as Private" */
+      const more = copiesMore(rec);
+      return { j, p: j.platform || 'youtube', cur, rec, name: cur ? '' : earlierName(v, j), words: outWords(doc, j), short: outShort(doc, j) + more, going: OUT_GOING.includes(j.status), story: st && !st.clean ? st.words : '' }; });
+}
+/** Uploads of an earlier version or another take (not the one approved now; demo records with no take left out). */
+export const earlierOut = (doc, v) => jobsOut(doc, v).filter(x => !x.cur && jobTake(v, x.j));
+/** One sentence per earlier upload: "Version 2 is scheduled on YouTube Shorts: …". */
+export const earlierSentences = (doc, v) => earlierOut(doc, v).map(x => `${x.name} ${x.words}.${x.story ? ` ${x.story}` : ''}`);
+/** Something of this video still changes by itself or waits for him (Overview keeps it in the Production queue). */
+export const stillGoing = (doc, v) => (doc?.publishJobs || []).some(j => j.videoId === v?.id && [...OUT_GOING, ...PUB_OPEN, 'failed', 'missed'].includes(j.status));
+/** One line per place, for lists: "YouTube Shorts: version 4: not reviewed yet; version 2: scheduled for …, private until then".
+ *  The approved version first (in Publishing's words), then every earlier upload there. Places come from sendTargets, plus any
+ *  place an upload went; with nothing approved, only places where something went. */
+export function placeLines(doc, v) {
+  const out = jobsOut(doc, v), t = approvedTake(v);
+  const ps = PLATFORMS.filter(p => (t && sendTargets(doc, v).includes(p)) || out.some(x => x.p === p));
+  return ps.map(p => {
+    const mine = out.filter(x => x.p === p), cur = mine.find(x => x.cur), old = mine.filter(x => !x.cur), tag = old.length && t ? `version ${t.version}: ` : '';
+    const parts = [];
+    if (t) parts.push(tag + (cur ? cur.short : jobStateWords(doc, v, p)));
+    for (const o of old) parts.push(`${jobTake(v, o.j) ? lowFirst(o.name) + ': ' : ''}${o.short}`);
+    return { p, words: `${PLATFORM_NAMES[p]}: ${parts.join('; ') || 'nothing set up'}`, going: mine.some(x => x.going) };
+  });
+}
+/** The cover next to a publish job: the take's own cover as it was for that version, drawn by the player as Studio draws it.
+ *  The cover is drawn from its cover text (and the title, when it has none): if either changed after that version, the earlier
+ *  cover is not kept, and a labelled tile says so instead of showing the newer one. A demo record has the placeholder. */
+export function jobCover(v, j, cls = '', tile = '') {
+  if (!j || jobIsCurrent(v, j)) return videoCover(v, cls, tile);
+  const t = jobTake(v, j); if (!t) return decorThumb(v?.thumb, v?.title || '', cls, tile);
+  const ver = Number(j.version), later = (t.history || []).filter(h => Number(h.version) > ver);
+  const known = Number(t.version) === ver || later.some(h => Number(h.version) === ver + 1);
+  const changed = !known || later.some(h => /cover text/.test(h.what || '') || (!String(t.thumbnail?.text || '').trim() && /\btitle\b/.test(h.what || '')));
+  if (!changed) return `<span class="thumb cover ${esc(cls)}" aria-hidden="true">${thumbnailSvg(t).replace(/ role="img"/, '').replace(/ aria-label="[^"]*"/, ' focusable="false"')}</span>`;
+  return decorThumb('', '', cls).replace('<span>No cover yet</span>', `<span>Cover of version ${ver}: changed since, not kept</span>`);
+}
+/** Where a job's cover comes from, in words (next to the larger cover). */
+export function jobCoverWords(v, j) {
+  if (!j || jobIsCurrent(v, j)) return coverWords(v);
+  const t = jobTake(v, j); if (!t) return 'Placeholder, not a real cover: this demo video has no takes in Tubeline';
+  return `Cover of take ${t.label}, version ${j.version}, as it was sent`;
+}
+/** What went out on his word with one sent job, read from the job's own review as it stood when it was sent (sent jobs are frozen):
+ *  the lines he wrote (with what he decided, here or in Studio), the Studio checks he let through, and what was still open to
+ *  look at. {N, L, label, items, looks, short} or null. For the version approved now, ownWords says it from the take itself. */
+export function jobOnWord(doc, v, j) {
+  if (!j) return null;
+  const items = [], looks = [], reason = /\s(Your reason: “[\s\S]*”|No reason was kept\.)$/;
+  /* R39: a TikTok post carries no title and no cover text (NOT_ON_TIKTOK): the review's items about them are not on his word there */
+  const tt = (j.platform || 'youtube') === 'tiktok', tk = tt ? jobTake(v, j) : null;
+  const offTT = (id, m) => tt && ((id.startsWith('own-') && /^The (title|cover text)\b/.test(m)) || id === 'title-same'
+    || (id.startsWith('claims-') && NOT_ON_TIKTOK.checks.includes((tk?.findings || []).find(f => ('claims-' + f.id).slice(0, 80) === id)?.check)));
+  for (const r of j.reviewItems || []) {
+    const id = String(r.id || ''), m = String(r.message || '');
+    if (offTT(id, m)) continue;
+    if (id.startsWith('own-') && r.severity === 'block') {
+      const main = m.replace(PUB.OWN_LINE, '').trim(), res = String(r.resolution || '');
+      if (!r.resolved) items.push({ main, who: 'Not dealt with', note: '' });
+      else if (/^Source: /.test(res)) items.push({ main, who: 'Source added by you on Publishing', note: `“${clipT(res.replace(/^Source: /, ''), 120)}”. Tubeline does not open it.` });
+      else items.push({ main, who: 'Marked as fine by you on Publishing', note: `Your reason: “${clipT(res, 160)}”` });
+    } else if (id.startsWith('own-') && r.severity === 'info') {
+      const k = [' You wrote this line. ', ' You dealt with it in Studio', ' You added a source'].map(s => m.indexOf(s)).filter(i => i > 0).sort((a, b) => a - b)[0] ?? -1;
+      const main = k > 0 ? m.slice(0, k) : m, rest = k > 0 ? m.slice(k).replace(/^ You wrote this line\. /, '').trim() : '';
+      const d = /^You dealt with it in Studio: ([^.]*)\.\s*([\s\S]*)$/.exec(rest);
+      items.push(/^You added a source/.test(rest) ? { main, who: 'Source added by you in Studio', note: 'Tubeline does not open it.' }
+        : d ? { main, who: `${capFirst(d[1])} in Studio`, note: d[2] } : { main, who: 'Written by you', note: rest });
+    } else if (id.startsWith('claims-') && r.severity === 'info') {
+      const h = /^([^:]*? by you in Studio): ([\s\S]*)$/.exec(m); if (!h) continue;
+      const rm = reason.exec(h[2]); items.push({ main: rm ? h[2].slice(0, rm.index) : h[2], who: h[1], note: rm ? rm[1] : '' });
+    } else if (id.startsWith('claims-') && r.severity === 'warn') looks.push({ main: m.replace(/^To look at in Studio: /, ''), who: 'Still open when it was set up', note: '' });
+    /* R40: the title another upload has, which he marked as fine once, in Studio or on Publishing (one decision for both) */
+    else if (id === 'title-same' && r.severity === 'info' && r.resolved) items.push({ main: m, who: 'Marked as fine by you', note: r.resolution ? `Your reason: “${clipT(r.resolution, 160)}”` : 'No reason was kept.' });
+    else if (r.canMarkFine && r.resolved) items.push({ main: m, who: 'Marked as fine by you on Publishing', note: `Your reason: “${clipT(r.resolution, 160)}”` });
+  }
+  const N = items.length, L = looks.length; if (!N && !L) return null;
+  const label = N ? `${N} ${N === 1 ? 'thing' : 'things'} on your word` : '';
+  /* R35: Overview puts "on your word:" before this, so it is not said twice ("on your word: 2 things on your word in version 1") */
+  const short = [N ? `${N} ${N === 1 ? 'thing' : 'things'} in version ${j.version}` : '', L ? `${L} still open when it was set up` : ''].filter(Boolean).join('; ');
+  return { N, L, label, items, looks, short };
+}
+/** jobOnWord as a block under a title (Overview's Next upload), in the same look as titleOwnHtml. '' when nothing. */
+export function jobOnWordHtml(doc, v, j, cls = 'row-s', { level = 0 } = {}) {
+  const o = jobOnWord(doc, v, j); if (!o) return '';
+  const ver = jobVersionWords(v, j) || 'this upload';
+  const groups = [o.N && { k: 'lines', head: `${o.N} ${o.N === 1 ? 'thing' : 'things'} on your word in ${ver}`, sub: `As they were when ${ver.replace(/^Take/, 'take')} was set up. Tubeline does not check facts you write.`, items: o.items },
+    o.L && { k: 'looks', head: `${o.L} ${o.L === 1 ? 'thing' : 'things'} to look at, still open when it was set up`, sub: `${o.L === 1 ? 'It' : 'They'} did not stop it.`, items: o.looks }].filter(Boolean);
+  const row = (x) => `<span class="own-line" role="listitem"><span class="own-main">${esc(x.main)}</span>${x.who ? `<span class="own-who"> · ${esc(x.who)}</span>` : ''}${x.note ? `<span class="own-note">${esc(x.note)}</span>` : ''}</span>`;
+  const head = (g) => `<span class="own-h"${level ? ` role="heading" aria-level="${level}"` : ''}>${esc(g.head)}</span><span class="own-sub">${esc(g.sub)}</span>`;
+  const chips = [o.label ? chip(o.label, 'warn') : '', o.L ? chip(`${o.L} left open`, 'warn') : ''].filter(Boolean).join(' ');
+  return `<span class="${esc(cls)} own-title" style="display:block"><span class="own-chips">${chips}</span>${groups.map(g => `<span class="own-group own-${g.k}">${head(g)}<span class="own-items" role="list">${g.items.map(row).join('')}</span></span>`).join('')}</span>`;
+}
+
+/* ---------- R35: how many times an upload reached YouTube or TikTok, and the copies left behind ----------
+ * Read from the job's own log, the way Publishing reads it (publishing.js uploadLog: the same log lines, written by
+ * publish-demo.js stepUpload, stepUncertain, stepProcessing and store.js confirmSend, retryJob, reconcileJob). Studio and
+ * Overview said only "version 1: uploaded as Private (demo)" after a retry had put a second copy on the channel, while
+ * Publishing said "uploaded 2 times … the copy from attempt 2 … is still in your YouTube Studio list". Now every screen says the
+ * same. A copy YouTube could not process stays in YouTube Studio: Tubeline never deletes it. A job set up again for a newer
+ * version keeps its log, so the log is read in parts, one per take and version ("Set up for take A, version 2"). */
+/** The visibility a copy was sent with, in words. */
+const SENT_AS_WORDS = { publish: 'Public', schedule: 'Private, with a release time', upload_private: 'Private', private_post: 'Only you' };
+/** The job's log in parts (one per take and version), each with its tries: [{label, version, sentAs, tries: [{n, sent, arrived
+ *  (true|false|null), procFailed, sim}]}]. A phone job sends nothing, so it has no tries. */
+export function uploadParts(j) { return PUB.uploadLog(j).parts; }   // R36: the engine's one reading of the log
+/** One copy (or several) YouTube could not process, in one sentence: what it is, where it is, the visibility it was sent with,
+ *  and what he may want to do. `label` ("Take C, version 1") is said first when given. Publishing's words (leftoverWords). */
+function leftSentence(label, attempts, sentAs, demo) {
+  const one = attempts.length === 1, it = one ? 'it' : 'them';
+  const what = one ? `the copy from attempt ${attempts[0]} that YouTube could not process is` : `the copies from attempts ${andWords(attempts.map(String))} that YouTube could not process are`;
+  return `${label ? `${label}: ${what}` : capFirst(what)} still in your YouTube Studio list${demo ? ' (simulated: nothing is really there)' : ''}, sent as ${SENT_AS_WORDS[sentAs] || 'Private'}. Tubeline does not delete ${it}: you may want to delete ${it} there.`;
+}
+/** How a job's file got there, for the take and version it is for now, plus every copy YouTube could not process (this job's
+ *  earlier versions included): {clean (one send, one copy, nothing left behind), copies, sends, lost, unsure, count (a sentence,
+ *  '' when clean: "Uploaded to YouTube 2 times (the file was sent 3 times; 1 did not arrive)."), left: [sentences], words (both)}.
+ *  null for a phone job (nothing is sent). */
+export function uploadStory(j, v = null) {
+  if (!j || j.action === 'phone') return null;
+  const parts = uploadParts(j), cur = parts[parts.length - 1], tries = cur.tries, P = PROVIDER_WORDS[j.platform || 'youtube'] || 'YouTube';
+  const sends = tries.filter(x => x.sent).length, copies = tries.filter(x => x.arrived === true).length;
+  const lost = tries.filter(x => x.sent && x.arrived === false).length, unsure = tries.filter(x => x.sent && x.arrived === null).length;
+  const failedNow = tries.filter(x => x.arrived === true && x.procFailed);
+  const clean = sends <= 1 && copies <= 1 && !failedNow.length;
+  const head = copies === 1 ? `Reached ${P} once` : copies ? `Uploaded to ${P} ${copies} times` : unsure ? `Not known yet whether it reached ${P}` : `Did not reach ${P}`;
+  const tail = [lost ? `${lost} did not arrive` : '', unsure ? `${unsure} not checked yet` : ''].filter(Boolean).join('; ');
+  const count = clean || !sends ? '' : `${head}${sends > 1 || tail ? ` (the file was sent ${sends} ${sends === 1 ? 'time' : 'times'}${tail ? `; ${tail}` : ''})` : ''}.`;
+  const left = [];
+  if ((j.platform || 'youtube') === 'youtube') for (const p of parts) {
+    const bad = p.tries.filter(x => x.arrived === true && x.procFailed); if (!bad.length) continue;
+    const L = p.label || jobTake(v, j)?.label || '', ver = p.version || j.version;
+    left.push(leftSentence(p === cur ? '' : (L ? `Take ${L}, version ${ver}` : `Version ${ver}`), bad.map(x => x.n), p.sentAs || j.action, !!j.demo || bad.some(x => x.sim)));
+  }
+  return { clean: clean && !left.length, copies, sends, lost, unsure, count, left, words: [count, ...left].filter(Boolean).join(' ') };
+}
+/** Every upload of this video on one platform (or all) whose file did not simply reach it once, or that left a copy YouTube could
+ *  not process behind, failed and cancelled ones included: [{j, name ("Take C, version 1"), words}], newest first. */
+export function uploadStories(doc, v, p = '') {
+  if (!v) return [];
+  return (doc?.publishJobs || []).filter(j => j.videoId === v.id && (!p || (j.platform || 'youtube') === p))
+    .sort((a, b) => (jobTime(a) < jobTime(b) ? 1 : -1))
+    .map(j => { const s = uploadStory(j, v); return s && !s.clean ? { j, name: jobVersionWords(v, j) || 'An earlier upload', words: s.words, story: s } : null; }).filter(Boolean);
+}
+
+/* ---------- R35: a release still to come while the approved take has new checks that need him ----------
+ * The final checks can run again after a take is approved and sent (another upload went live with the same title, his answer
+ * changed). Studio says "Approved, but 2 final checks need you"; a YouTube release already scheduled does not wait for that:
+ * YouTube makes it public at its time. Every screen that shows such a release says so, and that taking back the approval does
+ * not cancel it (store.js unapproveTake leaves publish jobs alone; only "Keep it private", store.js cancelJob, does). */
+export function releaseWarn(doc, v) {
+  const t = approvedTake(v); if (!t || !isTakeReady(t)) return null;
+  const fs = openChecks(t); if (!fs.length) return null;
+  const js = (doc?.publishJobs || []).filter(x => x.videoId === v.id && (x.platform || 'youtube') === 'youtube' && x.status === 'scheduled' && jobIsCurrent(v, x) && Date.parse(x.publishAt) > Date.now())
+    .sort((a, b) => (a.publishAt < b.publishAt ? -1 : 1));
+  const j = js[0]; if (!j) return null;
+  const n = fs.length, at = `${when(j.publishAt, doc)}, ${zoneWords(doc)} time`;
+  const release = `This goes public at ${at} unless you keep it private. Taking back the approval does not cancel the release: only “Keep it private” does (in Studio's Approve area, or on Publishing).`;
+  return { job: j, n, at, release, checks: `Its final checks ran again after you approved it, and ${n === 1 ? 'one now needs' : `${n} now need`} you in Studio.`,
+    words: `Its final checks ran again after you approved it, and ${n === 1 ? 'one now needs' : `${n} now need`} you in Studio. ${release}` };
+}
+/** A title as a list shows it, with the project named when another project carries the same title (R35: practice copies of the
+ *  example all read “What If the Moon Disappeared Tonight?”): {title, tag ('' or "practice copy 2" / "project “…”")}. */
+export function titleTag(doc, v, title = '') {
+  const T = String(title || outTitle(v) || '').trim(); if (!v) return { title: T, tag: '' };
+  const named = (o) => [outTitle(o), ...(doc?.publishJobs || []).filter(j => j.videoId === o.id).map(j => j.title)].map(x => String(x || '').trim());
+  const clash = (doc?.videos || []).some(o => o.id !== v.id && named(o).includes(T));
+  if (!clash) return { title: T, tag: '' };
+  const copy = /\((practice copy \d+)\)\s*$/.exec(v.title || '')?.[1];
+  return { title: T, tag: copy || (v.copyOf ? 'a practice copy' : v.title && v.title !== T ? `project “${v.title}”` : v.seed ? 'the example project' : `project “${v.title}”`) };
+}
+/** titleTag as words: “Title” (practice copy 2). */
+export const taggedTitle = (doc, v, title = '') => { const x = titleTag(doc, v, title); return `“${x.title}”${x.tag ? ` (${x.tag})` : ''}`; };
+/** The same without the quotes, for a link's own words or a screen reader's name. */
+export const taggedPlain = (doc, v, title = '') => { const x = titleTag(doc, v, title); return `${x.title}${x.tag ? ` (${x.tag})` : ''}`; };
+/** R35: which of YouTube's three questions this job answers with his standing answers from Settings, Automation (store.js
+ *  standingFill logs them), and not with an answer he gave on Publishing after that: a Set of 'madeForKids' | 'synthetic' |
+ *  'paidPlacement'. Publishing's sent record and review items say "your standing answer from Settings" for these. */
+export function standingAnswered(j) {
+  const out = new Set(), K = [['madeForKids', /Made for kids/], ['synthetic', /Altered or synthetic content/], ['paidPlacement', /Paid product placement/]];
+  for (const l of j?.log || []) {
+    const t = String(l?.text || '');
+    if (/^Answered from your standing answers\b/.test(t)) { for (const [k, re] of K) if (re.test(t)) out.add(k); }
+    else if (/^You changed /.test(t)) for (const [k] of K) if (new RegExp(`\\b${k}\\b`).test(t)) out.delete(k);
+  }
+  return out;
+}
+
+/* ---------- Wave 4: automation (Settings > Automation) ----------
+ * The engine (publish-demo.js) is the one judge of automation's rules: the next free posting window and what pausing leaves
+ * scheduled come straight from it, so Settings, Overview, Studio and the engine can never disagree. */
+/** The publishing engine module (kept for older callers). */
+export const publishEngine = () => PUB;
+export const DAY_NAMES = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
+/** "5 pm", "9 am", "12 noon", "12 midnight". */
+export const hourWords = (h) => { h = Number(h) || 0; return h === 0 ? '12 midnight' : h === 12 ? '12 noon' : h < 12 ? `${h} am` : `${h - 12} pm`; };
+/** One posting window, named: "Tuesdays at 5 pm". */
+export const windowWords = (w) => `${DAY_NAMES[Number(w?.day) || 0]}s at ${hourWords(w?.hour)}`;
+/** The next free posting window for automation (ISO), or null when no window is set, the limit is 0 a week, or none is free in
+ *  the next three weeks: the engine's own answer (publish-demo.js nextWindow), the one it schedules into. */
+export function nextWindow(doc) {
+  try { const r = PUB.nextWindow(doc); return r && !Number.isNaN(Date.parse(r)) ? r : null; }
+  catch (e) { console.warn('next window could not be read from the engine', e); return null; }
+}
+/** What pausing leaves scheduled, in the engine's words: {n, line, jobs: [{jobId, videoId, title, publishAt, at, auto, demo}]}
+ *  (publish-demo.js pauseWords). Only jobs of videos still in the workspace are listed. */
+export function pausedLeft(doc) {
+  let r = null; try { r = PUB.pauseWords(doc); } catch (e) { console.warn('what pausing leaves could not be read from the engine', e); }
+  const jobs = (r?.jobs || []).filter(x => (doc.videos || []).some(v => v.id === x.videoId)), n = jobs.length;
+  const line = n === (r?.n || 0) && r?.line ? r.line : n ? `${n === 1 ? '1 upload is' : `${n} uploads are`} already scheduled on YouTube and will still go public at ${n === 1 ? 'its time' : 'their times'} unless you cancel ${n === 1 ? 'it' : 'them'}.` : 'Nothing is scheduled on YouTube, so nothing will go public on its own.';
+  return { n, line, jobs };
+}
+/** Automation's state in one place: {on, paused, stopped (YouTube is now connected to another channel than the one it was
+ *  turned on for: the engine does nothing until he sorts it), active (on, not paused, not stopped), word ('Off' | 'On' |
+ *  'Paused' | 'Stopped'), kind (chip), next (ISO or null), scheduled (YouTube uploads already scheduled to go public, soonest
+ *  first)}. */
+export function automationState(doc) {
+  /* R36: one answer (publish-demo.js automationStatus), so every screen says the same state, reason and next window */
+  const st = PUB.automationStatus(doc), a = doc.automation || {};
+  const scheduled = (doc.publishJobs || []).filter(j => st.scheduled.some(x => x.jobId === j.id)).sort((x, y) => (x.publishAt < y.publishAt ? -1 : 1));
+  return { on: st.state !== 'off', paused: st.state === 'paused', stopped: st.state === 'stopped', active: st.state === 'on', blocked: st.stop === 'connection' ? st.reason : '',
+    word: st.word, kind: st.kind, next: st.nextWindow, scheduled, a, status: st };
+}
+/** R40: the week automation's weekly limit counts ("at most N Shorts going public a week", publish-demo.js capWords and
+ *  windowPlan), so a screen can say why the limit and Overview's "Uploads this week" can show different numbers. The limit counts
+ *  each YouTube Short going public, whoever set it up (two takes or versions of one video count twice); Uploads this week counts
+ *  each video once, wherever it went (TikTok too). Read from the uploads as the engine reads them (publish-demo.js releases):
+ *  scheduled, released, or on its way to a release; a time picked on a review not sent yet does not count; the demo's records
+ *  with no upload by their own dates. This calendar week, Monday to Sunday in his time zone (as Uploads this week).
+ *  {from, to, n, perWeek, rows: [{t, how ('out'|'going'), job, video, name, who}], videos (how many different videos)}. */
+export function capWeek(doc, now = Date.now()) {
+  const today = dayNumber(now, doc), mon = today - (((today + 3) % 7) + 7) % 7;   // day 0 (1 Jan 1970) was a Thursday
+  const from = dayStart(mon, doc).getTime(), to = dayStart(mon + 7, doc).getTime(), inW = (t) => Number.isFinite(t) && t >= from && t < to;
+  const P = (s) => Date.parse(s || ''), jobs = doc?.publishJobs || [], rows = [], GOING = ['uploading', 'processing', 'uncertain'];
+  const vOf = (id) => (doc?.videos || []).find(x => x.id === id) || null;
+  for (const j of jobs) {
+    if ((j.platform || 'youtube') !== 'youtube') continue;
+    let t = NaN, how = 'out';
+    if (j.status === 'scheduled') t = P(j.publishAt);
+    else if (j.status === 'live') t = P(j.action === 'schedule' && j.publishAt ? j.publishAt : j.doneAt || j.publishAt);
+    else if (GOING.includes(j.status) && j.action === 'schedule') { t = P(j.publishAt); how = 'going'; }
+    else if (GOING.includes(j.status) && j.action === 'publish') { t = P(j.sentAt || j.confirmedAt); how = 'going'; }
+    if (!inW(t)) continue;
+    const v = vOf(j.videoId), ti = j.title || v?.title || '', e = v ? PUB.platformRecord(doc, v.id).entries.find(x => x.jobId === j.id) : null, tk = jobTakeWords(doc, j);
+    rows.push({ t, how, job: j, video: v, name: `${v ? PUB.rowName(v.title, ti) : `“${ti}”`}${tk ? `, ${tk}` : ''}`, who: e?.who === 'demo' || !j.variantId ? 'demo record' : `set up ${e?.whoWords || 'by you'}` });
+  }
+  for (const v of doc?.videos || []) {
+    if (jobs.some(j => j.videoId === v.id)) continue;
+    const t = v.stage === 'scheduled' ? P(v.scheduledFor) : v.stage === 'published' ? P(v.publishedAt) : NaN;
+    if (inW(t)) rows.push({ t, how: 'out', job: null, video: v, name: `“${v.title}”`, who: v.demo ? 'demo record' : 'set up by you' });
+  }
+  rows.sort((a, b) => a.t - b.t);
+  return { from, to, n: rows.length, perWeek: Number(doc?.automation?.perWeek) || 0, rows, videos: new Set(rows.map(r => r.video?.id || r.job?.videoId)).size };
+}
+/** R40: capWeek in words, for automation's status block (beside the next free window and the rules) while automation is on,
+ *  paused or stopped: {words, short, n, videos, perWeek}, or null when nothing goes public on YouTube this week or no limit is set.
+ *  It names every Short it counts, says that a video sent twice counts twice, and that the limit holds back only automation. */
+export function capWeekWords(doc, now = Date.now()) {
+  const c = capWeek(doc, now), per = c.perWeek; if (!c.n || per < 1) return null;
+  const zone = tz(doc), dw = (t) => new Intl.DateTimeFormat('en-US', { timeZone: zone, weekday: 'short', month: 'short', day: 'numeric' }).format(new Date(t));
+  const range = `${dw(c.from)} – ${dw(c.to - DAY / 2)}`, S = (n) => `${n} ${n === 1 ? 'Short goes' : 'Shorts go'}`;
+  const room = c.n >= per ? 'so automation schedules no more Shorts this week' : `so automation may schedule ${per - c.n} more this week`;
+  const head = `This week (${range}), ${S(c.n)} public on YouTube, and you allow ${per} a week, ${room}.`;
+  const list = c.rows.map(r => `${r.name} (${when(new Date(r.t).toISOString(), doc)}${r.how === 'going' ? ', being sent now' : ''}, ${r.who})`).join('; ');
+  /* a video sent more than once counts once for each upload */
+  const per1 = new Map(); for (const r of c.rows) { const id = r.video?.id || r.job?.videoId; per1.set(id, [...(per1.get(id) || []), r]); }
+  const twice = [...per1.values()].filter(rs => rs.length > 1).map(rs => `${rs[0].video ? `“${rs[0].video.title}”` : rs[0].name} counts ${rs.length === 2 ? 'twice' : `${rs.length} times`}`);
+  const again = twice.length ? ` Each upload counts, so ${twice.join(' and ')}. Overview's “Uploads this week” counts each video once, wherever it went, so there these ${c.n} Shorts are ${c.videos === 1 ? '1 video' : `${c.videos} videos`}.` : '';
+  const over = c.n > per ? ` That is more than ${per} because the limit holds back only automation: an upload you send yourself goes out whatever the limit says.` : '';
+  return { n: c.n, videos: c.videos, perWeek: per, words: `${head} Counted: ${list}.${again}${over}`,
+    short: `${head}${c.n > per ? ' The limit holds back only automation, not uploads you send yourself.' : ''}` };
+}
+/** R36: automation's status, drawn the same way wherever it is shown (Publishing's Automation card, Settings › Automation,
+ *  Overview), from the one answer (publish-demo.js automationStatus): the state and why, the next window (only when on), what it
+ *  waits on him for, the approved takes it leaves to him, every YouTube release still to come with who set it up, and the
+ *  rules that apply now. keep(x): the markup of a "Keep it private" button for a scheduled release (or ''); compact leaves the
+ *  rules out (Overview links to Settings for them). */
+export function autoStatusHtml(doc, { keep = null, compact = false, k = 'auto', fix = null, inPage = null } = {}) {
+  const s = PUB.automationStatus(doc), out = [];
+  /* R40: on Settings › Automation itself, a sentence that sends him to "Settings, Automation" says where on this page instead, with a
+   * button that goes there (the caller's inPage(text) returns that markup, or null to keep the sentence as it is) */
+  const said = (t) => { const h = typeof inPage === 'function' ? inPage(t) : null; return h == null ? esc(t) : h; };
+  /* R37: each row is named by its project (practice copies share a YouTube title), with the YouTube title beside it, and the take
+   * and version it is about (two uploads of one project, or two copies with one title, are never two lines that read the same);
+   * its reason is the plan's own sentence, whole. The link and the "Keep it private" button carry the same whole name, so no
+   * two of them are announced alike. */
+  const takeOf = (x) => {
+    const j = x.jobId ? (doc.publishJobs || []).find(o => o.id === x.jobId) : null;
+    if (j) return jobTakeWords(doc, j);   // a demo record has no take: its line says "demo record" already
+    const t = approvedTake((doc.videos || []).find(o => o.id === x.videoId)); return t ? `take ${t.label}, version ${t.version}` : '';
+  };
+  const nameOf = (x) => { const tk = takeOf(x); return `${x.name || `“${x.title}”`}${tk ? `, ${tk}` : ''}`; };
+  /* R38: the row's name and its reason are two parts, never one run-on line ("take A, version 1 Automation leaves this one to
+   * you"): the name on its own line, a colon between them for a screen reader, the reason under it */
+  const item = (x, words, extra = '') => `<li data-k="${esc(k)}-${esc(x.jobId || x.videoId)}"><div><a href="${esc(x.link)}">${esc(nameOf(x))}</a><span class="sr-only">:</span> <span class="small au-why">${said(words)}</span></div>${extra}</li>`;
+  /* the keep button gets the row's whole name as its title (Publishing and Settings say "Keep it private: <title>" to a screen
+   * reader); the YouTube title stays in youtubeTitle */
+  const keepFor = (x) => keep ? keep({ ...x, label: nameOf(x), title: nameOf(x), youtubeTitle: x.title }) : '';
+  /* R37: the way out is said once. The headline of a stopped automation already ends "(sign in again in Settings, Connections)":
+   * those words become the link, instead of the same words again as a link after it. On the page the way out is on (Settings,
+   * Automation, when paused), the caller's fix(s.fix) says what to press there instead of sending him to where he already is. */
+  const here = s.fix && ['paused', 'stopped'].includes(s.state) && typeof fix === 'function' ? fix(s.fix) : null;
+  let head = esc(s.headline);
+  if (s.fix && ['paused', 'stopped'].includes(s.state) && here == null) {
+    const at = s.headline.toLowerCase().indexOf(s.fix.label.toLowerCase()), link = (w) => `<a href="${esc(s.fix.href)}">${esc(w)}</a>`;
+    head = at >= 0 ? `${esc(s.headline.slice(0, at))}${link(s.headline.slice(at, at + s.fix.label.length))}${esc(s.headline.slice(at + s.fix.label.length))}` : `${head} ${link(s.fix.label)}`;
+  } else if (here) head = `${head} ${here}`;
+  out.push(`<p class="small" data-k="${esc(k)}-head">${head}</p>`);
+  if (s.state === 'on') out.push(`<p class="small" data-k="${esc(k)}-next">${esc(s.nextWords)}</p>`);
+  /* R40: this week against the weekly limit, right under the next window: a window skipped because another Short holds its hour
+   * may be in a week that is full anyway, and the limit counts differently from Overview's "Uploads this week" (capWeekWords) */
+  if (s.state !== 'off') { const cw = capWeekWords(doc); if (cw) out.push(`<p class="small" data-k="${esc(k)}-week">${esc(compact ? cw.short : cw.words)}</p>`); }
+  if (s.waiting.length) out.push(`<p class="small"><strong>Waiting for you (${s.waiting.length}):</strong></p><ul class="au-list" data-k="${esc(k)}-wait" aria-label="Automated uploads waiting for you">${s.waiting.map(w => item(w, w.reason)).join('')}</ul>`);
+  /* R38: while paused, exactly the takes Resume hands to automation, each with the plan's own sentence (the one Overview, the
+   * review screen and Studio show); a take it would not pick up is under "Approved, and left to you", with its own reason */
+  if (s.resumes?.length) out.push(`<p class="small"><strong>Picked up when you resume it (${s.resumes.length}):</strong></p><ul class="au-list" data-k="${esc(k)}-picks" aria-label="Takes automation picks up when you resume it">${s.resumes.map(w => item(w, w.reason)).join('')}</ul>`);
+  else if (s.state === 'paused') out.push(`<p class="small" data-k="${esc(k)}-picks">Nothing is picked up when you resume it: no approved take is waiting for automation.</p>`);
+  if (s.skipped.length) out.push(`<p class="small"><strong>Approved, and left to you (${s.skipped.length}):</strong></p><ul class="au-list" data-k="${esc(k)}-skip" aria-label="Approved takes automation leaves to you">${s.skipped.map(w => item(w, w.reason)).join('')}</ul>`);
+  if (s.scheduled.length) out.push(`<p class="small"><strong>Scheduled on YouTube (${s.scheduled.length}):</strong> ${esc(s.state === 'off' || s.state === 'on' ? '' : `${s.scheduled.length === 1 ? 'It still goes' : 'They still go'} public at ${s.scheduled.length === 1 ? 'its time' : 'their times'}: YouTube does that by itself. `)}To cancel a release, keep it private.</p><ul class="au-list" data-k="${esc(k)}-sched" aria-label="Uploads scheduled on YouTube">${s.scheduled.map(x => item(x, `goes public ${x.at} · ${x.whoLine}`, keepFor(x))).join('')}</ul>`);
+  if (!compact && s.rules.length) out.push(`<p class="small"><strong>Rules that apply now:</strong></p><ul class="rs-facts small" data-k="${esc(k)}-rules">${s.rules.map(r => `<li>${said(r)}</li>`).join('')}</ul>`);
+  if (s.state !== 'off') out.push(`<p class="xs faint">${s.state === 'on' ? (s.lastRunAt ? `Last ran ${esc(when(s.lastRunAt, doc))} (${esc(relTime(s.lastRunAt, doc))}). ` : 'It has not run yet. ') : ''}${esc(s.where)}</p>`);
+  return out.join('');
+}
+/** Why nothing can be sent to YouTube now ('' when it can): the engine's own reason (automationStatus). */
+export function autoConnBlock(doc) { const st = PUB.automationStatus(doc); return st.stop === 'connection' ? st.reason : ''; }
+/** What to do about it, in a few words with where (the engine's own). */
+export const autoConnFix = (doc) => PUB.automationStatus(doc).fix?.label || 'Open Settings, Connections';
+/** Kept for older callers: the stopped headline is automationStatus's own now. */
+export const AUTO_STOPPED = 'YouTube is now connected to a different channel from the one automation was turned on for, so it does nothing on its own. It never follows a change of channel: connect your channel again, or turn automation off and on again to use this one.';
+/* R36: what automation does with one video is ONE answer, publish-demo.js automationPlanFor, which the engine decides with too.
+ * These are its words for the callers that existed before; none of them writes its own sentence. */
+/** Whether automation picks this approved video's YouTube upload up (now or on its next run). */
+export function autoMayTake(doc, v) { return !!v && PUB.automationPlanFor(doc, v.id).picks; }
+/** What automation does next with this approved video's YouTube Shorts upload, as {words, waits, code}; null when it will not pick
+ *  it up (autoSkipWords says why). */
+export function autoNext(doc, v) {
+  /* R38: paused, a take Resume hands to automation (plan.resumes) is automation's too: its words say it waits for the resume */
+  if (!v) return null; const p = PUB.automationPlanFor(doc, v.id); if (!p.picks && !p.resumes) return null;
+  const cut = p.code === 'will_stage' && PUB.automationStatus(doc).stop === 'connection';
+  return { waits: cut || !['will_send', 'will_stage', 'per_run'].includes(p.code), words: p.words, code: p.code };
+}
+/** Uploads automation has that wait on him (or on a free window), each with its reason: [{job, video, words}]. */
+export function autoWaiting(doc) {
+  return PUB.automationStatus(doc).waiting.map(w => ({ job: (doc.publishJobs || []).find(j => j.id === w.jobId), video: (doc.videos || []).find(v => v.id === w.videoId), words: w.reason }))
+    .filter(x => x.job && x.video);
+}
+/** What automation does once take `takeId` is approved: {words, acts, code}, or null when automation is off or the video is not
+ *  meant for YouTube. */
+export function afterApproval(doc, v = null, takeId = '') {
+  if (!v) return null;
+  const p = PUB.automationPlanFor(doc, v.id, { approving: takeId || v.approvedVariantId || (v.variants || [])[0]?.id || '' });
+  return ['none', 'off', 'no_youtube'].includes(p.code) ? null : { words: p.words, acts: p.picks, code: p.code };
+}
+/** afterApproval's sentence alone ('' when automation does nothing). */
+export const afterApprovalWords = (doc, v = null, takeId = '') => afterApproval(doc, v, takeId)?.words || '';
+/** Why automation leaves this APPROVED video's YouTube Shorts upload to him (paused, stopped, approved while paused or stopped,
+ *  approved before it was turned on, set up before, his choice), or '' when it picks it up, is off, or the video is not meant
+ *  for YouTube. */
+export function autoSkipWords(doc, v) {
+  if (!v || !approvedTake(v)) return '';
+  const p = PUB.automationPlanFor(doc, v.id);
+  return p.picks || p.resumes || ['none', 'off', 'no_youtube'].includes(p.code) ? '' : p.words;
 }
 /** A video with a take approved (or further along): its other takes no longer hold anything up. */
 export const settled = (v) => ['approved', 'scheduled', 'published'].includes(v?.stage);
@@ -728,7 +1399,9 @@ export function readyTakes(doc) {
 export function blockingChecks(doc) {
   const out = [];
   for (const v of doc.videos || []) for (const t of v.variants || []) {
-    const approved = v.stage === 'approved' && v.approvedVariantId === t.id;
+    /* R35: an approved take that was already sent (scheduled, uploaded, live) counts too: Studio says it needs him, and a release
+     * still to come goes public at its time whatever he decides (releaseWarn) */
+    const approved = settled(v) && v.approvedVariantId === t.id;
     if (!isTakeReady(t) || (settled(v) && !approved)) continue;
     /* on the approved take, the note that says why it needs a fresh look ("You approved this take before this change…")
      * comes first: it is what every screen quotes */
@@ -738,7 +1411,7 @@ export function blockingChecks(doc) {
   return out;
 }
 /** The approved take's open "needs you" checks (empty when none, or when nothing is approved). */
-export const approvedChecks = (v) => { const t = v?.stage === 'approved' ? approvedTake(v) : null; return t && isTakeReady(t) ? openChecks(t).sort((a, b) => (b.check === 'approved_before') - (a.check === 'approved_before')) : []; };
+export const approvedChecks = (v) => { const t = settled(v) ? approvedTake(v) : null; return t && isTakeReady(t) ? openChecks(t).sort((a, b) => (b.check === 'approved_before') - (a.check === 'approved_before')) : []; };
 /** A finding's words for screens outside Studio (Overview, Needs your attention, Publishing).
  *  The note on an approved take (check 'approved_before', written by production-demo.js for Studio's final checks) says
  *  "…, below." and "New to look at, below: …". Outside Studio "below" points at nothing (R22: Overview said "the length against your answer, below." with
@@ -777,7 +1450,7 @@ export function openRequests(doc) {
     return st && (st.state === 'open' || st.state === 'newer') ? { video: v, take: t, fb: f, ...st, ...requestParts(f) } : null;
   }).filter(Boolean);
 }
-/** Videos with an approved take. Publishing is not built yet (the next part of the build), so it waits here. */
+/** Videos with an approved take that is not scheduled or published yet (it is reviewed and sent on Publishing). */
 export const approvedWaiting = (doc) => (doc.videos || []).filter(v => v.stage === 'approved' && v.approvedVariantId)
   .map(v => ({ video: v, take: v.variants.find(t => t.id === v.approvedVariantId) })).filter(x => x.take);
 /** Takes being made right now (some stage not done, none stopped). */
@@ -796,10 +1469,15 @@ export const seedDraft = (doc) => (doc.videos || []).find(v => v.seed && isOpenD
 export function blockingProviders(doc) {
   const out = [], c = doc.connections || {};
   const voiceWork = doc.mode !== 'demo' && (doc.videos || []).some(v => ['producing', 'review'].includes(v.stage));
-  const waiting = (p) => (doc.videos || []).filter(v => ['approved', 'scheduled'].includes(v.stage) && videoTarget(doc, v).platforms.includes(p)).length;   // where it goes: the same source every screen uses
+  /* R32: only an approved version not sent there yet waits on the connection. One already scheduled on YouTube needs nothing
+   * (YouTube makes it public by itself), so it is not counted; where it goes is the same source every screen uses */
+  const waiting = (p) => (doc.videos || []).filter(v => { const t = approvedTake(v); if (!t || !sendTargets(doc, v).includes(p)) return false;
+    const j = jobFor(doc, v, p); return !(j && jobIsCurrent(v, j) && [...OUT_NOW, 'live'].includes(j.status)); }).length;
   if (c.elevenlabs && c.elevenlabs.status !== CONN.OK && voiceWork) out.push({ provider: 'elevenlabs', status: c.elevenlabs.status, why: 'Narration for takes in Studio needs a voice connection.' });
-  if (c.youtube && c.youtube.status !== CONN.OK && waiting('youtube')) out.push({ provider: 'youtube', status: c.youtube.status, why: `${waiting('youtube')} approved or scheduled ${waiting('youtube') === 1 ? 'video is' : 'videos are'} meant for YouTube Shorts, which needs your channel connected.` });
-  if (c.tiktok && c.tiktok.status !== CONN.OK && waiting('tiktok')) out.push({ provider: 'tiktok', status: c.tiktok.status, why: `${waiting('tiktok')} approved or scheduled ${waiting('tiktok') === 1 ? 'video is' : 'videos are'} meant for TikTok, which needs your TikTok account connected.` });
+  const ny = waiting('youtube'), nt = waiting('tiktok');
+  if (c.youtube && c.youtube.status !== CONN.OK && ny) out.push({ provider: 'youtube', status: c.youtube.status, why: `${ny} approved ${ny === 1 ? 'video is' : 'videos are'} waiting to be sent to YouTube Shorts, which needs your channel connected. Anything already scheduled there goes public at its time without it.` });
+  /* TikTok: posting from his phone works without the connection (docs/PROVIDERS.md 4b), so it is said, not counted as blocking words */
+  if (c.tiktok && c.tiktok.status !== CONN.OK && nt) out.push({ provider: 'tiktok', status: c.tiktok.status, why: `${nt} approved ${nt === 1 ? 'video is' : 'videos are'} not on TikTok yet. Posting from your phone works without connecting. Posting through TikTok needs your account connected, and ${TIKTOK_APP_RULE}` });
   return out;
 }
 /**
@@ -813,7 +1491,9 @@ export function blockingProviders(doc) {
 export function connNeedsYou(doc, c) {
   if (!c) return false;
   if (c.status === CONN.EXPIRED || c.status === CONN.ERROR) return true;
-  if (c.status === CONN.OK) return c.provider === 'youtube' && !ytConfirmed(doc);
+  /* connected: a YouTube channel not confirmed yet, or uploads Publishing holds because of the account (Wave 4: a job set up for
+   * another channel or account), so the chip says what Publishing says */
+  if (c.status === CONN.OK) return (c.provider === 'youtube' && !ytConfirmed(doc)) || (PLATFORMS.includes(c.provider) && accountHolds(doc, c.provider).length > 0);
   if (c.status === CONN.TESTING) return false;
   if (blockingProviders(doc).some(b => b.provider === c.provider)) return true;
   if (PLATFORMS.includes(c.provider)) return (doc.profile?.platforms?.length ? doc.profile.platforms : PLATFORMS).includes(c.provider);
@@ -877,13 +1557,32 @@ function failedItem(f) {
     detail: `${endStop(f.video.title)} ${endStop(f.state.error || 'This step needs you before the take can finish.')}${failed && !/retry/i.test(f.state.error || '') ? ' Retry runs only this step again; the rest of the take is kept.' : ''}`,
     link: `#/studio/${f.video.id}?take=${f.take.id}`, label: failed ? 'Retry it in Studio' : 'Open this take in Studio' };
 }
-function checkItem(b) {
+function checkItem(b, doc) {
   const n = b.findings.length, L = b.take.label, need = n === 1 ? 'a final check needs you' : `${n} final checks need you`;
   const base = { key: 'check', about: `check:${b.take.id}`, kind: 'warn', icon: 'alert', link: `#/studio/${b.video.id}?take=${b.take.id}&finding=${b.findings[0].id}` };
-  /* the approved take whose checks ran again after approval (R17): it stays approved, but Studio says it needs you */
+  /* the approved take whose checks ran again after approval (R17): it stays approved, but Studio says it needs you.
+   * R35: what of it is already out is said as it is: a YouTube release still to come goes public at its time unless he keeps it
+   * private (taking back the approval does not cancel it), and one already uploaded or posted stays there. "Nothing is uploaded
+   * or posted" was said of a take uploaded as Private. */
+  if (b.approved) {
+    const rw = releaseWarn(doc, b.video), all = jobsOut(doc, b.video).filter(x => x.cur && !(rw && x.j === rw.job));
+    /* R39: one readied for his phone is not out, and a change of approval sends it back to review (the engine's own rule,
+     * unreadiedByChange): never "neither does taking back the approval" about it */
+    const out = all.filter(x => !PUB.unreadiedByChange(x.j)), ph = all.filter(x => PUB.unreadiedByChange(x.j));
+    const outW = [out.length ? `${PUB.outHead(out)}: ${out.map(x => `${PLATFORM_NAMES[x.p]}: ${x.short}${x.story ? ` (${noStop(x.story)})` : ''}`).join('; ')}. Deciding here does not change ${out.length === 1 ? 'it' : 'them'}, and neither does taking back the approval.` : '',
+      ...ph.map(x => `${PLATFORM_NAMES[x.p]}: ${x.short}. If you change this take or take back the approval, version ${x.j.version} for ${PLATFORM_NAMES[x.p]} ${PUB.unreadyAhead(x.j)}`)].filter(Boolean).join(' ');
+    const tail = rw || all.length ? [rw ? rw.release : '', outW].filter(Boolean).join(' ') : 'Until you decide, it stays approved; nothing is uploaded or posted.';
+    /* R36: a take already out everywhere it goes (nothing still to come) is not "approved, but N final checks need you": the checks
+     * ran again after it went out, and they change nothing that is there; they matter only if it is sent again */
+    const left = sendTargets(doc, b.video).filter(p => !out.some(x => x.p === p));
+    if (!rw && out.length && !left.length && !ph.length) return { ...base, kind: 'info', label: 'Look at it in Studio',
+      title: `Take ${L} is already out; ${n === 1 ? 'a final check' : `${n} final checks`} ran again since`,
+      detail: `${endStop(b.video.title)} ${endStop(checkWords(b.findings[0]))} ${outW.replace(/ Deciding here does not change (it|them), and neither does taking back the approval\.$/, '')} ${n === 1 ? 'It changes' : 'They change'} nothing that is already out; ${n === 1 ? 'it matters' : 'they matter'} only if you send this take again.` };
+    return { ...base, title: rw ? `Take ${L} is scheduled to go public, but ${need}` : `Take ${L} is approved, but ${need}`, label: 'Look at it in Studio', kind: rw ? 'bad' : 'warn',
+      detail: `${endStop(b.video.title)} ${endStop(checkWords(b.findings[0]))} ${tail}` };
+  }
   return b.approved
-    ? { ...base, title: `Take ${L} is approved, but ${need}`, label: 'Look at it in Studio',
-      detail: `${endStop(b.video.title)} ${endStop(checkWords(b.findings[0]))} Until you decide, it stays approved; nothing is uploaded or posted.` }
+    ? null
     : { ...base, title: `Take ${L}: ${need} before approval`, label: 'Resolve it in Studio',
       detail: `${endStop(b.video.title)} ${endStop(checkWords(b.findings[0]))} Take ${L} cannot be approved until ${n === 1 ? 'this is' : 'they are'} dealt with.` };
 }
@@ -904,28 +1603,114 @@ function reviewItem(r, doc) {
     title: `${one ? `Take ${r.takes[0].label} is` : `Takes ${takeWord(r.takes)} are`} ready to review`,
     detail: [endStop(r.video.title), pick ? endStop(sg.reason) : '', chk.length ? endStop(capFirst(andWords(chk))) : '',
       rest ? `${capFirst(rest.replace(' · ', '; '))}; you can watch ${one ? `take ${r.takes[0].label}` : `takes ${takeWord(r.takes)}`} now.` : '',
-      'Give feedback, then approve the one you like. Approving does not publish anything: publishing is not built into Tubeline yet.'].filter(Boolean).join(' '),
+      'Give feedback, then approve the one you like. Approving does not send anything: you review it and confirm each upload on Publishing.'].filter(Boolean).join(' '),
     link: `#/studio/${r.video.id}${pick ? '?take=' + pick.id : ''}`, label: pick ? `Watch take ${pick.label} first` : 'Review the takes' };
 }
-function approvedItem(a) {
-  const L = a.take.label;
+/* Wave 4: an approved take is reviewed and sent on Publishing, one job per place he posts. The item says where each one stands
+ * (not reviewed yet, what needs him, ready to send) in Publishing's words, and goes to the first one still to do. A platform
+ * whose job for this version was sent (or has its own problem item above) is not repeated here; when every one is, no item. */
+const SENT_OR_OWN = [...JOB_BOOKED, 'live', ...JOB_PROBLEM];
+function approvedItem(a, doc) {
+  const L = a.take.label, v = a.video;
+  const per = sendTargets(doc, v).map(p => { const j = jobFor(doc, v, p); return { p, j: jobIsCurrent(v, j) ? j : null }; });
+  const todo = per.filter(x => !(x.j && SENT_OR_OWN.includes(x.j.status)));
+  if (!todo.length) return null;
+  const where = todo.map(x => `${PLATFORM_NAMES[x.p]}: ${jobStateWords(doc, v, x.p)}`).join('; ');
+  const ready = todo.every(x => x.j?.status === 'ready');
   /* the other takes may still have a stopped step or an open check: say so, and that nothing waits on them now */
-  const left = (a.video.variants || []).filter(t => t.id !== a.take.id).map(t => { const f = failedStages({ videos: [{ ...a.video, variants: [t] }] })[0], n = isTakeReady(t) ? openChecks(t).length : 0;
+  const left = (v.variants || []).filter(t => t.id !== a.take.id).map(t => { const f = failedStages({ videos: [{ ...v, variants: [t] }] })[0], n = isTakeReady(t) ? openChecks(t).length : 0;
     return f ? `take ${t.label} stopped at ${STAGE_WORDS[f.stage].toLowerCase()}` : n ? `take ${t.label} has ${n} final ${n === 1 ? 'check' : 'checks'} open` : ''; }).filter(Boolean);
-  return { key: 'approved', about: `approved:${a.video.id}`, kind: 'ok', icon: 'check', title: `Take ${L} is approved, waiting for publishing`,
-    detail: `${endStop(a.video.title)} Publishing is not built into Tubeline yet, so it stays here and nothing is uploaded or posted. You can take the approval back in Studio.${left.length ? ` Also in Studio: ${andWords(left)}. Nothing waits on ${left.length === 1 ? 'it' : 'them'} while take ${L} is approved; it matters only if you switch takes.` : ''}`,
-    link: `#/studio/${a.video.id}?take=${a.take.id}`, label: 'See the approved take' };
+  /* automation (when he turned it on) may send the YouTube Shorts upload by itself: say what it does next, in the words Studio
+   * and Settings use, and that everything else still waits for him */
+  const auto = todo.some(x => x.p === 'youtube') ? autoNext(doc, v) : null, others = todo.filter(x => x.p !== 'youtube').map(x => PLATFORM_NAMES[x.p]);
+  /* once one place was sent (by him or by automation), the sentence is about the places still to do */
+  const someSent = per.some(x => x.j && SENT_OR_OWN.includes(x.j.status));
+  /* R32: an earlier version (or another take) already scheduled, uploaded or posted is named, with what approving this one does
+   * not change, so "nothing is uploaded" is never said while one is */
+  const early = earlierOut(doc, v), keep = early.some(x => x.j.status === 'scheduled');
+  const skip = !auto && todo.some(x => x.p === 'youtube') ? autoSkipWords(doc, v) : '';
+  /* R38: the upload automation's reason already names (the one that came first, with its schedule) is not named again here: the
+   * next step said take A's schedule twice. What approving does not change is still said once, after the reason. */
+  const cited = skip ? PUB.automationPlanFor(doc, v.id).earlierId || '' : '', shown = early.filter(x => x.j.id !== cited), one = early.length === 1;
+  const earlyTail = early.length ? ` ${one ? (shown.length ? 'It stays' : 'That upload stays') : 'They stay'} as ${one ? 'it is' : 'they are'}${keep ? ' unless you keep it private on Publishing' : ''}: version ${a.take.version} of take ${L} is a separate upload.` : '';
+  const earlyWords = early.length && shown.length === early.length ? ` ${shown.map(x => `${x.name} ${x.words}.`).join(' ')}${earlyTail}` : shown.length ? ` ${shown.map(x => `${x.name} ${x.words}.`).join(' ')}` : '';
+  const earlyAfter = early.length && shown.length < early.length ? earlyTail : '';
+  const sendWords = auto ? `${auto.words}${others.length ? ` Nothing goes to ${others.join(' or ')} until you confirm it on Publishing.` : ''}`
+    : skip ? skip.replace(/ Review and send (it|take \w+, version \d+) yourself on Publishing\.$/, '') + ` Version ${a.take.version} goes to ${todo.map(x => PLATFORM_NAMES[x.p]).join(' or ')} only once you confirm it on Publishing.`
+    : someSent || early.length ? `Version ${a.take.version} goes to ${todo.map(x => PLATFORM_NAMES[x.p]).join(' or ')} only once you confirm it on Publishing.` : 'Nothing is uploaded or posted until you confirm it on Publishing.';
+  /* R34: once one place was sent, the title names the places still to do ("Take A: TikTok still to review and send"), never the
+   * whole video as if nothing had gone out */
+  const left2 = todo.map(x => PLATFORM_NAMES[x.p]).join(' and ');
+  /* R38: a place whose review is not opened yet and that the YouTube connection holds is "On hold" on Publishing, with the fix as
+   * its button: the next step says the same and goes to the fix, never "Review and send" (connHoldNow, Publishing's three cases) */
+  const held = todo.filter(x => !x.j && connHoldNow(doc, x.p)), hold = held.length ? connHoldNow(doc, held[0].p) : null;
+  const title = hold ? `Take ${L} is approved: ${held.map(x => PLATFORM_NAMES[x.p]).join(' and ')} on hold`
+    : someSent ? (ready ? `Take ${L}: ${left2} ready to send` : `Take ${L}: ${left2} still to review and send`) : ready ? `Take ${L} is ready to send` : `Take ${L} is approved: review and send it`;
+  return { key: 'approved', about: `approved:${v.id}`, kind: hold ? 'warn' : ready ? 'info' : 'ok', icon: 'publishing', title,
+    detail: `${endStop(v.title)} ${where}.${earlyWords} ${sendWords}${earlyAfter}${hold ? ` ${capFirst(hold.fix)} in Settings, Connections first.` : ''}${left.length ? ` Also in Studio: ${andWords(left)}. Nothing waits on ${left.length === 1 ? 'it' : 'them'} while take ${L} is approved; it matters only if you switch takes.` : ''}`,
+    link: hold ? '#/settings/connections' : `#/publishing/${v.id}?p=${todo[0].p}`, label: hold ? hold.label : ready ? 'Send it on Publishing' : 'Review and send' };
+}
+/* Wave 4: a job on Publishing that needs him, each with a link to its review screen. Its own reason (the job's error or hold)
+ * is quoted as Publishing shows it; the rest says what Tubeline does and does not do next. */
+function publishItem(doc, j) {
+  /* R37: a title another project shares (a practice copy of the example) is named with its project, whatever the status */
+  const v = (doc.videos || []).find(x => x.id === j.videoId), name = PLATFORM_NAMES[j.platform] || 'YouTube Shorts', T = v ? uploadName(doc, v, j.title || outTitle(v)) : `“${j.title || ''}”`;
+  const link = `#/publishing/${j.videoId}?p=${j.platform}`, demo = j.demo ? ' (demo)' : '', base = { key: 'publish', about: `publish:${j.id}`, icon: 'alert', link, platform: j.platform || 'youtube', what: `the ${name} upload of ${T}` };
+  if (j.status === 'uncertain') return { ...base, kind: 'warn', title: `${name}: not sure the upload of ${T} arrived${demo}`,
+    detail: `${endStop(j.error || 'The answer was lost after the file was sent.')} Tubeline checks your channel's latest uploads before anything else, so it is never sent twice. Retry stays off until then.`, label: 'Check it on Publishing' };
+  /* R34: when the connection is why it cannot be retried, say so (the engine's own reason), and the connection item comes first */
+  let refused = ''; try { refused = PUB.providerBlock(j, 'retry', doc) || ''; } catch { refused = ''; }
+  if (j.status === 'failed') {
+    /* R37: automation's own failed upload is said in the engine's one sentence (automationPlanFor 'auto_failed'), the words its
+     * Automation cards, Studio and Publishing show; and a title another project shares is named with its project */
+    let plan = null; try { plan = PUB.automationPlanFor(doc, j.videoId); } catch { plan = null; }
+    const autoW = plan && plan.code === 'auto_failed' && plan.jobId === j.id ? plan.words : '';
+    return { ...base, kind: 'bad', title: `${name}: ${autoW ? 'automation\'s upload of' : 'sending'} ${T} failed${demo}`,
+      detail: autoW ? `${autoW}${refused ? ` Try again waits for that: ${endStop(plainZones(refused))}` : ''}`
+        : `${endStop(j.error || 'The last step did not finish.')} ${refused ? `Retry waits for that: ${endStop(plainZones(refused))}` : 'Retry on Publishing runs the step that failed again.'}`, label: 'See what failed' };
+  }
+  if (j.status === 'held') return { ...base, kind: 'warn', title: `${name}: ${T} is on hold${demo}`,
+    detail: `${endStop(j.holdReason || holdItem(j)?.message || 'Something in its review holds it.')} Nothing is sent until this is sorted.`, label: 'See why on Publishing' };
+  if (j.status === 'missed') return { ...base, kind: 'bad', title: `${name}: the time for ${T} passed with nothing sent${demo}`,
+    detail: `${j.error ? endStop(j.error) + ' ' : ''}Nothing runs while ${doc.mode === 'demo' ? 'this page' : 'your PC'} is off, and Tubeline never posts late on its own. Pick a new time, post it from your phone, or cancel it.`, label: 'Decide on Publishing' };
+  if (j.status === 'phone') return { ...base, key: 'phone', kind: 'info', icon: 'publishing', title: `Post ${T} from your phone on TikTok${demo}`,
+    detail: `Tubeline prepared the caption, the cover frame and the settings to pick${j.publishAt ? `, for ${when(j.publishAt, doc)} (${zoneWords(doc)} time, a reminder: TikTok has no scheduling)` : ''}. Post it in the TikTok app, then mark it as posted. Nothing was sent to TikTok.`, label: 'See what to post' };
+  return null;
 }
 /** Everything that needs the owner, most urgent first, each in the words above. Each item links to the exact place. */
 export function attention(doc) {
   const items = [];
+  /* Wave 4: a send that went wrong or is held comes first: it is about a real upload */
+  const pubs = publishProblems(doc).map(j => publishItem(doc, j)).filter(Boolean);
+  /* R34: the cause before what it causes. A connection (an expired sign-in, a problem, not connected) or a channel not confirmed
+   * that stops a failed or held upload is listed BEFORE that upload, with what it holds up: retrying first could not work. */
+  const probs = pubs.filter(x => x.key === 'publish'), roots = connItems(doc).filter(it => probs.some(x => it.about === `connect:${x.platform}` || (it.about === 'confirm:youtube' && x.platform === 'youtube')));
+  for (const it of roots) {
+    const held = probs.filter(x => it.about === `connect:${x.platform}` || (it.about === 'confirm:youtube' && x.platform === 'youtube'));
+    items.push({ ...it, root: true, detail: `${it.detail} Sort this out first: ${held.length === 1 ? `${held[0].what} waits on it` : `${held.length} uploads on Publishing wait on it`}. Nothing is sent there until then.` });
+  }
+  for (const p of probs) items.push(p);
   for (const f of failedStages(doc).filter(x => !x.optional)) items.push(failedItem(f));
-  for (const b of blockingChecks(doc)) items.push(checkItem(b));
+  for (const b of blockingChecks(doc)) items.push(checkItem(b, doc));
   for (const r of openRequests(doc)) items.push(requestItem(r));
   for (const r of readyTakes(doc)) items.push(reviewItem(r, doc));
   /* an approved take whose checks need him is listed above as "approved, but … need you": one item per take, never a calm
    * "waiting" one as well */
-  for (const a of approvedWaiting(doc)) if (!approvedChecks(a.video).length) items.push(approvedItem(a));
+  for (const a of approvedWaiting(doc)) if (!approvedChecks(a.video).length) { const it = approvedItem(a, doc); if (it) items.push(it); }
+  /* Wave 4: a video already scheduled or published in one place can still be waiting for another (YouTube scheduled, TikTok not
+   * sent yet): its approved take keeps its item for the places still to do */
+  for (const v of (doc.videos || []).filter(x => isSent(x) && approvedTake(x) && !approvedChecks(x).length)) { const it = approvedItem({ video: v, take: approvedTake(v) }, doc); if (it) items.push(it); }
+  for (const p of pubs.filter(x => x.key === 'phone')) items.push(p);
+  for (const it of connItems(doc)) if (!roots.some(r => r.about === it.about)) items.push(it);
+  const r = latestRefresh(doc);
+  if (r.stale) items.push({ key: 'numbers', about: 'numbers', kind: 'warn', icon: 'clock', title: r.at ? 'Channel numbers are out of date' : 'No channel numbers yet', detail: r.at ? `Last refreshed ${relTime(r.at, doc)}. Numbers older than a day may have changed.` : 'Connect YouTube to see real numbers.', link: '#/live', label: 'Open Live' });
+  /* setup: the first one leads Overview (its next step); one started again after it was finished is the least urgent */
+  const su = setupItem(doc); if (su) items.push(su);
+  return items;
+}
+/** The connection items of attention(): one per connection that needs him, then "Confirm your YouTube channel". */
+function connItems(doc) {
+  const items = [];
   for (const [p, c] of Object.entries(doc.connections || {})) {
     /* only what really needs him (connNeedsYou, the same test as the top bar): a place he does not post to, or ElevenLabs in
      * the demo (takes use this browser's own voice, so nothing waits on it), is not listed. A connected YouTube channel that
@@ -936,20 +1721,21 @@ export function attention(doc) {
     /* the channel numbers come from this connection: say they stopped refreshing (R20) */
     const held = numbersHold(doc)?.provider === p ? ` Your channel numbers on Live and Overview do not refresh until it is connected again.` : '';
     items.push({ key: 'connect', about: `connect:${p}`, kind: c.status === CONN.EXPIRED || c.status === CONN.ERROR ? 'bad' : 'warn', icon: 'plug', title: `${name}: ${w.toLowerCase()}`,
-      detail: (blocking ? blocking.why : p === 'youtube' ? 'Needed to read your channel\'s numbers and to post your Shorts.' : p === 'tiktok' ? 'Needed to post the videos you approve to TikTok and to read your public TikTok numbers. TikTok keeps posts made by apps it has not reviewed private, visible only to you.' : doc.mode === 'demo' ? 'Needed for real narration. Demo takes use this browser\'s own voice.' : 'Needed for narration.') + (blocking || p !== 'youtube' ? held : ''),
+      detail: (blocking ? blocking.why : p === 'youtube' ? 'Needed to read your channel\'s numbers and to post your Shorts.' : p === 'tiktok' ? `Needed to read your public TikTok numbers and to post through TikTok. Posting from your phone works without it. ${capFirst(TIKTOK_APP_RULE)}` : doc.mode === 'demo' ? 'Needed for real narration. Demo takes use this browser\'s own voice.' : 'Needed for narration.') + (blocking || p !== 'youtube' ? held : ''),
       link: '#/settings/connections', label: `Connect ${name}` });
   }
   const y = c0(doc).youtube;
   if (y && y.status === CONN.OK && !ytConfirmed(doc)) {
-    const n = waitingUploads(doc).length, acc = y.account || 'the connected channel';
+    /* only videos whose YouTube upload is not sent yet wait on this: one already scheduled or uploaded is on YouTube (uploadHold) */
+    const n = waitingUploads(doc).filter(v => uploadHold(doc, v)).length, acc = y.account || 'the connected channel';
+    /* the uploads (or automation) were set up for another channel: confirming this one is not the only way out */
+    const auto = doc.automation?.enabled && doc.automation.channelId && doc.automation.channelId !== y.channelId;
+    const was = (doc.publishJobs || []).find(j => (j.platform || 'youtube') === 'youtube' && j.channelId && j.channelId !== y.channelId && j.account)?.account || '';
+    const other = was ? ` Your uploads${auto ? ' and automation' : ''} were set up for ${was}. If that is your channel, reconnect it in Settings instead.` : '';
     items.push({ key: 'confirm', about: 'confirm:youtube', kind: 'warn', icon: 'plug', title: 'Confirm your YouTube channel',
-      detail: `Nothing uploads until you confirm ${acc} is the right channel.${n ? ` ${n} ${n === 1 ? 'video is' : 'videos are'} waiting to go out.` : ''}`,
+      detail: `Nothing uploads until you confirm ${acc} is the right channel.${n ? ` ${n} ${n === 1 ? 'video is' : 'videos are'} waiting to go out.` : ''}${other}`,
       link: '#/settings/connections', label: 'Confirm your channel' });
   }
-  const r = latestRefresh(doc);
-  if (r.stale) items.push({ key: 'numbers', about: 'numbers', kind: 'warn', icon: 'clock', title: r.at ? 'Channel numbers are out of date' : 'No channel numbers yet', detail: r.at ? `Last refreshed ${relTime(r.at, doc)}. Numbers older than a day may have changed.` : 'Connect YouTube to see real numbers.', link: '#/live', label: 'Open Live' });
-  /* setup: the first one leads Overview (its next step); one started again after it was finished is the least urgent */
-  const su = setupItem(doc); if (su) items.push(su);
   return items;
 }
 /** Connection chips. Before the first setup is finished they would claim connections the owner has not made, so show one
@@ -963,16 +1749,21 @@ export function healthHtml(doc, { compact = false } = {}) {
   /* connected but not confirmed: Setup and Settings say nothing uploads yet, so the chip must not read as all good */
   const unconf = (c) => c.provider === 'youtube' && c.status === CONN.OK && !ytConfirmed(doc);
   /* amber or red only when the connection needs him (connNeedsYou, as on Overview); one nothing waits on is neutral, with why */
+  /* Wave 4: uploads Publishing holds because of this account (set up for another channel or account): the chip says so, with
+   * Publishing's own reason in its title */
+  const held = (c) => c.status === CONN.OK && PLATFORMS.includes(c.provider) ? accountHolds(doc, c.provider) : [];
   const words = (c) => {
     if (unconf(c)) return ['Channel not confirmed', 'warn'];
+    const h = held(c); if (h.length) return [h.length === 1 ? (c.provider === 'tiktok' ? 'Post on hold' : 'Upload on hold') : `${h.length} ${c.provider === 'tiktok' ? 'posts' : 'uploads'} on hold`, 'warn'];
     const [w, k] = CONN_WORDS[c.status] || ['Unknown', 'idle'];
     return [w, c.status === CONN.OK || connNeedsYou(doc, c) ? k : 'idle'];
   };
-  const why = (c) => c.status === CONN.OK || connNeedsYou(doc, c) ? '' : c.provider === 'elevenlabs' && doc.mode === 'demo'
+  const why = (c) => held(c).length ? `. On Publishing: ${noStop(held(c)[0].why)}` : c.status === CONN.OK || connNeedsYou(doc, c) ? '' : c.provider === 'elevenlabs' && doc.mode === 'demo'
     ? '. Nothing waits on it: the demo reads takes with this browser\'s own voice' : '. Nothing waits on it right now';
   const full = conns.map(c => {
     const [w, k] = words(c);
-    return `<a href="#/settings/connections" class="chip-link${compact ? ' hl-full' : ''}" title="${esc(PROVIDER_WORDS[c.provider] + ': ' + w + why(c))}">${chip(PROVIDER_WORDS[c.provider] + ' ' + w.toLowerCase(), k)}</a>`;
+    const h = held(c), href = h.length && !unconf(c) ? `#/publishing/${h[0].job.videoId}?p=${c.provider}` : '#/settings/connections';
+    return `<a href="${href}" class="chip-link${compact ? ' hl-full' : ''}" title="${esc(PROVIDER_WORDS[c.provider] + ': ' + w + why(c))}">${chip(PROVIDER_WORDS[c.provider] + ' ' + w.toLowerCase(), k)}</a>`;
   }).join('');
   if (!compact) return full;
   /* Narrower top bars get one summary chip instead, so the channel name keeps its room. */
@@ -987,6 +1778,20 @@ export function healthHtml(doc, { compact = false } = {}) {
   return full + `<a href="#/settings/connections" class="chip-link hl-sum" title="${esc(title)}">${sum}</a>`;
 }
 let lastDoc = null;
+/* R40: the store writes a change 400 ms after the last one. While the engines change something more often than that (an upload
+ * moving, takes being made, automation running), that write kept being put off, and the top bar said "Saving…" long after anything
+ * new had been changed. paintShell runs after every change: a change left unsaved for more than 1.5 s is written now (store.flush),
+ * so "Saving…" only ever shows for a moment, and only while something really is not saved yet. */
+const SAVE_WAIT_MS = 1500;
+let unsavedSince = 0, flushQueued = false;
+function saveSoon() {
+  const s = store.status;
+  if (s.saved || s.offline || s.error) { unsavedSince = 0; return; }
+  if (!unsavedSince) { unsavedSince = Date.now(); return; }
+  if (Date.now() - unsavedSince < SAVE_WAIT_MS || flushQueued) return;
+  flushQueued = true; unsavedSince = 0;
+  queueMicrotask(() => { flushQueued = false; try { store.flush?.(); } catch (e) { console.warn('could not save now', e); } });
+}
 export function saveState() {
   const s = store.status;
   if (s.offline) return ['offline', 'Offline, changes kept on this device'];
@@ -1039,27 +1844,34 @@ const TOAST_CTRLS = '#main a[href], #main button, #main input, #main select, #ma
  * spot is, so a toast there ran into it. Overview's "Your next step" too: finishing setup lands there with two toasts, which sat
  * on it on a phone. Each is measured on its own: the gaps between them are not protected. */
 const TOAST_KEEP = '#main h1, #main .rs-progress, #main [data-slot=next]';
+/* R37: the page's words count too (a little, against a button's 1): at the top centre a toast sat on paragraphs and list lines,
+ * so on a wide screen it now also tries the right-hand edge, top and bottom, and takes whichever covers the least */
+const TOAST_TEXT = '#main p, #main li, #main dt, #main dd, #main h2, #main h3, #main h4, #main td, #main th, #main label, #main figcaption';
 function placeToasts() {
   const box = document.getElementById('toasts'); if (!box) return;
-  const set = (spot, under) => { box.classList.toggle('toasts-low', spot === 'low'); box.style.top = spot === 'under' && under ? Math.round(under + 8) + 'px' : ''; box.dataset.spot = spot; };
+  const set = (spot, under) => { box.classList.toggle('toasts-low', spot === 'low' || spot === 'low-end'); box.classList.toggle('toasts-end', spot.endsWith('-end'));
+    box.style.top = spot === 'under' && under ? Math.round(under + 8) + 'px' : ''; box.dataset.spot = spot; };
   if (!box.children.length) { if (box.dataset.spot) { set('top'); delete box.dataset.spot; } return; }
   const seen = (r) => r.width > 0 && r.height > 0 && r.bottom > 0 && r.top < innerHeight;
   const keep = document.getElementById('shell')?.hidden ? [] : [...document.querySelectorAll(TOAST_KEEP)].map(e => e.getBoundingClientRect()).filter(seen);
   /* "under": just below the lowest of them (setup: its title, under the step line), while that is in the top half */
   const under = keep.length ? Math.max(...keep.map(r => r.bottom)) : 0;
   const ctrls = [...document.querySelectorAll(TOAST_CTRLS)].map(e => e.getBoundingClientRect()).filter(seen);
+  const words = [...document.querySelectorAll(TOAST_TEXT)].filter(e => !e.closest('[data-leaving]')).map(e => e.getBoundingClientRect()).filter(seen);
   const hit = (a, b) => a.left < b.right && b.left < a.right && a.top < b.bottom && b.top < a.bottom;
   const cost = () => {
     let r = null;
     for (const t of box.children) { const b = t.getBoundingClientRect(); r = r ? { left: Math.min(r.left, b.left), top: Math.min(r.top, b.top), right: Math.max(r.right, b.right), bottom: Math.max(r.bottom, b.bottom) } : b; }
     if (!r) return 0;
-    return keep.filter(k => hit(r, k)).length * 1000 + ctrls.filter(c => hit(r, c)).length + (r.bottom > innerHeight || r.top < 0 ? 500 : 0);
+    return keep.filter(k => hit(r, k)).length * 1000 + ctrls.filter(c => hit(r, c)).length + words.filter(w => hit(r, w)).length * 0.25 + (r.bottom > innerHeight || r.top < 0 ? 500 : 0);
   };
-  const now = box.dataset.spot === 'under' && !under ? 'top' : box.dataset.spot || 'top';
+  const wide = innerWidth >= 1024;
+  let now = box.dataset.spot === 'under' && !under ? 'top' : box.dataset.spot || 'top'; if (!wide && now.endsWith('-end')) now = now === 'low-end' ? 'low' : 'top';
   set(now, under); const here = cost(); if (!here) return;
-  const spots = ['top', 'low', ...(under && under < innerHeight * 0.5 ? ['under'] : [])].filter(s => s !== now);
+  const spots = ['top', 'low', ...(wide ? ['top-end', 'low-end'] : []), ...(under && under < innerHeight * 0.5 ? ['under'] : [])].filter(s => s !== now);
   let best = now, bestCost = here;
-  for (const s of spots) { set(s, under); const c = cost(); if (c < bestCost) { best = s; bestCost = c; } }
+  /* it moves only for a clearly better spot (a button, or several lines of words, fewer), so it never hops about on a repaint */
+  for (const s of spots) { set(s, under); const c = cost(); if (c < bestCost - 0.5) { best = s; bestCost = c; } }
   set(best, under);
 }
 /* A message left by an action that loaded the page again (Settings > Reset demo data): shown once, as a toast. */
@@ -1114,13 +1926,15 @@ export function paintShell(doc, route, why) {
   document.getElementById('shell')?.classList.toggle('is-setup', route?.id === 'setup');
   const demo = doc.mode === 'demo';
   const failed = studioNeeds(doc);
+  /* Wave 4: jobs on Publishing that wait for the owner (not sure it arrived, failed, on hold, missed, to post from the phone) */
+  const pubN = publishProblems(doc).length, NEED = { studio: failed, publishing: pubN };
 
   patch(document.getElementById('nav'), 'nav', `
     <a class="brand" href="#/overview" aria-label="Tubeline workspace, Overview">${markSvg()}<span>Tubeline<small>Workspace</small></span></a>
-    ${MAIN.map(k => { const need = k === 'studio' && failed ? `${failed} ${failed === 1 ? 'needs' : 'need'} you` : '';
+    ${MAIN.map(k => { const n = NEED[k] || 0, need = n ? `${n} ${n === 1 ? 'needs' : 'need'} you` : '';
       /* R24: every link names itself (aria-label = its visible words), so tools that read only a link's own label never list
        * a nameless link; the badge's count is part of the name */
-      return `<a class="nav-link" href="#/${k}"${cur(k, id)} aria-label="${LABEL[k]}${need ? ', ' + need : ''}">${ICONS[k]}<span>${LABEL[k]}</span>${need ? `<span class="badge" title="${need}" aria-hidden="true">${failed}</span>` : ''}</a>`; }).join('')}
+      return `<a class="nav-link" href="#/${k}"${cur(k, id)} aria-label="${LABEL[k]}${need ? ', ' + need : ''}">${ICONS[k]}<span>${LABEL[k]}</span>${need ? `<span class="badge" title="${need}" aria-hidden="true">${n}</span>` : ''}</a>`; }).join('')}
     <div class="nav-sep" role="presentation"></div>
     ${SECOND.map(([k, l]) => `<a class="nav-link" href="#/${k}"${cur(k, id)} aria-label="${l}">${ICONS[k]}<span>${l}</span></a>`).join('')}
     <div class="nav-foot">${demo ? `<div class="nav-demo"><strong>Demo mode</strong>Sample channel and numbers. Nothing is posted and nothing is paid for.</div>` : ''}</div>`);
@@ -1136,6 +1950,7 @@ export function paintShell(doc, route, why) {
   patch(document.querySelector('[data-p=health]'), 'health', healthHtml(doc, { compact: true }));
 
   /* say WHAT was refreshed: the channel's numbers (Live and Overview's Performance), not Research's channel list (R18) */
+  saveSoon();
   const r = latestRefresh(doc), [sk, sw] = saveState();
   /* R20: while the connection the numbers come from is off, they cannot refresh: say so here too, as Live and Overview do */
   const refTitle = r.at ? `Your channel's numbers (Live and Overview) were last refreshed ${when(r.at, doc)}, ${zoneWords(doc)} time${r.hold ? `. ${r.hold.words}, so they are not refreshing` : r.stale ? '. Older than a day, so they may have changed' : ''}` : 'Your channel\'s numbers have not been refreshed yet';

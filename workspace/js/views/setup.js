@@ -9,6 +9,10 @@ import { DEMO_CHANNEL, DEMO_TIKTOK } from '../fixtures.js';
 import { fieldValue, answerHtml, whyFor, missingFields, connWords, profileDetail, BUDGET_VIDEO, BUDGET_MONTH, CADENCE, finishedBefore, SHORT_SECS, SHORT_MIN_SEC, SHORT_MAX_SEC, isOfferedLength, secondsLabel, targetParts, notUsedWords, PLATFORM_WORDS, ZONE_NAMES } from '../richard.js';
 /* Studio's own length rule (production-demo.js lengthRange), for the figures under the length question (R30) */
 import { lengthRange } from '../production-demo.js';
+/* R35: who confirmed the YouTube channel, by the rule Settings and Publishing use (shell.js reads it from the activity list).
+ * R36: TikTok's rule for apps it has not approved, the one sentence Settings and Publishing show (shell.js TIKTOK_APP_RULE,
+ * docs/PROVIDERS.md 4b): the old setup line said such posts stay private but left out that they can go only to private accounts. */
+import { ytConfirmedBy, confirmedChannelWords, relTime, TIKTOK_APP_RULE } from '../shell.js';
 const PRODUCTION_RULE = { lengthRange };
 
 const N = SETUP_FIELDS.length, YT = N + 1, EL = N + 2, SUM = N + 3, TOTAL = SUM + 1;
@@ -201,9 +205,15 @@ function platformNote(form, { again = false } = {}) {
   if (none) fs.setAttribute('aria-invalid', 'true'); else fs.removeAttribute('aria-invalid');
   if (none) fs.setAttribute('aria-describedby', said.id); else if ([slot.id, saved?.id].includes(fs.getAttribute('aria-describedby'))) fs.removeAttribute('aria-describedby');
   const shown = !!slot.firstChild;
-  if (none && !saved && (!shown || again)) { slot.textContent = ''; setTimeout(() => { if (!fs.querySelector('input:checked')) slot.innerHTML = `<p class="rs-msg rs-warn">${esc(PLATFORM_NEEDED)}</p>`; }, again ? 60 : 0); }
-  else if ((!none || saved) && shown) slot.textContent = '';
+  if (none && !saved && (!shown || again)) { holdHeight(slot); slot.textContent = ''; setTimeout(() => { if (!fs.querySelector('input:checked')) slot.innerHTML = `<p class="rs-msg rs-warn">${esc(PLATFORM_NEEDED)}</p>`; }, again ? 60 : 0); }
+  else if ((!none || saved) && shown) { holdHeight(slot); slot.textContent = ''; }
   return none;
+}
+/** R39: a message that goes away keeps its height until the step is drawn again, so whatever sits below it (the length
+ *  question, Back, Skip and Continue) never moves up under the pointer as the owner reaches for it. */
+function holdHeight(el) {
+  if (!el || !el.textContent.trim()) return;
+  const h = el.getBoundingClientRect().height; if (h > 0) el.style.minHeight = `${h}px`;
 }
 /* R30: the figures under the length question follow the length picked, before it is saved (setup and Settings share this
  * form). They change only when the pick does, so a screen reader hears the new window once, not the whole line again. */
@@ -220,7 +230,7 @@ export function wireField(form) {
   if (form.querySelector('[data-plat-note]')) {
     queueMicrotask(() => platformNote(form));   // after a kept draft or a repaint has put the ticks back
     /* Settings' Save shows the same sentence as its own error message: one message, not two */
-    form.addEventListener('submit', () => { const slot = form.querySelector('[data-plat-note]'); if (slot) slot.textContent = ''; });
+    form.addEventListener('submit', () => { const slot = form.querySelector('[data-plat-note]'); if (slot) { holdHeight(slot); slot.textContent = ''; } });
   }
   let arrow = false;
   form.addEventListener('keydown', (e) => { arrow = e.key.startsWith('Arrow'); }, true);
@@ -385,6 +395,18 @@ function unusedHtml(d, provider, c) {
   const w = c?.status === CONN.OK ? notUsedWords(d.profile, provider) : '';
   return w ? `<span class="small muted rs-conn-unused">(${esc(w)})</span>` : '';
 }
+/* R35: a confirmed channel says WHO confirmed it, in setup as in Settings. Setup said "Checked: this is the channel Tubeline will
+ * upload to" for any confirmed channel, while Settings said of the same demo channel "Marked as the right channel in the demo's
+ * example data, not by you": in the demo it starts confirmed by the example data, not by him. Now setup and Settings show the
+ * same box (the same words and buttons Settings showed): confirmed by you (and when), or marked in the example data with "Yes,
+ * this is my channel" (wireConnections records it as his), or confirmed with no record of who. Confirming it himself stays
+ * optional in setup: the channel is already confirmed, so Continue stays. */
+function confirmedBox(d) {
+  const c = ytConfirmedBy(d);
+  if (c.by === 'owner') return `<p class="rs-msg rs-ok"><strong>Confirmed by you</strong> ${esc(relTime(c.at, d))}: this is the channel Tubeline will upload to. Every upload checks it again.</p>`;
+  if (c.by !== 'example') return '<p class="rs-msg rs-ok"><strong>Confirmed:</strong> this is the channel Tubeline will upload to. Every upload checks it again.</p>';
+  return `<div class="rs-msg rs-warn" role="group" aria-label="Confirm the channel"><p><strong>Marked as the right channel in the demo's example data, not by you.</strong> Tubeline will only ever upload here. Is it your channel?</p><div class="rs-row"><button type="button" class="btn btn-primary rs-sm" data-verify="yes" data-k="verify-yes">Yes, this is my channel</button><button type="button" class="btn btn-ghost rs-sm" data-verify="no" data-k="verify-no">No, use another</button></div></div>`;
+}
 /** Connection block used in setup and in Settings > Connections. */
 export function connectionBlock(d, provider, { inSetup = false } = {}) {
   const c = d.connections[provider] || { status: CONN.NONE }, [w, kind] = connWords(c.status), live = d.mode === MODE.LIVE;
@@ -396,7 +418,7 @@ export function connectionBlock(d, provider, { inSetup = false } = {}) {
   } else if (ok && provider === 'youtube') {
     const verified = ytVerified(d);
     body = `<div class="rs-account"><span class="rs-ch" aria-hidden="true">P</span><div><strong>${esc(c.account)}</strong><br><span class="rs-small">${esc(DEMO_CHANNEL.handle)} · ${esc(c.channelId)}</span></div></div>
-      ${verified ? '<p class="rs-msg rs-ok"><strong>Checked:</strong> this is the channel Tubeline will upload to. Every upload checks it again.</p>'
+      ${verified ? confirmedBox(d)
         : `<div class="rs-msg rs-warn" role="group" aria-label="Check the channel"><p><strong>Is this the right channel?</strong> Tubeline will only ever upload here.</p><div class="rs-row"><button type="button" class="btn btn-primary rs-sm" data-verify="yes">Yes, this is my channel</button><button type="button" class="btn btn-ghost rs-sm" data-verify="no">No, use another</button></div></div>`}`;
   } else if (ok && provider === 'tiktok') {
     body = `<div class="rs-account"><span class="rs-ch" aria-hidden="true">P</span><div><strong>${esc(c.account)}</strong><br><span class="rs-small">Demo connection: no TikTok account is touched.</span></div></div>`;
@@ -471,7 +493,7 @@ export function selectOnFocus(root) {
 /** What each connection is for, under it in the setup summary. Plain and true for the demo. */
 const CONN_USE = {
   youtube: 'Overview and Publishing show which channel your Shorts go to. In the demo, connecting only pretends.',
-  tiktok: 'Tubeline would post only the videos you approve to TikTok, and read your public numbers. TikTok keeps posts made by apps it has not reviewed private, visible only to you. In the demo, connecting only pretends.',
+  tiktok: `Tubeline would post only the videos you approve to TikTok, and read your public numbers. ${TIKTOK_APP_RULE} So for a public account, posting from your phone is how others see it, and that works without connecting. In the demo, connecting only pretends.`,
   elevenlabs: 'Real narration would use it. In the demo, Studio reads takes aloud with this browser\'s own voice (Settings, Voice), so nothing waits on it. Connecting here only pretends.'
 };
 /** The connections on a connect step: {all, pending}. pending = not working yet; blocked = YouTube connected but its channel not confirmed (demo). */
@@ -544,7 +566,7 @@ function render(el, ctx, fresh = true) {
       ${raw(notPicked('youtube'))}${raw(connectionBlock(d, 'youtube', { inSetup: true }))}</section>
       <section class="rs-connsec" aria-labelledby="rs-tt-h"><h2 id="rs-tt-h" tabindex="-1">TikTok</h2>
       <p>Once this is switched on, Tubeline would post the videos you approve and read your public numbers.</p>
-      <ul class="rs-facts"><li><strong>Post</strong>: only videos you approve. TikTok keeps posts made by apps it has not reviewed private, visible only to you.</li>
+      <ul class="rs-facts"><li><strong>Post</strong>: only videos you approve. ${TIKTOK_APP_RULE} So for a public account, posting from your phone is how others see it, and that works without connecting.</li>
       <li><strong>Read your public numbers</strong>, so Live can show how your videos do on TikTok.</li></ul>
       <p class="rs-small">In the demo this is a demo connection: no TikTok account is touched. What TikTok allows for your account, such as the longest video, is read from TikTok once it is really connected; the demo does not check it.</p>
       ${raw(notPicked('tiktok'))}${raw(connectionBlock(d, 'tiktok', { inSetup: true }))}</section>`
@@ -568,7 +590,8 @@ function render(el, ctx, fresh = true) {
     /* R27: a question of two parts with one part saved shows that part ("Main goal skipped · 2 a week"): "Skipped" alone hid
      * the uploads a week that the editor has picked and Overview uses. answerHtml (richard.js) is the rule for Settings too. */
     const rows = SETUP_FIELDS.map(x => `<li class="rs-sum-row"><div><h3>${esc(x.label)}</h3><p class="rs-val">${answerHtml(d, x.k, missing)}</p>${usedInHtml(x.k)}</div><a class="btn btn-ghost rs-sm" href="#/setup/${x.k}?from=%23%2Fsetup" aria-label="Edit ${esc(x.label)}">Edit</a></li>`).join('');
-    const conn = ['youtube', 'tiktok', 'elevenlabs'].map(k => { const c = d.connections[k] || { status: CONN.NONE, account: '' }, [w, kind] = connWords(c.status); return `<li class="rs-sum-row"><div><h3>${PROVIDER_NAME[k]}</h3><p class="rs-val"><span class="chip chip-${kind}"><i aria-hidden="true"></i>${esc(w)}</span> ${esc(c.account)}${c.status === CONN.OK && notUsedWords(p, k) ? ' · ' + esc(notUsedWords(p, k)) : ''}${k === 'youtube' && c.status === CONN.OK && !ytVerified(d) ? ' · <strong>channel not confirmed yet</strong>: nothing uploads until you confirm it' : ''}</p><p class="rs-used">${esc(CONN_USE[k])}</p></div><a class="btn btn-ghost rs-sm" href="#/setup/${k}?from=%23%2Fsetup" aria-label="Change the ${PROVIDER_NAME[k]} connection">Change</a></li>`; }).join('');
+    /* R35: a confirmed YouTube channel says by whom, as Settings and Publishing do (shell.js confirmedChannelWords) */
+    const conn = ['youtube', 'tiktok', 'elevenlabs'].map(k => { const c = d.connections[k] || { status: CONN.NONE, account: '' }, [w, kind] = connWords(c.status); return `<li class="rs-sum-row"><div><h3>${PROVIDER_NAME[k]}</h3><p class="rs-val"><span class="chip chip-${kind}"><i aria-hidden="true"></i>${esc(w)}</span> ${esc(k === 'youtube' && c.status === CONN.OK && ytVerified(d) ? confirmedChannelWords(d) : c.account)}${c.status === CONN.OK && notUsedWords(p, k) ? ' · ' + esc(notUsedWords(p, k)) : ''}${k === 'youtube' && c.status === CONN.OK && !ytVerified(d) ? ' · <strong>channel not confirmed yet</strong>: nothing uploads until you confirm it' : ''}</p><p class="rs-used">${esc(CONN_USE[k])}</p></div><a class="btn btn-ghost rs-sm" href="#/setup/${k}?from=%23%2Fsetup" aria-label="Change the ${PROVIDER_NAME[k]} connection">Change</a></li>`; }).join('');
     body = html`<h1 tabindex="-1">${d.setup.done ? 'Your setup' : 'Check your answers'}</h1>
       <p class="rs-lede">${d.setup.done ? 'Under each answer: what it does in the workspace today, or that it is only saved for later. Edit changes one answer and brings you back here; Settings has the same answers.'
         : 'Under each answer: what it does in the workspace today, or that it is only saved for later. Edit anything now, or later in Settings.'}</p>
@@ -610,7 +633,7 @@ function render(el, ctx, fresh = true) {
       note.innerHTML = `<span>What you typed or picked here earlier was not saved as your answer yet, so it is back below. Press ${editing ? 'Save' : 'Continue'} to keep it.</span> <button type="button" class="btn btn-ghost rs-sm" data-discard>Discard it</button>`;
     } else if (fresh) draftShownFor = '';
     wireDraft(form, store, f.k, base);
-    const clearErr = () => { const e = $('#rs-err', sec); if (e) e.textContent = ''; }; form.addEventListener('input', clearErr); form.addEventListener('change', clearErr); form.addEventListener('click', (e) => { if (e.target.closest('button')) clearErr(); }); form.addEventListener('submit', (e) => { e.preventDefault(); next(); });
+    const clearErr = () => { const e = $('#rs-err', sec); if (e && e.textContent) { holdHeight(e); e.textContent = ''; } }; form.addEventListener('input', clearErr); form.addEventListener('change', clearErr); form.addEventListener('click', (e) => { if (e.target.closest('button')) clearErr(); }); form.addEventListener('submit', (e) => { e.preventDefault(); next(); });
     /* Enter continues from any one-line answer (forms with several fields do not submit on Enter by themselves). */
     form.addEventListener('keydown', (e) => { if (e.key === 'Enter' && !e.isComposing && e.target.matches('input:not([data-add])')) { e.preventDefault(); next(); } }); }
   wireConnections(sec, { store, toast });

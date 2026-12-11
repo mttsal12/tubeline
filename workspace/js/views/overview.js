@@ -5,19 +5,27 @@
  * vertical videos only (owner, 2026-12-07), so Overview never loads ../source/data.js. Times count calendar days in the
  * owner's time zone (shell.js relTime), and where a video goes and how long it runs comes from shell.js videoTarget.
  */
-import { html, raw, esc, chip, demoBadge, thumb, when, num, money, pct, delta } from '../ui.js';
-import { ICONS, videoCover, coverWords, videoFormat, videoTarget, answerWords, platformWords, outTitle, outTitleNote, titleOwn, titleOwnHtml, approvalWatch, afterSeeds, inSentence, cadenceOwn, cadenceFilledWords, channelSnapshot, numbersHold, holdSentence, videoBucket, ago, relTime, zoneWords, dayNumber, dayStart, isQueued, isOpenDraft, draftLink, queueCounts, videoChip, videoRowLink, attention, firstSetupOpen, approvedChecks, approvedWaiting, makingNow, seedDraft, blockingProviders, nextUpload, latestRefresh, uploadHold, waitingUploads, STAGE_WORDS, VSTAGE_WORDS, VIS_WORDS } from '../shell.js';
+import { html, raw, esc, chip, demoBadge, thumb, when, num, money, pct, delta, tz } from '../ui.js';
+import { ICONS, videoCover, coverWords, videoFormat, videoTarget, answerWords, platformWords, outTitle, outTitleNote, titleOwn, titleOwnHtml, approvalWatch, afterSeeds, inSentence, cadenceOwn, cadenceFilledWords, channelSnapshot, numbersHold, holdSentence, videoBucket, ago, relTime, zoneWords, dayNumber, dayStart, isQueued, isOpenDraft, draftLink, queueCounts, videoChip, videoRowLink, attention, firstSetupOpen, approvedChecks, approvedWaiting, makingNow, seedDraft, blockingProviders, nextUpload, latestRefresh, uploadHold, waitingUploads, STAGE_WORDS, VSTAGE_WORDS, VIS_WORDS,
+  nextUploads, automationState, AUTO_STOPPED, autoWaiting, pausedLeft, jobFor, jobStateWords, windowWords, PUB_WORDS, PROVIDER_WORDS,
+  jobIsCurrent, jobTake, jobVersionWords, jobCover, jobCoverWords, jobOnWord, jobOnWordHtml, jobsOut, earlierOut, placeLines, stillGoing, approvedTake,
+  plainZones, snapChannel, sendTargets, autoConnFix, isAutoJob, autoStatusHtml, titleShared, uploadName, approvalGoneWords, approvedPlaceStates, placeProblemNext, autoNext, jobTakeWords, capWeekWords } from '../shell.js';
+import { PLATFORM_NAMES } from '../contracts.js';
 import { STAGES, VIDEO_STAGE, SETUP_FIELDS, CONN } from '../contracts.js';
 import { demoWorkspace } from '../fixtures.js';
 import { seedFor, estimate as productionEstimate, requestState, requestParts, takeStatusWords } from '../production-demo.js';
 
 const DAY = 864e5;
+/** Two titles that read the same (case, quotes and spaces aside). */
+const normWords = (s) => String(s || '').replace(/[’‘]/g, '\'').replace(/[“”]/g, '"').replace(/\s+/g, ' ').trim().toLowerCase();
 const REVIEW_MIN_ASSUMED = 30;   // owner minutes per video in Tubeline, until the app measures it
 
-/** By the hour on this device's clock, where the owner is now: morning 5 to 12, afternoon 12 to 18, evening 18 to 22,
- *  and a plain "Hello" late at night (no "Good evening" at 1 AM). */
-export function greeting(d = new Date()) {
-  const h = d.getHours();
+/** By the hour in the owner's own time zone (his setup answer, the zone every time on this page is in; R32: this device's
+ *  clock said "Good evening" at 2:30 AM London time): morning 5 to 12, afternoon 12 to 18, evening 18 to 22, and a plain
+ *  "Hello" late at night (no "Good evening" at 1 AM). Without a workspace, this device's clock. */
+export function greeting(d = new Date(), doc = null) {
+  let h = d.getHours();
+  if (doc) try { h = Number(new Intl.DateTimeFormat('en-GB', { timeZone: tz(doc), hour: '2-digit', hourCycle: 'h23' }).format(d)) % 24; } catch (e) { h = d.getHours(); }
   return h >= 5 && h < 12 ? 'Good morning' : h >= 12 && h < 18 ? 'Good afternoon' : h >= 18 && h < 22 ? 'Good evening' : 'Hello';
 }
 const shortDate = (ymd) => ymd ? new Date(ymd + 'T00:00:00').toLocaleDateString(undefined, { day: 'numeric', month: 'short' }) : '—';
@@ -36,7 +44,12 @@ export function nextAction(doc) {
   /* the FIRST setup leads; a setup started again after it was finished does not hide what needs him (nothing is locked) */
   const su = item(i => i.key === 'setup');
   if (su && firstSetupOpen(doc)) return asNext(su);
-  const studio = item(i => ['failed', 'check', 'request', 'review', 'approved'].includes(i.key));
+  /* Wave 4: a send that went wrong or is held (key 'publish') comes first in attention(); a TikTok post waiting for his phone
+   * ('phone') after the approved takes */
+  /* R34: a connection that stops a failed or held upload (attention() marks it root and lists it first) comes before the retry */
+  const root = item(i => i.root);
+  if (root) return asNext(root);
+  const studio = item(i => ['publish', 'failed', 'check', 'request', 'review', 'approved', 'phone'].includes(i.key));
   if (studio) return asNext(studio);
   const mk = makingNow(doc)[0];
   if (mk) return { key: 'making', title: `Three takes of “${mk.video.title}” are being made`, href: `#/studio/${mk.video.id}`, cta: 'Watch progress in Studio',
@@ -49,35 +62,59 @@ export function nextAction(doc) {
   }
   const b = blockingProviders(doc)[0], conn = b && item(i => i.about === `connect:${b.provider}`);
   if (conn) return asNext(conn);
-  const conf = waitingUploads(doc).length && uploadHold(doc) === 'Channel not confirmed' && item(i => i.about === 'confirm:youtube');
+  const conf = uploadHold(doc) === 'Channel not confirmed' && waitingUploads(doc).some(v => uploadHold(doc, v)) && item(i => i.about === 'confirm:youtube');
   if (conf) return asNext(conf);
   if (su) return asNext(su);   // setup started again: after everything above, before the calm steps below
   const qv = doc.videos.filter(isQueued).sort((a, b) => (a.productionRequestedAt < b.productionRequestedAt ? 1 : -1))[0];
   if (qv) return { key: 'queued', title: `“${qv.title}” is queued for production`, href: `#/studio/${qv.id}`, cta: 'See what happens next',
     why: `You asked for three takes ${ago(qv.productionRequestedAt)}. Writing its scripts needs RICHARD's AI, which is not switched on yet, so it waits. Nothing is being spent.` };
   return { key: 'idea', title: 'Pick your next idea', href: '#/research?tab=ideas', cta: 'Open ideas in Research',
-    why: `Nothing in Studio needs you right now. Save an idea as a draft, then press Proceed to production. Your answer to “Where you post and how long”: “${answerWords(doc)}”.` };
+    why: `Nothing in Studio needs you right now. Save an idea as a draft, then press Proceed to production. Your answer to “Where you post and how long”: “${answerWords(doc)}”.${practiceWords(doc)}` };
 }
 
+/* R34, demo: once the example project was sent somewhere (R38: confirmed, not only a review opened), a practice copy of it is
+ * how to try the flow again (automation included). */
+function practiceWords(doc) {
+  if (doc.mode !== 'demo') return '';
+  const src = (doc.videos || []).find(v => v.seed && !v.copyOf); if (!src || !(doc.publishJobs || []).some(j => j.videoId === src.id && j.confirmedAt && j.status !== 'cancelled')) return '';
+  return (doc.videos || []).filter(v => v.copyOf === src.id).length < 3 ? ' To try it all again, automation included, make a practice copy of the example in Settings, Automation (demo, nothing charged).' : '';
+}
 /* ---------- beta measurement ---------- */
-const DONE_ACTIONS = ['studio.approve', 'publish.schedule', 'publish.upload_private', 'publish.live'];
+/* Wave 4 names (publish.scheduled, publish.private_done) beside the older demo record's publish.schedule */
+const DONE_ACTIONS = ['studio.approve', 'publish.schedule', 'publish.upload_private', 'publish.scheduled', 'publish.private_done', 'publish.live'];
 /** When the video got to where it is now (approved, scheduled or published): the first of those steps AFTER its approval was
  *  last taken back. A take-back (the owner pressed it, or he changed the approved take) sends the video back to review, so an
  *  approval from before it no longer counts (R19). */
 function completedAt(doc, v) {
   const evs = doc.audit.filter(e => e.target === v.id);
   const back = evs.filter(e => e.action === 'studio.unapprove').map(e => e.at).sort().pop() || '';
-  const ev = evs.filter(e => DONE_ACTIONS.includes(e.action) && e.at > back).map(e => e.at).sort()[0];
-  return ev || v.publishedAt || null;
+  const ev = v.approvedVariantId || ['scheduled', 'published'].includes(v.stage) ? evs.filter(e => DONE_ACTIONS.includes(e.action) && e.at > back).map(e => e.at).sort()[0] : '';
+  /* R32: an upload that went out (scheduled, uploaded privately or live) stays out when the approval is taken back or a newer
+   * version is approved: it got there when it went out */
+  const out = standingJobs(doc, v).map(j => j.doneAt || j.confirmedAt || j.updatedAt).filter(Boolean).sort()[0] || '';
+  return [ev, out].filter(Boolean).sort()[0] || v.publishedAt || null;
+}
+/** Uploads of a video that are out now: scheduled on YouTube, uploaded privately, or live (R32: whatever version is approved). */
+const standingJobs = (doc, v) => (doc.publishJobs || []).filter(j => j.videoId === v.id && ['scheduled', 'private_done', 'live'].includes(j.status));
+/** When work on a video started: the idea's own date, or the first thing the activity list has about the idea or the video
+ *  (R32: the example idea has no date of its own, so it read as made today and "Days from idea to publish" said 0). */
+function startedAt(doc, v) {
+  const i = doc.ideas.find(x => x.id === v.ideaId) || doc.ideas.find(x => x.videoId === v.id) || null;
+  const ids = new Set([v.id, i?.id].filter(Boolean));
+  const evs = doc.audit.filter(e => ids.has(e.target)).map(e => e.at);
+  return [i?.createdAt, v.createdAt, ...evs].filter(Boolean).sort()[0] || null;
 }
 /** The last 7 calendar days in the owner's time zone, today included: from the start of the day 6 days ago until now. */
 export function betaWeek(doc) {
   const to = Date.now(), from = dayStart(dayNumber(to, doc) - 6, doc).getTime(), inWin = (t) => t && new Date(t) >= from && new Date(t) <= to;
-  const approvedish = doc.videos.filter(v => ['approved', 'scheduled', 'published'].includes(v.stage));
+  /* R32: a video counts while something of it stands: a take approved now, or an upload out (an earlier version still scheduled
+   * or live counts, though a newer one is approved or its approval was taken back) */
+  const approvedish = doc.videos.filter(v => ['approved', 'scheduled', 'published'].includes(v.stage) || standingJobs(doc, v).length);
   const completed = approvedish.filter(v => inWin(completedAt(doc, v)));
   const published = doc.videos.filter(v => inWin(v.publishedAt));
   const spend = completed.reduce((a, v) => a + (v.cost || 0), 0);
-  const i2p = published.map(v => { const i = doc.ideas.find(x => x.id === v.ideaId); return i ? (new Date(v.publishedAt) - new Date(i.createdAt)) / DAY : null; }).filter(x => x != null);
+  /* calendar days in his time zone, from the first trace of the idea to the first place it went live */
+  const i2p = published.map(v => { const st = startedAt(doc, v); return st && (v.ideaId || doc.ideas.some(x => x.videoId === v.id)) ? Math.max(0, dayNumber(new Date(v.publishedAt), doc) - dayNumber(new Date(st), doc)) : null; }).filter(x => x != null);
   const withApproval = completed.filter(v => v.approvedVariantId);
   /* first pass: the approved take is still version 1 and no change was asked for on any take of that video */
   const firstPass = withApproval.filter(v => { const t = v.variants.find(x => x.id === v.approvedVariantId); return t && t.version === 1 && !doc.feedback.some(f => f.videoId === v.id && f.requestChanges); });
@@ -111,12 +148,21 @@ function bandLine(doc) {
   if (n && cadenceOwn(doc)) parts.push(n >= 7 ? 'Your target: uploads every day' : `Your target: ${n} ${n === 1 ? 'upload' : 'uploads'} a week`);
   return parts;
 }
+/* R34: on a phone the next step's explanation (up to five sentences) shows its first two, and the rest under "More about this
+ * step"; wider screens show all of it. The same words either way: nothing is cut, only folded. */
+const SENTENCES = /[^.?!…]+(?:[.?!…]+[”"’)]*|$)\s*/g;
+function whyHtml(why) {
+  const text = String(why || ''), parts = (text.match(SENTENCES) || [text]).map(x => x.trim()).filter(Boolean);
+  if (parts.length <= 2) return html`<p class="why">${text}</p>`;
+  return html`<p class="why why-full">${text}</p><p class="why why-short">${parts.slice(0, 2).join(' ')}</p>
+    <details class="why-more"><summary>More about this step</summary><p>${parts.slice(2).join(' ')}</p></details>`;
+}
 function bandHtml(doc, na) {
   const name = doc.profile.name;
   return html`<section class="band" aria-labelledby="ov-greet">
-    <div class="band-top"><div><h1 id="ov-greet">${greeting()}${name ? ', ' + name : ''}</h1>
+    <div class="band-top"><div><h1 id="ov-greet">${greeting(new Date(), doc)}${name ? ', ' + name : ''}</h1>
       <p class="lede">${raw(bandLine(doc).map(x => esc(x)).join(' · '))}</p></div></div>
-    <div data-slot="next"><div class="next-k">Your next step</div><div class="next-t">${na.title}</div><p class="why">${na.why}</p></div>
+    <div data-slot="next"><div class="next-k">Your next step</div><div class="next-t">${na.title}</div>${raw(whyHtml(na.why))}</div>
     <div class="actions"><a class="btn btn-lg btn-onred" href="${na.href}" data-focus="next">${na.cta}${raw(ICONS.chev)}</a></div>
   </section>`;
 }
@@ -135,58 +181,214 @@ function attentionHtml(doc, na) {
       : html`<div class="card row-flex"><span class="ic ok" style="width:36px;height:36px;border-radius:12px;display:grid;place-items:center;background:var(--green-soft);color:var(--green)">${raw(ICONS.check)}</span><p class="muted">${shown ? 'Nothing else needs you right now.' : 'Nothing needs you right now.'} Tubeline lists stopped steps, takes to review, final checks, your change requests and connection problems here.</p></div>`)}
   </section>`;
 }
+/* ---------- the next upload on each platform (Wave 4) ----------
+ * From the publish jobs (shell.js nextUploads), so it says what Publishing says: a YouTube Short scheduled on YouTube (private
+ * until its time; YouTube makes it public itself), one being sent now, a TikTok post waiting for him to post it from his phone,
+ * or one planned but not sent. Times in the owner's time zone. Only the places he posts to (and any with a job) are listed. */
+function upRows(doc) {
+  const want = doc.profile.platforms?.length ? doc.profile.platforms : ['youtube', 'tiktok'];
+  return nextUploads(doc).filter(u => want.includes(u.p) || u.job);
+}
+/** {chip: [words, kind], when, vis, note} for one platform's next upload. */
+function upFacts(doc, u) {
+  const j = u.job, demo = !!(j?.demo || u.video?.demo), D = demo ? ' (demo)' : '', at = u.at ? `${when(u.at, doc)} (${relTime(u.at, doc)})` : '';
+  if (u.kind === 'scheduled') {
+    const conn = doc.connections?.youtube?.status === 'connected';
+    return { chip: [`Scheduled on YouTube${D}`, 'ok'], when: at, vis: 'Private now. YouTube makes it public at that time by itself; this page and your PC can be off.',
+      note: [j?.auto ? 'Scheduled by Tubeline (automation).' : '', demo ? 'Demo record: nothing is really on YouTube, so there is no link.' : '', !conn && !demo ? 'YouTube is not connected, so to keep it private, do that in YouTube Studio.' : ''].filter(Boolean).join(' ') };
+  }
+  if (u.kind === 'moving') { const [w, k] = PUB_WORDS[j.status] || [j.status, 'info'];
+    return { chip: [`${w}${D}`, k], when: j.status === 'uncertain' ? 'Checking your channel before anything else' : 'Being sent now', vis: j.action === 'schedule' && j.publishAt ? `Private, then public at ${when(j.publishAt, doc)}` : VIS_WORDS[j.visibility] || '',
+      note: demo ? 'Simulated: nothing leaves this browser. It moves on only while this page is open.' : 'It moves on only while your PC is on.' }; }
+  if (u.kind === 'phone') return { chip: ['Waiting for you to post it from your phone', 'warn'], when: u.at ? `Your reminder: ${at}` : 'No reminder time set',
+    vis: 'You pick who can see it in the TikTok app.', note: 'TikTok has no scheduling: Tubeline prepared it, and nothing was sent to TikTok.' };
+  if (u.kind === 'planned') { const [w, k] = PUB_WORDS[j.status] || [j.status, 'idle'];
+    return { chip: u.hold ? [`On hold: ${inSentence(u.hold)}`.replace(/[.\s]+$/, ''), 'warn'] : [w, k], when: `Planned for ${at}`, vis: 'Not sent yet: nothing happens until you confirm it on Publishing.',
+      note: u.p === 'tiktok' ? 'TikTok has no scheduling: a TikTok time is a reminder for you.' : '' }; }
+  return null;
+}
+/** R34: approved takes meant for this place whose upload there is not sent yet: [{video, take, state}] (state in Publishing's words,
+ *  "not reviewed yet", "ready to send", …). */
+/* R34: two projects can carry the same take title (a practice copy of the example): then the project is named too */
+const sameTitle = (doc, v) => (doc.videos || []).some(o => o.id !== v.id && approvedTake(o) && outTitle(o) === outTitle(v));
+/* R38: where the approved version stands there is the one answer Studio and Needs your attention give (shell.js
+ * approvedPlaceStates): one that was sent and failed (or whose time passed) is said as that, never "approved, not sent yet" with
+ * "nothing is sent there until you confirm it"; kind: 'todo' (his to review and send), 'auto' (automation has the YouTube
+ * upload), 'failed' or 'missed'. */
+function toDoFor(doc, p) {
+  return (doc.videos || []).filter(v => approvedTake(v) && ['approved', 'scheduled', 'published'].includes(v.stage) && sendTargets(doc, v).includes(p)).map(v => {
+    const x = approvedPlaceStates(doc, v).find(y => y.p === p);
+    return !x || ['done', 'going'].includes(x.state) ? null : { video: v, take: approvedTake(v), state: x.words, kind: x.state, place: x };
+  }).filter(Boolean);
+}
 function uploadHtml(doc) {
-  const u = nextUpload(doc);
-  if (!u) return html`<section class="card up" aria-labelledby="ov-up"><h2 id="ov-up" style="font-size:var(--fs-lg)">Next upload</h2>
-    <p class="muted small">Nothing is scheduled. When you approve a take and schedule it, the time and visibility show here.</p><a class="btn btn-ghost" href="#/studio">Open Studio</a></section>`;
-  const v = u.video, vis = u.visibility, sched = u.job?.action === 'schedule', hold = uploadHold(doc);
-  const visWords = hold ? `Planned: ${sched && vis === 'private' ? 'private until the time above, then public' : VIS_WORDS[vis].toLowerCase()}` : sched && vis === 'private' ? 'Private now. YouTube makes it public at the time above.' : VIS_WORDS[vis];
-  const status = hold ? html`${raw(chip(`On hold: ${inSentence(hold)}`, 'warn'))}<span class="small muted" style="display:block;margin-top:4px">Nothing goes to YouTube until ${hold === 'Channel not confirmed' ? 'you confirm your channel' : 'you connect your channel'}. <a href="#/settings/connections">${hold === 'Channel not confirmed' ? 'Confirm it in Settings' : 'Connect it in Settings'}</a></span>`
-    : chip(u.job ? (u.job.status === 'scheduled' ? `Scheduled on YouTube${v.demo ? ' (demo)' : ''}` : u.job.status) : 'Not sent to YouTube yet', u.job?.status === 'scheduled' ? 'ok' : 'warn');
+  const rows = upRows(doc), demo = rows.some(u => u.job?.demo || u.video?.demo);
+  const one = (u) => {
+    const f = upFacts(doc, u);
+    if (!f) {
+      /* R34: an approved take still to review for this place is named ("Nothing waiting for TikTok" while the next step said its
+       * TikTok was not reviewed yet contradicted it) */
+      const todo = toDoFor(doc, u.p);
+      if (todo.length) {
+        /* R38: one sent and failed is not "not sent yet": its chip and sentence say what happened, and its link what to do */
+        const bad = todo.filter(x => ['failed', 'missed'].includes(x.kind)), wait = todo.filter(x => !bad.includes(x)), mine = wait.filter(x => x.kind === 'todo');
+        /* R39: one line per take, as the YouTube line above names its one upload: the title it goes out with, its take and version
+         * (and its project when another project shares the title), then where it stands and what to do, with its own link. Four
+         * approved takes read as one dense paragraph before. */
+        /* TikTok has no title (shell.js NOT_ON_TIKTOK): a TikTok line is named by its project, a YouTube line by its title */
+        const head = (x) => u.p === 'tiktok' ? x.video.title : outTitle(x.video);
+        const what = (x) => `Take ${x.take.label}, version ${x.take.version}${u.p !== 'tiktok' && (sameTitle(doc, x.video) || outTitle(x.video) !== x.video.title) ? ` · project “${x.video.title}”` : ''}`;
+        const state = (x) => bad.includes(x) ? `Approved for ${u.name}, and ${x.state}. ${placeProblemNext(x.place)}`
+          : x.kind === 'auto' ? `Approved for ${u.name}: ${x.state}. ${autoNext(doc, x.video)?.words || ''}`.trim() : `Approved for ${u.name}: ${x.state}.`;
+        const go = (x) => bad.includes(x) ? (x.kind === 'missed' ? 'Decide on Publishing' : 'See what failed on Publishing') : x.kind === 'auto' ? 'See it on Publishing' : 'Review and send it on Publishing';
+        const chips = [bad.length ? chip(bad.every(x => x.kind === 'missed') ? (bad.length === 1 ? 'Missed' : `${bad.length} missed`) : bad.length === 1 ? 'Sent, and it failed' : `${bad.length} sent and failed`, 'bad') : '',
+          wait.length ? chip(wait.length === 1 ? 'Approved, not sent yet' : `${wait.length} approved, not sent yet`, 'warn') : ''].join('');
+        const notes = [!mine.length ? '' : todo.length === mine.length ? (mine.length === 1 ? 'It is not sent there until you confirm it on Publishing.' : 'None of them is sent there until you confirm it on Publishing.')
+          : `${mine.length === 1 ? 'The take to review and send is' : `The ${mine.length} takes to review and send are`} not sent there until you confirm ${mine.length === 1 ? 'it' : 'them'} on Publishing.`,
+          u.p === 'tiktok' ? 'TikTok has no scheduling: a time you set there is a reminder to post it from your phone.' : ''].filter(Boolean).join(' ');
+        return html`<li class="ov-up"><div class="ov-up-p"><strong>${u.name}</strong>${raw(chips)}</div>
+        <ul class="ov-up-takes" aria-label="${u.name}: approved takes">${[...bad, ...wait].map(x => raw(html`<li>
+          <strong class="ov-up-t">“${head(x)}”</strong><span class="xs faint">${what(x)}</span><span class="small">${state(x)}</span>
+          <a class="small" href="#/publishing/${x.video.id}?p=${u.p}">${go(x)}<span class="sr-only">: “${head(x)}”, ${what(x).replace(' · ', ', ')}</span></a></li>`))}</ul>
+        ${raw(notes ? html`<p class="xs faint">${notes}</p>` : '')}</li>`;
+      }
+      return html`<li class="ov-up"><div class="ov-up-p"><strong>${u.name}</strong></div>
+      <p class="small muted">${u.p === 'tiktok' ? 'Nothing waiting for TikTok. TikTok has no scheduling: a time you set there is a reminder to post it from your phone.' : 'Nothing scheduled for YouTube Shorts. Approve a take in Studio, then review and send it on Publishing.'}</p></li>`;
+    }
+    const v = u.video, j = u.job, link = `#/publishing/${v.id}?p=${u.p}`;
+    /* R32: the card describes THIS upload: its own take and version, title, cover and the lines on his word, never the take
+     * approved now (a newer version, or another take, may be approved since; that one is a separate upload) */
+    const cur = !j || !jobTake(v, j) || jobIsCurrent(v, j), ap = approvedTake(v), ver = j ? jobVersionWords(v, j) : '';
+    /* R37: what goes out on his word is said in a few words here, with a link to the whole list on Publishing (the full block
+     * made this small card the heaviest thing on the page); and the project is named whenever another project shares its title
+     * (practice copies of the example) */
+    /* R39: what THIS place carries (shell.js ownWords with the platform: a TikTok post has no title and no cover text) */
+    const ownShort = cur ? titleOwn(v, doc, { platform: u.p })?.short || '' : jobOnWord(doc, v, j)?.short || '';
+    const own = ownShort ? html`<span class="xs up-own">On your word: ${ownShort}. <a href="${link}">See the list on Publishing<span class="sr-only">: ${u.name}</span></a></span>` : '';
+    /* R40: TikTok posts no title (shell.js NOT_ON_TIKTOK): a TikTok upload is named by its project, never by a title */
+    const ti = u.p === 'tiktok' ? v.title : j?.title || outTitle(v), proj = u.p !== 'tiktok' && (titleShared(doc, v, ti) || normWords(ti) !== normWords(v.title)) ? v.title : '';
+    /* R38: why this upload's take and version is no longer the approved one is the engine's one account of what happened, in
+     * order (shell.js approvalGoneWords: publish-demo.js approvalStory), never "its approval was taken back" when another take
+     * replaced it */
+    const gone = cur || !j ? '' : approvalGoneWords(doc, j);
+    /* R38: where the version approved now stands on this place is the one answer (shell.js approvedPlaceStates): it said "it is
+     * sent only once you confirm it" after that version was sent and failed */
+    const apX = ap ? approvedPlaceStates(doc, v).find(x => x.p === u.p) : null;
+    const apW = !apX ? 'it is sent only once you confirm it on Publishing.' : ['failed', 'missed'].includes(apX.state) ? `on ${u.name}, ${apX.words}. ${placeProblemNext(apX)}`
+      : apX.state === 'todo' ? `on ${u.name}: ${apX.words}; it is sent only once you confirm it on Publishing.` : `on ${u.name}: ${apX.words}.`;
+    const since = cur ? '' : `${gone ? `${gone} ` : ''}${ap ? `Take ${ap.label}, version ${ap.version} is approved now and is not this upload: ${apW}${u.kind === 'scheduled' ? ' This one still goes public at its time unless you keep it private.' : ''}`
+      : `${/no take is approved now/i.test(gone) ? '' : 'No take is approved now. '}${u.kind === 'scheduled' ? 'This upload still goes public at its time unless you keep it private on Publishing.' : ''}`}`.trim();
+    return html`<li class="ov-up"><div class="ov-up-p"><strong>${u.name}</strong>${raw(chip(f.chip[0], f.chip[1]))}</div>
+      <div class="up-body"><div class="up-cover" aria-hidden="true">${raw(jobCover(v, j, '', v.demo && !(v.variants || []).length ? 'Demo record: no cover' : ''))}</div>
+        <div class="up-main"><a class="up-t" href="${link}">${ti}${raw(proj ? html`<span class="sr-only">, project “${proj}”</span>` : '')}</a>${raw(own)}
+          <dl class="kv">${raw(proj ? html`<dt>Project</dt><dd>${proj}</dd>` : '')}${raw(ver ? html`<dt>What</dt><dd>${ver}</dd>` : j && !j.variantId ? html`<dt>What</dt><dd>Demo record: no take in Tubeline</dd>` : '')}<dt>When</dt><dd>${f.when || '—'}</dd><dt>Visibility</dt><dd>${f.vis}</dd></dl>
+          ${raw(since ? html`<span class="small up-since">${since}</span>` : '')}
+          ${raw(f.note ? html`<span class="xs faint">${f.note}</span>` : '')}</div></div></li>`;
+  };
   return html`<section class="card up" aria-labelledby="ov-up">
-    <div class="sec-h"><h2 id="ov-up" style="font-size:var(--fs-lg)">Next upload</h2>${raw(v.demo ? demoBadge() : '')}</div>
-    <div class="up-body"><div class="up-cover" aria-hidden="true">${raw(videoCover(v))}</div>
-      <div class="up-main"><a class="up-t" href="#/publishing/${v.id}">${outTitle(v)}</a>${raw(outTitleNote(v) ? html`<span class="xs faint">${outTitleNote(v)}</span>` : '')}${raw(titleOwnHtml(v, 'xs', doc))}<span class="xs faint">${coverWords(v)}</span></div></div>
-    <dl class="kv"><dt>Where</dt><dd>${videoFormat(v, doc)}</dd>
-      <dt>${hold ? 'Planned for' : 'When'}</dt><dd>${when(u.at, doc)} <span class="faint">(${relTime(u.at, doc)})</span></dd>
-      <dt>Time zone</dt><dd>${zoneWords(doc)}</dd>
-      <dt>Visibility</dt><dd>${visWords}</dd>
-      <dt>Status</dt><dd>${raw(status)}</dd></dl>
+    <div class="sec-h"><h2 id="ov-up" style="font-size:var(--fs-lg)">Next upload</h2>${raw(demo ? demoBadge() : '')}</div>
+    <p class="xs faint">One line for each place you post · times in ${zoneWords(doc)} time</p>
+    <ul class="ov-ups">${rows.map(u => raw(one(u)))}</ul>
+    <a class="small" href="#/publishing">Open Publishing</a>
   </section>`;
 }
 function upCompactHtml(doc) {
-  const u = nextUpload(doc);
-  if (!u) return html`<a class="card up-mini" href="#/publishing"><span class="k">Next upload</span><span class="t">Nothing scheduled yet</span></a>`;
-  const hold = uploadHold(doc), vis = hold ? `On hold: ${inSentence(hold)}` : u.job?.action === 'schedule' && u.visibility === 'private' ? 'Private until release, then public' : VIS_WORDS[u.visibility];
-  const tg = videoTarget(doc, u.video), where = platformWords(tg.platforms) + (tg.older ? ', an older setting (not your current answer)' : '');
-  const own = titleOwn(u.video, doc)?.short || '';   // R27: a title the owner wrote says so here too
-  return html`<a class="card up-mini" href="#/publishing/${u.video.id}" aria-label="Next upload: ${outTitle(u.video)}${own ? ' (' + own + ')' : ''}, ${where}, ${when(u.at, doc)} ${zoneWords(doc)} time, ${vis}">
-    <span class="k">Next upload${raw(u.video.demo ? ' · <span class="chip chip-demo"><i aria-hidden="true"></i>Demo data</span>' : '')}</span>
-    <span class="t">${outTitle(u.video)}</span><span class="s">${own ? own + ' · ' : ''}${where} · ${when(u.at, doc)} (${relTime(u.at, doc)}) · ${vis}</span></a>`;
+  const rows = upRows(doc), first = rows.find(u => u.kind);
+  /* R39: with several approved takes for one place, the first is named and the rest counted (the card above lists each) */
+  const none = (u) => { const t = toDoFor(doc, u.p); return t.length ? `take ${t[0].take.label} of “${u.p === 'tiktok' ? t[0].video.title : outTitle(t[0].video)}”${u.p !== 'tiktok' && sameTitle(doc, t[0].video) ? ` (project “${t[0].video.title}”)` : ''} approved, ${t[0].state}${t.length > 1 ? `; ${t.length - 1} more approved for ${u.name}, each listed on Publishing` : ''}` : `nothing ${u.p === 'tiktok' ? 'waiting' : 'scheduled'}`; };
+  /* R37: a title another project shares is named with its project (practice copies of the example) */
+  const named = (u) => { if (u.p === 'tiktok') return u.video.title; const ti = u.job?.title || outTitle(u.video); return titleShared(doc, u.video, ti) ? `${ti} (project “${u.video.title}”)` : ti; };
+  const line = (u) => { const f = upFacts(doc, u); if (!f) return `${u.name}: ${none(u)}`;
+    return `${u.name}: ${named(u)} · ${f.when || f.chip[0]} · ${f.chip[0]}`; };
+  const demo = rows.some(u => u.job?.demo || u.video?.demo);
+  const words = rows.map(line);
+  return html`<a class="card up-mini" href="${first ? `#/publishing/${first.video.id}?p=${first.p}` : '#/publishing'}" aria-label="Next upload. ${words.join('. ')}. Times in ${zoneWords(doc)} time.">
+    <span class="k">Next upload${raw(demo ? ' · <span class="chip chip-demo"><i aria-hidden="true"></i>Demo data</span>' : '')}</span>
+    ${raw(rows.map(u => { const f = upFacts(doc, u); return html`<span class="s"><strong>${u.name}:</strong> ${f ? `${named(u)} · ${f.when || ''}${f.when ? ' · ' : ''}${f.chip[0]}` : none(u)}</span>`; }).join(''))}</a>`;
+}
+/* ---------- automation at a glance (Wave 4): off, on with its next posting window, or paused ---------- */
+function autoHtml(doc) {
+  /* R36: the same block Publishing and Settings show (shell.js autoStatusHtml, from publish-demo.js automationStatus) */
+  const s = automationState(doc);
+  return html`<section class="card stack ov-auto" aria-labelledby="ov-auto-h">
+    <div class="sec-h"><h2 id="ov-auto-h" style="font-size:var(--fs-lg)">Automation</h2>${raw(chip(s.word, s.kind))}</div>${raw(autoStatusHtml(doc, { compact: true, k: 'ov-auto' }))}
+    <a class="small" href="#/settings/automation">${s.on ? 'See its rules, or change them, in Settings' : 'See what it would do, in Settings'}</a></section>`;
 }
 /** This calendar week (Monday to Sunday in the owner's time zone): videos published or scheduled in it, against the owner's
- *  weekly upload target (his setup answer). Replaces the public guide's long-video "milestone" (R16). Facts only. */
+ *  weekly upload target (his setup answer). Replaces the public guide's long-video "milestone" (R16). Facts only.
+ *  R32: read from the uploads themselves (publish jobs), one entry per place: a YouTube Short scheduled for this week, or live
+ *  (or posted on TikTok) this week, whatever version is approved now. The video's own stage said "approved" once a newer
+ *  version was approved, and "published" once TikTok was posted, so a version still scheduled on YouTube went uncounted.
+ *  Older records with no jobs fall back to the video's own dates. Each video counts once towards the target. */
+/** R38: a TikTok post only he can see: Tubeline posted it as Only you, or he marked a phone post whose privacy he picked as
+ *  “Only you” (publish-demo.js PRIVACY_WORDS.SELF_ONLY). */
+const onlyYou = (j) => (j.platform || 'youtube') === 'tiktok' && (j.action === 'private_post' || j.tiktok?.privacy === 'SELF_ONLY');
 export function uploadWeek(doc, now = Date.now()) {
   const today = dayNumber(now, doc), mon = today - (((today + 3) % 7) + 7) % 7;   // day 0 (1 Jan 1970) was a Thursday
   const from = dayStart(mon, doc).getTime(), to = dayStart(mon + 7, doc).getTime(), inW = (t) => t && new Date(t) >= from && new Date(t) < to;
-  const published = doc.videos.filter(v => v.stage === 'published' && inW(v.publishedAt));
-  const scheduled = doc.videos.filter(v => v.stage === 'scheduled' && inW(v.scheduledFor));
-  return { from, to, published, scheduled, target: Number(doc.profile.cadencePerWeek) || 0 };
+  const rows = [];
+  for (const v of doc.videos) {
+    const js = (doc.publishJobs || []).filter(j => j.videoId === v.id);
+    /* R38: a TikTok post only he can see ("Only you": posted that way by Tubeline, or picked for a post from his phone) is listed
+     * but never counted as published: nobody else can see it */
+    const es = js.map(j => j.status === 'live' && inW(j.doneAt || j.updatedAt) ? { j, p: j.platform || 'youtube', kind: onlyYou(j) ? 'onlyyou' : 'live', at: j.doneAt || j.updatedAt }
+      : j.status === 'scheduled' && inW(j.publishAt) ? { j, p: j.platform || 'youtube', kind: 'scheduled', at: j.publishAt } : null).filter(Boolean);
+    if (!js.length) {
+      if (v.stage === 'published' && inW(v.publishedAt)) es.push({ j: null, p: '', kind: 'live', at: v.publishedAt });
+      else if (v.stage === 'scheduled' && inW(v.scheduledFor)) es.push({ j: null, p: '', kind: 'scheduled', at: v.scheduledFor });
+    }
+    if (es.length) rows.push({ v, es: es.sort((a, b) => (a.p === b.p ? 0 : a.p === 'youtube' ? -1 : 1)) });
+  }
+  const published = rows.filter(r => r.es.some(e => e.kind === 'live')).map(r => r.v), scheduled = rows.filter(r => !r.es.some(e => e.kind === 'live') && r.es.some(e => e.kind === 'scheduled')).map(r => r.v);
+  /* counted: published or scheduled where others can see it (or will); a video with only an "Only you" post is listed, not counted */
+  const counted = rows.filter(r => r.es.some(e => e.kind !== 'onlyyou')).map(r => r.v);
+  return { from, to, rows, published, scheduled, counted, target: Number(doc.profile.cadencePerWeek) || 0 };
+}
+/** R40: automation's weekly limit counts each Short going public on YouTube (shell.js capWeek), this card counts each video once:
+ *  "3 published or scheduled" here sat beside "at most 3 Shorts going public a week" on the Automation card while 4 Shorts went
+ *  public, and no screen said why both were true. Said here whenever the two counts differ or the limit is reached. */
+function capHtml(doc, videos) {
+  if (!automationState(doc).on) return '';
+  const cw = capWeekWords(doc); if (!cw || (cw.n === videos && cw.n < cw.perWeek)) return '';
+  const S = (n) => `${n} ${n === 1 ? 'Short' : 'Shorts'}`;
+  return html`<p class="small" data-k="ov-wk-cap">Automation's weekly limit counts differently: each Short going public on YouTube, whoever set it up, so a video sent twice counts twice. By that count this week has ${S(cw.n)}${cw.n !== cw.videos ? ` from ${cw.videos === 1 ? '1 video' : `${cw.videos} videos`}` : ''}, and you allow ${cw.perWeek} a week${cw.n >= cw.perWeek ? ', so automation schedules no more Shorts this week' : ''}.${cw.n > cw.perWeek ? ' The limit holds back only automation: uploads you send yourself go out anyway.' : ''} <a href="#/settings/automation">See what it counts, in Settings</a></p>`;
 }
 function weekHtml(doc) {
-  const w = uploadWeek(doc), got = [...w.published, ...w.scheduled], n = w.target, appr = approvedWaiting(doc), own = cadenceOwn(doc);
+  const w = uploadWeek(doc), got = w.counted, n = w.target, own = cadenceOwn(doc);
+  /* approved and not sent anywhere yet; a video with an earlier version out says so (its newer version is a separate upload).
+   * R38: one whose approved version was sent somewhere and failed (or whose time passed) is not "not sent yet": it is said apart,
+   * from the one answer (shell.js approvedPlaceStates) */
+  const stOf = (a) => approvedPlaceStates(doc, a.video);
+  const appr = approvedWaiting(doc).filter(a => stOf(a).every(x => ['todo', 'auto'].includes(x.state)) && !(doc.publishJobs || []).some(j => j.videoId === a.video.id && jobIsCurrent(a.video, j) && ['uploading', 'processing', 'scheduled', 'live', 'private_done', 'phone', 'uncertain'].includes(j.status)));
+  const sentBad = approvedWaiting(doc).map(a => ({ a, xs: stOf(a).filter(x => ['failed', 'missed'].includes(x.state)) })).filter(r => r.xs.length);
   const range = `${dayWords(w.from, doc)} – ${dayWords(w.to - DAY / 2, doc)}`;
-  const item = (v) => { const pub = v.stage === 'published', tg = videoTarget(doc, v);
-    const own = titleOwn(v, doc)?.short || '';
-    return raw(html`<li><a href="#/publishing/${v.id}">${outTitle(v)}</a><span class="xs faint" style="display:block">${own ? own[0].toUpperCase() + own.slice(1) + ' · ' + (pub ? 'published' : 'scheduled for') : pub ? 'Published' : 'Scheduled for'} ${when(pub ? v.publishedAt : v.scheduledFor, doc)} · ${platformWords(tg.platforms)}${tg.older ? ', an older setting (not your current answer)' : ''}${v.demo ? ' · demo record' : ''}</span></li>`); };
+  const entry = (v, e) => {
+    if (!e.j) return `${e.kind === 'live' ? 'Published' : 'Scheduled for'} ${when(e.at, doc)}`;
+    const P = PLATFORM_NAMES[e.p], ver = jobVersionWords(v, e.j), cur = !jobTake(v, e.j) || jobIsCurrent(v, e.j);
+    const what = e.kind === 'scheduled' ? `scheduled for ${when(e.at, doc)}, private until then`
+      : e.kind === 'onlyyou' ? `${e.j.action === 'phone' ? 'marked as posted from your phone' : 'posted'} ${when(e.at, doc)} as Only you: only you can see it, so it is not counted`
+      : e.p === 'tiktok' && e.j.action === 'phone' ? `marked as posted from your phone ${when(e.at, doc)}` : `published ${when(e.at, doc)}`;
+    /* R39: what went out on his word on THIS place: a TikTok post carries no title and no cover text (shell.js ownWords with the
+     * platform); it said "on your word: 1 line written by you in the title" of a TikTok post */
+    const ow = cur ? titleOwn(v, doc, { platform: e.p })?.short || '' : jobOnWord(doc, v, e.j)?.short || '';
+    return `${P}: ${what}${ver ? ` · ${ver}${cur ? '' : approvedTake(v) ? ' (an earlier version)' : ''}` : ''}${ow ? ` · on your word: ${ow}` : ''}${e.j.demo && !e.j.variantId ? ' · demo record' : ''}`;
+  };
+  /* R40: a TikTok post has no title: the line is headed by the YouTube title when the video went to YouTube, else by its project,
+   * and "posted as" is said only of a YouTube upload that went out under another title */
+  const item = (r) => { const v = r.v, ytE = r.es.filter(e => e.p === 'youtube'), t0 = ytE.find(e => e.j)?.j?.title || (ytE.length ? outTitle(v) : v.title), other = ytE.filter(e => e.j && e.j.title && e.j.title !== t0);
+    /* R37: a title another project shares (a practice copy) is named with its project */
+    const proj = ytE.length && titleShared(doc, v, t0) ? html`<span class="xs faint" style="display:block">Project “${v.title}”</span>` : '';
+    return raw(html`<li><a href="#/publishing/${v.id}${r.es[0]?.p ? `?p=${r.es[0].p}` : ''}">${t0}</a>${raw(proj)}${r.es.map(e => raw(html`<span class="xs faint" style="display:block">${entry(v, e)}${other.includes(e) ? ` · posted as “${e.j.title}”` : ''}</span>`))}${raw(!r.es.some(e => e.j) && v.demo ? html`<span class="xs faint" style="display:block">Demo record</span>` : '')}</li>`); };
   return html`<section class="card stack ov-week" aria-labelledby="ov-wk" data-slot="week">
-    <div class="sec-h"><h2 id="ov-wk" style="font-size:var(--fs-lg)">Uploads this week</h2>${raw(got.some(v => v.demo) ? demoBadge() : '')}</div>
-    <p class="xs faint">${range} · ${zoneWords(doc)}</p>
-    ${raw(n ? html`<p class="small"><strong>${Math.min(got.length, 99)} of ${n}</strong> published or scheduled · ${own ? raw(html`your target: ${n} a week <span class="faint">(your answer)</span>`) : raw(html`target: ${n} a week <span class="faint">(${cadenceFilledWords(doc)}, not picked by you yet)</span>`)}</p>${raw(own ? '' : html`<p class="xs faint">“Goals and upload cadence” is not answered yet. <a href="#/settings/answer/goals/uploads">Pick your own number in Settings</a></p>`)}
+    <div class="sec-h"><h2 id="ov-wk" style="font-size:var(--fs-lg)">Uploads this week</h2>${raw(w.rows.some(r => r.v.demo) ? demoBadge() : '')}</div>
+    <p class="xs faint">${range} · ${zoneWords(doc)} · each video counts once, wherever it went</p>
+    ${raw(n ? html`<p class="small">${raw(got.length > n ? html`<strong>${Math.min(got.length, 99)}</strong> published or scheduled, ${got.length - n} more than the target` : html`<strong>${got.length} of ${n}</strong> published or scheduled`)} · ${own ? raw(html`your target: ${n} a week <span class="faint">(your answer)</span>`) : raw(html`target: ${n} a week <span class="faint">(${cadenceFilledWords(doc)}, not picked by you yet)</span>`)}</p>${raw(own ? '' : html`<p class="xs faint">“Goals and upload cadence” is not answered yet. <a href="#/settings/answer/goals/uploads">Pick your own number in Settings</a></p>`)}
       <div class="prog" role="progressbar" aria-label="Uploads this week against your target" aria-valuemin="0" aria-valuemax="${n}" aria-valuenow="${Math.min(got.length, n)}"><i style="transform:scaleX(${Math.min(1, got.length / n)})"></i></div>`
       : html`<p class="small muted">Your weekly upload target is not answered yet. <a href="#/settings/answer/goals/uploads">Add it in Settings</a></p>`)}
-    ${raw(got.length ? html`<ul class="ov-wk-list">${got.map(item)}</ul>` : html`<p class="small muted">Nothing published or scheduled this week yet.</p>`)}
-    ${raw(appr.length ? html`<p class="small muted">${appr.length === 1 ? 'Approved, not scheduled' : `${appr.length} approved, not scheduled`}: ${appr.map(a => `“${outTitle(a.video)}” (take ${a.take.label}${outTitle(a.video) !== a.video.title ? ` of “${a.video.title}”` : ''}${approvedChecks(a.video).length ? `, ${approvedChecks(a.video).length === 1 ? 'a final check needs' : approvedChecks(a.video).length + ' final checks need'} you in Studio` : ''})`).join(', ')}. Scheduling from Tubeline is not built yet.</p>` : '')}
+    ${raw(w.rows.length ? html`<ul class="ov-wk-list">${w.rows.map(item)}</ul>` : html`<p class="small muted">Nothing published or scheduled this week yet.</p>`)}
+    ${raw(capHtml(doc, got.length))}
+    ${raw(sentBad.length ? html`<p class="small" data-k="ov-wk-failed">${sentBad.map(({ a, xs }) => `“${outTitle(a.video)}” (take ${a.take.label}, version ${a.take.version}${outTitle(a.video) !== a.video.title ? ` of “${a.video.title}”` : ''}): ${xs.map(x => `on ${x.name}, ${x.words}. ${placeProblemNext(x)}`).join(' ')}`).join(' ')}</p>` : '')}
+    ${raw(appr.length ? html`<p class="small muted">${appr.length === 1 ? 'Approved, not sent yet' : `${appr.length} approved, not sent yet`}: ${appr.map(a => { const e = earlierOut(doc, a.video); return `“${outTitle(a.video)}” (take ${a.take.label}, version ${a.take.version}${outTitle(a.video) !== a.video.title ? ` of “${a.video.title}”` : ''}${approvedChecks(a.video).length ? `, ${approvedChecks(a.video).length === 1 ? 'a final check needs' : approvedChecks(a.video).length + ' final checks need'} you in Studio` : ''}${e.length ? `; ${e.map(x => `${x.name[0].toLowerCase() + x.name.slice(1)} is ${x.short} on ${PLATFORM_NAMES[x.p]}`).join(', ')}` : ''})`; }).join(', ')}. Review and send ${appr.length === 1 ? 'it' : 'them'} on Publishing.</p>` : '')}
     <a class="small" href="#/publishing">Open Publishing</a>
   </section>`;
 }
@@ -196,27 +398,53 @@ function queueHtml(doc) {
   const list = open.slice().sort((a, b) => (isOpenDraft(a) - isOpenDraft(b)) || order(b) - order(a));   // unsent drafts last
   /* say exactly what is counted: one count per kind, with the same buckets Studio uses */
   const QW = { queued: 'queued', producing: 'producing', review: 'to review', approved: 'approved', scheduled: 'scheduled', draft: 'draft', idea: 'idea' };
+  /* R32: a video posted in one place with an upload still to come in another (YouTube scheduled after TikTok was posted) is
+   * counted by what is still to come, never as "published"; one with an earlier version still scheduled or waiting is named
+   * apart, so "1 approved" never hides a version that goes public on its own */
+  const bucketOf = (v) => { const b = videoBucket(v); if (b !== 'published') return b;
+    return jobsOut(doc, v).some(x => x.j.status === 'scheduled') ? 'scheduled' : 'going'; };
+  const QW2 = { ...QW, going: 'published in one place, more still to come' };
   const tally = new Map();
-  for (const v of open) { const k = QW[videoBucket(v)] || videoBucket(v); tally.set(k, (tally.get(k) || 0) + 1); }
-  const ordered = ['queued', 'producing', 'to review', 'approved', 'scheduled', 'draft', 'idea'];
-  const subline = open.length ? [...tally].sort((a, b) => ordered.indexOf(a[0]) - ordered.indexOf(b[0])).map(([k, n]) => `${n} ${k === 'draft' && n > 1 ? 'drafts' : k === 'idea' && n > 1 ? 'ideas' : k}`).join(' · ') : 'Nothing in the queue';
+  for (const v of open) { const k = QW2[bucketOf(v)] || bucketOf(v); tally.set(k, (tally.get(k) || 0) + 1); }
+  const ordered = ['queued', 'producing', 'to review', 'approved', 'scheduled', QW2.going, 'draft', 'idea'];
+  /* R38: a video with an earlier version still scheduled or waiting is said inside its own count ("1 approved, with an earlier
+   * version still scheduled or waiting"), never as a third count beside it: the counts added up to more videos than the queue has */
+  const earlyIn = new Map();
+  for (const v of open) if (bucketOf(v) !== 'scheduled' && earlierOut(doc, v).some(x => x.going)) { const k = QW2[bucketOf(v)] || bucketOf(v); earlyIn.set(k, (earlyIn.get(k) || 0) + 1); }
+  const subline = open.length ? [...tally].sort((a, b) => ordered.indexOf(a[0]) - ordered.indexOf(b[0])).map(([k, n]) => { const e = earlyIn.get(k) || 0;
+    return `${n} ${k === 'draft' && n > 1 ? 'drafts' : k === 'idea' && n > 1 ? 'ideas' : k}${e ? ` (${e === n ? (n === 1 ? 'with' : 'each with') : `${e} of them with`} an earlier version still scheduled or waiting)` : ''}`; }).join(' · ') : 'Nothing in the queue';
+  /* the chip: a video posted in one place with more still to come says so, not a plain "Published" */
+  const rowChip = (v) => { const b = bucketOf(v); return b === 'scheduled' && v.stage === 'published' ? ['Published and scheduled', 'ok'] : b === 'going' ? ['Published, more to come', 'ok'] : videoChip(v); };
   /* where it goes and how long (seconds), then where it stands: each take in the same words as Studio's take page */
   const sub = (v) => {
     const f = videoFormat(v, doc);
-    if (v.stage === 'scheduled') return `${f} · ${uploadHold(doc) ? `planned for ${when(v.scheduledFor, doc)} · on hold: ${inSentence(uploadHold(doc))}` : `scheduled for ${when(v.scheduledFor, doc)}`}`;
+    /* Wave 4: a scheduled job is already on YouTube (private until its time), so nothing here holds it; an older record with no
+     * job is held by the connection as before (shell.js uploadHold with the video reads its job) */
+    /* R32: where it stands on each place, from its uploads (shell.js placeLines): "YouTube Shorts: scheduled for …, private until
+     * then · TikTok: waiting for you to post it from your phone". One sentence for both places said TikTok was scheduled and
+     * private, though TikTok has no scheduling and his post there is Everyone. Earlier versions still out are listed there too. */
+    const hasJobs = (doc.publishJobs || []).some(j => j.videoId === v.id);
+    if (hasJobs && ['scheduled', 'published'].includes(v.stage) && !approvedTake(v)) return `${f} · ${placeLines(doc, v).map(x => x.words).join(' · ')}`;
+    if (v.stage === 'scheduled' && !hasJobs) { const h = uploadHold(doc, v);
+      return `${f} · ${h ? `planned for ${when(v.scheduledFor, doc)} · on hold: ${inSentence(h)}` : `scheduled for ${when(v.scheduledFor, doc)}`}`; }
     /* the same words as Studio's queued group and Research: it waits for RICHARD's AI, and nothing is made or spent (R18) */
     if (isQueued(v)) return `${f} · asked for three takes ${ago(v.productionRequestedAt)} · waits for RICHARD's AI, which is not switched on, so nothing is made or spent`;
     if (isOpenDraft(v)) return `${f} · ${v.seed && seedFor(v) ? 'example draft: three takes can be made now' : 'draft, not sent to production yet'}`;
     if (!v.variants.length) return `${f} · no takes started yet`;
-    if (v.stage === 'approved') { const t = v.variants.find(x => x.id === v.approvedVariantId), n = approvedChecks(v).length;
+    if (approvedTake(v) && ['approved', 'scheduled', 'published'].includes(v.stage)) { const t = approvedTake(v), n = approvedChecks(v).length;
       /* R29: what goes out on his word (the lines and scene words he wrote, the checks he let through), as Publishing lists it */
       const own = titleOwn(v, doc)?.short || '';
-      return `${f} · take ${t?.label || '?'} approved${own ? ` (on your word: ${own}; listed in Publishing)` : ''} · ${n ? `${n} final ${n === 1 ? 'check needs' : 'checks need'} you in Studio` : 'waiting: publishing is not built yet'}`; }
+      /* Wave 4: where it stands on each place it goes, in Publishing's words; R32: with any earlier version still out there */
+      const pubs = placeLines(doc, v).map(x => x.words).join(' · ');
+      const early = earlierOut(doc, v);
+      return `${f} · take ${t.label}, version ${t.version} approved${own ? ` (on your word: ${own}; listed in Publishing)` : ''} · ${n ? `${n} final ${n === 1 ? 'check needs' : 'checks need'} you in Studio${early.length ? ` · ${pubs}` : ''}` : pubs}`; }
+    /* nothing approved now, but an earlier version is still out (its approval was taken back): say where it stands */
+    if (earlierOut(doc, v).length) return `${f} · ${v.variants.map(t => `Take ${t.label}: ${takeStatusWords(t, v)}`).join(' · ')} · ${placeLines(doc, v).map(x => x.words).join(' · ')}`;
     return `${f} · ${v.variants.map(t => `Take ${t.label}: ${takeStatusWords(t, v)}`).join(' · ')}`;
   };
   return html`<section class="sec" aria-labelledby="ov-q">
     <div class="sec-h"><div><h2 id="ov-q">Production queue</h2><div class="sub">${subline}</div>${raw(open.some(v => !['scheduled', 'published'].includes(v.stage)) ? html`<div class="sub">Videos not sent anywhere yet follow your answer to “Where you post and how long”: “${answerWords(doc)}”.</div>` : '')}</div><div class="right">${raw(list.some(v => v.demo) ? demoBadge() : '')}<a class="btn btn-ghost btn-sm" href="#/studio">Open Studio</a></div></div>
-    ${raw(list.length ? html`<div class="rows">${list.map(v => { const [w, k] = videoChip(v), lk = videoRowLink(doc, v); return raw(html`<a class="row" href="${lk.href}">${raw(videoCover(v))}
+    ${raw(list.length ? html`<div class="rows">${list.map(v => { const [w, k] = rowChip(v), lk = videoRowLink(doc, v); return raw(html`<a class="row" href="${lk.href}">${raw(videoCover(v))}
       <span><span class="row-t">${outTitle(v)}</span>${raw(outTitleNote(v) ? html`<span class="row-s" style="display:block">${outTitleNote(v)}</span>` : '')}<span class="row-s" style="display:block">${sub(v)}</span></span>
       <span class="row-end">${raw(lk.label ? html`<span class="small row-cta">${lk.label}</span>` : '')}${raw(chip(w, k))}${raw(ICONS.chev.replace('<svg', '<svg class="chev"'))}</span></a>`); })}</div>`
       : html`<div class="card empty"><p>No videos in production. Ideas from Research become videos here.</p></div>`)}
@@ -244,9 +472,11 @@ function perfHtml(doc) {
   const s = channelSnap(doc), r = latestRefresh(doc);
   if (!s) return html`<section class="sec" aria-labelledby="ov-perf"><div class="sec-h"><h2 id="ov-perf">Performance</h2></div><div class="card empty"><p>No numbers yet. Connect YouTube or TikTok in Settings and Tubeline will show the last 28 days.</p><a class="btn btn-ghost" href="#/settings/connections">Open connections</a></div></section>`;
   const m = s.metrics, tk = (doc.profile.platforms || []).includes('tiktok') && s.platform === 'youtube', h = numbersHold(doc, s);
+  /* R34: whose numbers these are, always: with another channel connected they are not that channel's */
+  const sc = snapChannel(s), whose = sc ? `${sc.title}'s numbers` : '';
   /* R20: while the connection these numbers come from is off they cannot refresh, and may be from before it was disconnected */
   return html`<section class="sec" aria-labelledby="ov-perf">
-    <div class="sec-h"><div><h2 id="ov-perf">Performance</h2><div class="sub">Last 28 days (${shortDate(s.from)} – ${shortDate(s.to)}) · ${SNAP_PLATFORM[s.platform] || 'YouTube Shorts only'} · ${SOURCE_WORDS[s.source]} · refreshed ${relTime(s.fetchedAt, doc)}${h ? ' · not refreshing' : r.stale ? ' · out of date' : ''}${tk ? ` · no TikTok numbers ${s.source === 'demo' ? 'in the demo' : 'yet'}` : ''}</div></div>
+    <div class="sec-h"><div><h2 id="ov-perf">Performance</h2><div class="sub">${whose ? `${whose} · ` : ''}Last 28 days (${shortDate(s.from)} – ${shortDate(s.to)}) · ${SNAP_PLATFORM[s.platform] || 'YouTube Shorts only'} · ${SOURCE_WORDS[s.source]} · refreshed ${relTime(s.fetchedAt, doc)}${h ? ' · not refreshing' : r.stale ? ' · out of date' : ''}${tk ? ` · no TikTok numbers ${s.source === 'demo' ? 'in the demo' : 'yet'}` : ''}</div></div>
       <div class="right">${raw(s.source === 'demo' ? demoBadge() : '')}${raw(h ? chip('Not refreshing', 'warn') : r.stale ? chip('Stale', 'warn') : '')}</div></div>
     ${raw(h ? html`<p class="note warn">${raw(ICONS.alert)}<span>${holdSentence(doc, h, s)} <a href="#/settings/connections">Connect ${h.name}</a></span></p>` : '')}
     <div class="grid grid-4">${METRICS.map(x => { const c = x.v(m), p = x.p(m), d = deltaWords(c, p, x.points); return raw(html`<a class="card metric" href="#/live?metric=${x.k}&range=28d">
@@ -256,7 +486,9 @@ function perfHtml(doc) {
 function betaHtml(doc) {
   const b = betaWeek(doc), base = doc.beta.baselineMinutesPerVideo;
   const range = `${dayWords(b.from, doc)} – ${dayWords(b.to, doc)} (today)`;
-  const helpWords = b.help.length ? b.help.slice(0, 2).map(h => `${STAGE_WORDS[h.s]} (take ${h.t.label})`).join(', ') + (b.help.length > 2 ? '…' : '') : 'None';
+  /* R37: each one names its project (Tubeline's name for it): practice copies of the example have the same takes, so "Visuals (take
+   * C), Visuals (take C)" could not be told apart. The rest are counted, never cut off with "…". */
+  const helpWords = b.help.length ? b.help.slice(0, 2).map(h => `${STAGE_WORDS[h.s]} (take ${h.t.label} of “${h.v.title}”${h.st.status === 'failed' ? ', stopped now' : h.st.status === 'needs_you' ? ', needs you now' : `, tried ${h.st.attempts} times`})`).join('; ') + (b.help.length > 2 ? `; and ${b.help.length - 2} more` : '') : 'None';
   /* Spend always means the same thing: money actually charged for videos with a take approved inside Tubeline in the last 7 days,
    * traceable to each take's cost list in Studio. Demo records' made-up costs are never counted (they have no cost list). */
   const pubDemo = b.published.length && b.published.every(v => v.demo);
@@ -330,14 +562,91 @@ export function eventWords(e, doc) {
   if (e.action === 'setup.finish') { const m = /^Setup finished( again)?: (\d+) of (\d+) answers(.*)$/.exec(e.detail || '');
     return m ? `Finished setup${m[1] || ''}: ${m[2]} of ${m[3]} questions answered${m[4]}` : 'Finished setup'; }
   if (e.action === 'setup.restart') return 'Started setup again';
+  if (ns === 'publish') { const w = publishWords(e, doc); if (w) return w; }
+  if (ns === 'automation') return automationWords(e);
   if (e.action === 'studio.request_changes') { const w = requestWords(e, doc); if (w) return w; }
   if (e.action === 'studio.change') { const w = changeWords(e, doc); if (w) return w; }
   if (e.action === 'studio.approve') { const w = approveWords(e, doc); if (w) return w; }
-  if ((e.action === 'studio.stage_failed' || e.action === 'studio.retry') && e.detail) return e.detail.replace(/^((?:Take|Retried take) \w+: )(\w+)/, (m, a, k) => a + (STAGE_WORDS[k] ? STAGE_WORDS[k].toLowerCase() : k));
+  /* R38: with the project it is about ("Take C of “Moon”: visuals failed"): the row named no project */
+  if ((e.action === 'studio.stage_failed' || e.action === 'studio.retry') && e.detail) { const v = (doc?.videos || []).find(x => x.id === e.target), of = v ? ` of “${v.title}”` : '';
+    return e.detail.replace(/^((?:Take|Retried take) \w+)(: )(\w+)/, (m, a, c, k) => a + of + c + (STAGE_WORDS[k] ? STAGE_WORDS[k].toLowerCase() : k)); }
   if (e.detail) return e.detail;
   if (e.action === 'profile.update') return `Updated your ${e.target.split(', ').map(f => FIELD_WORDS[f] || f).join(', ')}`;
   return ({ analytics: 'Refreshed channel numbers', studio: 'Studio updated a video', publish: 'Publishing updated a video', idea: 'Updated an idea' })[ns] || 'Workspace updated';
 }
+/* ---------- publishing and automation in the activity list (Wave 4) ----------
+ * The store saves one event per step (publish.stage, .confirm, .scheduled, .live, .private_done, .failed, .uncertain,
+ * .reconcile, .missed, .cancel, .retry, .resolve; automation.on, .off, .update, .pause, .resume). Each reads as one plain
+ * sentence: what happened, to which video (its project name, as the store saved it) and where. Demo steps say they were
+ * simulated. Steps automation took are credited to "Tubeline (automation)" (creditOf). */
+const PLACE = '(YouTube Shorts|TikTok)';
+const CONFIRM_RE = new RegExp(`^(Automation: )?(Upload privately|Schedule|Publish|Post from your phone|Post privately) on ${PLACE}: "(.*)" \\(version (\\d+)\\)( \\(demo\\))?$`);
+const STEP_RE = new RegExp(`^${PLACE}: ([\\s\\S]*)$`);
+const STEP_LEAD = { scheduled: (n) => `Scheduled on ${n}`, live: (n) => n === 'TikTok' ? 'Posted on TikTok' : `Live on ${n}`, private_done: (n) => `Uploaded privately to ${n}`,
+  failed: (n) => `Sending to ${n} failed`, uncertain: (n) => `Not sure the upload to ${n} arrived`, missed: (n) => `The ${n} time passed with nothing sent` };
+const placeOf = (e) => /[?&]p=(youtube|tiktok)\b/.exec(e.link || '')?.[1] || '';
+/** R34: the store saves "You posted it from your phone" (markPhonePosted) as a step of the job, as Tubeline's: it was the owner. */
+const phonePost = (e) => e.action === 'publish.live' && /^TikTok: You posted it from your phone\b/.test(e.detail || '');
+/* R38: the upload an activity row is about: the job the store wrote that moment for (its confirmation, or the line it logged),
+ * so the row names the take and the title that was SENT, never only the project's name and a version. null when the record is
+ * older than the job or the job is gone (the row then keeps the store's own words). */
+const PLACE_KEY = { 'YouTube Shorts': 'youtube', TikTok: 'tiktok' };
+function jobOfEvent(doc, e, place, { ver = 0, line = '' } = {}) {
+  const t = new Date(e.at).getTime(), near = (x) => !!x && Math.abs(new Date(x).getTime() - t) < 3000;
+  const js = (doc?.publishJobs || []).filter(j => j.videoId === e.target && (j.platform || 'youtube') === place && (!ver || j.version === ver));
+  if (e.action === 'publish.confirm') return js.find(j => near(j.confirmedAt)) || null;
+  const head = String(line || '').slice(0, 120);
+  return js.find(j => (j.log || []).some(l => near(l.at) && (!head || String(l.text || '').startsWith(head)))) || js.find(j => near(j.doneAt) || near(j.updatedAt)) || null;
+}
+/** “Title that was sent” (take B, version 1 of “Project”), named as the Automation cards name an upload (shell.js uploadName). */
+function sentName(doc, v, j) {
+  const ti = j.title || v.title, tk = jobTakeWords(doc, j), proj = !titleShared(doc, v, ti) && normWords(ti) !== normWords(v.title) ? ` of “${v.title}”` : '';
+  return `${uploadName(doc, v, ti)}${tk ? ` (${tk}${proj})` : proj ? ` (project “${v.title}”)` : ''}`;
+}
+function publishWords(e, doc) {
+  const verb = e.action.slice(8), d = String(e.detail || ''), v = (doc?.videos || []).find(x => x.id === e.target), T0 = v ? `“${v.title}”` : 'a video';
+  if (verb === 'confirm') {
+    const m = CONFIRM_RE.exec(d); if (!m) return '';
+    const [, auto, act, where, title, ver, demo] = m, lead = auto ? 'Automation sent' : 'Confirmed sending';
+    const j = v ? jobOfEvent(doc, e, PLACE_KEY[where], { ver: Number(ver) }) : null, Q = j ? sentName(doc, v, j) : `“${title}” (version ${ver})`;
+    const sim = demo ? ' (demo: simulated, nothing left this browser)' : '';
+    return ({ 'Upload privately': `${lead} ${Q} to ${where}, to upload as Private`, Schedule: `${lead} ${Q} to ${where}: Private, then public at ${auto ? 'your next free posting window' : 'the release time you set'}`,
+      Publish: `${lead} ${Q} to ${where}, to publish right away (public)`, 'Post from your phone': `Got ${Q} ready for you to post from your phone. Nothing was sent to TikTok`,
+      'Post privately': `${lead} ${Q} to TikTok, to post as Only you` })[act] + sim;
+  }
+  if (STEP_LEAD[verb]) {
+    const m = STEP_RE.exec(d);
+    /* older records (the demo's own "Published …") keep their words; R38: a title they cut short is said whole, from the upload's
+     * own record (the fixture's said “The 3-second rule is a lie” of “The 3-second rule is a lie: what germs actually do”) */
+    if (!m) { const o = /^Published "(.+)"( \(demo\))?$/.exec(d), j = o && v ? (doc.publishJobs || []).find(x => x.videoId === v.id && x.status === 'live' && String(x.title || '').startsWith(o[1])) : null;
+      return j && j.title !== o[1] ? `Published “${j.title}”${o[2] || ''}` : ''; }
+    const said = m[2].trim(), plain = !said || said === verb;
+    const j = v ? jobOfEvent(doc, e, PLACE_KEY[m[1]], { line: plain ? '' : said }) : null, T = j ? sentName(doc, v, j) : T0;
+    /* R34: a TikTok post he made from his phone and marked as posted is his, and says so; Tubeline posted nothing */
+    if (verb === 'live' && m[1] === 'TikTok' && phonePost(e)) return `Marked as posted on TikTok from your phone: ${T}${/no link added/.test(said) ? ' (no link added)' : ''}`;
+    return `${STEP_LEAD[verb](m[1])}: ${T}${plain ? '' : `. ${said}`}`;
+  }
+  if (verb === 'retry') { const m = new RegExp(`^Retried ${PLACE} \\(attempt (\\d+)\\)$`).exec(d); if (m) { const j = v ? jobOfEvent(doc, e, PLACE_KEY[m[1]]) : null; return `Tried ${j ? sentName(doc, v, j) : T0} again on ${m[1]} (attempt ${m[2]})`; } }
+  return '';
+}
+const AUTO_FIELDS = { perWeek: 'Shorts going public a week', windows: 'posting windows', maxPerRun: 'how many each time it runs', spendPerRunMax: 'spend limit per run', spendPerMonthMax: 'spend limit per month',
+  askBefore: '“Ask me first” rules', channelId: 'channel', platforms: 'platforms', enabled: 'on or off', paused: 'paused', standing: 'standing answers' };
+function automationWords(e) {
+  const verb = e.action.slice(11), d = String(e.detail || '');
+  if (verb === 'on') return 'Turned automation on: YouTube Shorts only, approved takes scheduled privately into your posting windows';
+  if (verb === 'off') return 'Turned automation off';
+  if (verb === 'pause') return d || 'Paused automation';
+  if (verb === 'resume') return 'Resumed automation';
+  /* R40: which "Ask me first" rule he switched, and what it now does (Settings writes it with the change) */
+  if (verb === 'ask') return d || 'Changed an “Ask me first” rule';
+  /* the engine's own lines start with its name, which the row already shows under the line */
+  const own = /^Tubeline \(automation\):? ?([\s\S]+)$/.exec(d);
+  if (own) return own[1][0].toUpperCase() + own[1].slice(1);
+  const m = /^Changed automation: (.*)$/.exec(d);
+  if (m) { const ks = m[1].split(', ').map(k => AUTO_FIELDS[k] || k); return `Changed automation: ${ks.length < 2 ? ks.join('') : ks.slice(0, -1).join(', ') + ' and ' + ks[ks.length - 1]}`; }
+  return d || 'Changed automation';
+}
+
 /* ---------- what a title was changed to (R24) ----------
  * Studio saves a title change as "the title" (from Request changes, and "the title, from the final checks" from Fix it), and
  * the store's line says only "Changed title", so the log could not show what the title became. The take keeps its title and,
@@ -367,19 +676,22 @@ function changeWords(e, doc) {
   return `Take ${m[1]} v${m[2]}: ${parts.join('; ')}`;
 }
 /** R30: the approval line says whether he watched what he approved, as Publishing and Overview do ("Approved take C (version 2)"
- *  read as a plain approval). Only the approval that stands now is read: the take and its cut are still the ones approved, so
- *  what Studio kept of the playing (shell.js approvalWatch) is about that cut. Played only after approving, or an approval taken
- *  back since: Tubeline cannot tell what was watched before, so the line says nothing more. */
+ *  read as a plain approval). R37: said as it was AT the approval, never worked out again later. Reading what Studio keeps of the
+ *  playing now made the line change after it was shown ("…, without watching it" lost its ending once he played the cut, approved
+ *  another version or took the approval back): an activity list never rewrites what it has shown. Studio writes what he had
+ *  watched at that moment in its own entry ('studio.approval_watch', studio.js doApprove), saved right after the approval; this
+ *  line adds it. An approval saved without one (before R37, or not from Studio) stays the store's own words. */
+export const APPROVAL_WATCH = 'studio.approval_watch';
+export function approvalWatchOf(doc, e) {
+  const m = /^Approved take (\w+) \(version (\d+)\)/.exec(e?.detail || ''); if (!m) return null;
+  const t0 = Date.parse(e.at || '') || 0;
+  return (doc?.audit || []).find(x => x.action === APPROVAL_WATCH && x.target === e.target && String(x.detail || '').startsWith(`Take ${m[1]} (version ${m[2]}): `)
+    && (Date.parse(x.at || '') || 0) >= t0 && (Date.parse(x.at || '') || 0) - t0 < 5000) || null;
+}
 function approveWords(e, doc) {
-  const m = /^Approved take (\w+) \(version (\d+)\)/.exec(e.detail || ''); if (!m) return '';
-  const v = (doc?.videos || []).find(x => x.id === e.target), t = v?.variants.find(x => x.id === v.approvedVariantId);
-  if (!t || t.label !== m[1] || t.version !== Number(m[2])) return '';
-  const latest = (doc.audit || []).filter(x => x.action === 'studio.approve' && x.target === v.id).sort((a, b) => (a.at < b.at ? 1 : -1))[0];
-  if (latest !== e) return '';
-  const w = approvalWatch(v, doc); if (!w) return '';
-  if (w.unwatched) return `${e.detail}, without watching it (Tubeline has no record of this cut being played)`;
-  if (!w.after && w.sec < w.n - 1) return `${e.detail}, after watching ${w.sec} s of its ${w.n} s cut`;
-  return '';
+  const w = approvalWatchOf(doc, e); if (!w) return '';
+  const said = String(w.detail).replace(/^Take \w+ \(version \d+\): approved /, '');
+  return said && said !== w.detail ? `${e.detail}, ${said}` : '';
 }
 /** A change request in words. Studio saves a request with the version its changes made, so "on take B v2" would read as if
  *  it was asked on version 2: say which version it was asked on and which one it made. The engine closing a request once
@@ -422,10 +734,24 @@ export function activityLink(doc, e) {
  * so crediting them to the owner ("You") or to RICHARD would claim something that did not happen. */
 export function creditOf(doc, e) {
   if (e.action === 'idea.batch' || e.action === 'research.refresh' || e.action === 'analytics.refresh') return 'system';
+  if (phonePost(e)) return /\(demo record\)/.test(e.detail || '') ? 'sample' : 'owner';
   /* the demo ships with a few made-up studio and publishing events about its sample videos: nobody in this
    * workspace did them, so they are credited to the demo, not to "You" or RICHARD */
+  /* Wave 4: only the demo's own records (videos with no takes in this workspace) are; a demo send of the example project's
+   * take ends with "(demo)" too, but he did it */
   const v = /^(studio|publish)\./.test(e.action) && (doc.videos || []).find(x => x.id === e.target);
-  if (v && v.demo && / \(demo\)$/.test(e.detail || '')) return 'sample';
+  if (v && v.demo && !(v.variants || []).length && / \(demo\)$/.test(e.detail || '')) return 'sample';
+  /* steps automation took: what it turned on or paused by itself, what it sent ("Automation: …"), and the steps of a job it
+   * sent or started (the store saves those as Tubeline's) */
+  if (e.action.startsWith('automation.') && e.actor === 'system') return 'auto';
+  if (e.action === 'publish.confirm' && /^Automation: /.test(e.detail || '')) return 'auto';
+  if (e.action.startsWith('publish.') && e.actor === 'system') {
+    const p = placeOf(e), j = p && jobFor(doc, e.target, p);
+    if (j?.auto) return 'auto';
+    /* a YouTube review Tubeline started by itself while automation was on (the last on or off before it was "on") */
+    if (e.action === 'publish.stage' && p === 'youtube') { const sw = (doc.audit || []).filter(x => (x.action === 'automation.on' || x.action === 'automation.off') && x.at <= e.at).sort((a, b) => (a.at < b.at ? 1 : -1))[0];
+      if (sw?.action === 'automation.on') return 'auto'; }
+  }
   return e.actor;
 }
 /** A saved answer reads the same wherever it was edited: setup says 'Set “Question” to “…”', and Settings saved 'Changed
@@ -450,10 +776,12 @@ export function connectionGroups(doc) {
     if (!e.action.startsWith('connection.')) { g = null; continue; }
     const p = e.target, verb = e.action.slice(11), before = p in now ? now[p] : startStatus(doc, p);
     if (Object.values(CONN).includes(verb)) now[p] = verb;
-    const open = g && g.p === p && g.actor === e.actor;
+    const open = g && g.p === p && g.actor === e.actor && !g.sim && !(e.actor === 'system' && doc.mode === 'demo');
     const fits = open && ((g.first === CONN.TESTING && !g.result && (verb === CONN.TESTING || RESULTS.includes(verb)))
       || (g.result === CONN.OK && verb === 'unverify' && !g.unverify && !g.verify) || (g.result === CONN.OK && verb === 'verify' && !g.verify));
-    if (!fits) g = { p, actor: e.actor, first: verb, before, result: verb === CONN.OK ? CONN.OK : '', unverify: false, verify: false, account: '', last: e };
+    /* R32: the demo's "Try a problem" and "Put it back" (publish-demo.js) change the connection as Tubeline ('system'): each is
+     * its own row that says it was simulated, never "Connected YouTube" as if the owner or Tubeline had connected it */
+    if (!fits) g = { p, actor: e.actor, first: verb, before, result: verb === CONN.OK ? CONN.OK : '', unverify: false, verify: false, account: '', last: e, sim: e.actor === 'system' && doc.mode === 'demo' };
     else if (RESULTS.includes(verb)) g.result = verb;
     else if (verb === 'unverify') g.unverify = true;
     else if (verb === 'verify') g.verify = true;
@@ -465,6 +793,12 @@ export function connectionGroups(doc) {
 /** One plain sentence for a group of connection events. */
 export function connectionWords(g) {
   const name = PROVIDER[g.p] || g.p, acc = g.account ? ` (${g.account})` : '', what = g.p === 'youtube' ? 'the channel' : 'the account';
+  if (g.sim) {
+    if (g.first === CONN.EXPIRED) return `Simulated problem (demo): your ${name} sign-in expired`;
+    if (g.first === 'update') return `Simulated problem (demo): another ${g.p === 'youtube' ? 'channel' : 'account'} was connected to ${name}${g.account ? `, ${g.account}` : ''}`;
+    if (g.first === CONN.OK) return `Put back after the simulated problem (demo): ${name} is connected${g.account ? ` to ${g.account}` : ''} again, as before`;
+    if (g.first === CONN.ERROR) return `Simulated problem (demo): the ${name} connection had a problem`;
+  }
   if (g.first === CONN.TESTING || g.first === CONN.OK) {
     const had = g.before === CONN.OK;   // it was already connected: a test or a reconnect, not a new connection
     if (!g.result) return had ? `Started checking the ${name} connection` : `Started connecting ${name}`;
@@ -483,7 +817,29 @@ export function connectionWords(g) {
  *  it was set to, so two changes never read as one and an older value is never the only one shown (R21). Starting setup again
  *  is always its own row. */
 const MERGE_MS = 30 * 60e3;
-const andList = (a) => a.length < 2 ? a.join('') : a.slice(0, -1).join(', ') + ' and ' + a[a.length - 1];
+/** R37: the engine's warning that an upload of a take no longer approved "is still scheduled to go public at <time>, but …" is
+ *  written again whenever its words change, and a change of time zone in Settings changes only how that time is written (London
+ *  time, then Eastern time): the list filled with the same warning. The same warning about the same video, with nothing else
+ *  happening to that video in between (no approval, change, send or other publishing step), is said once: the first row, as it
+ *  was first shown. A warning after anything else happened to that video is a row of its own. The events stay in the
+ *  workspace's record; only the list does not repeat them. Returns the repeated events. */
+function repeatWarns(doc) {
+  const asc = (doc.audit || []).map((e, i) => [e, i]).sort((a, b) => (a[0].at < b[0].at ? -1 : a[0].at > b[0].at ? 1 : a[1] - b[1])).map(x => x[0]);
+  const seen = new Map(), out = new Set();
+  /* the same words once every time in them is left out: the release time ("go public at <day, time>, <zone> time, but") and any
+   * time in brackets ("you approved take A, version 2 (<day, time>)"), whatever the zone and the browser's way of writing dates */
+  const key = (e) => String(e.detail || '').replace(/is still scheduled to go public at [\s\S]+?, but /, 'is still scheduled to go public at …, but ')
+    .replace(/\([^()]*\d{1,2}[:.]\d{2}[^()]*\)/g, '(…)');
+  for (const e of asc) {
+    if (!e?.target) continue;
+    if (e.action === 'publish.warn') {
+      const k = key(e), s = seen.get(e.target) || new Set();
+      if (s.has(k)) out.add(e); else { s.add(k); seen.set(e.target, s); }
+    } else if (/^(studio|publish|automation)\./.test(e.action)) seen.delete(e.target);
+  }
+  return out;
+}
+const andList =(a) => a.length < 2 ? a.join('') : a.slice(0, -1).join(', ') + ' and ' + a[a.length - 1];
 /** Every row of the activity list, newest first. No limit by default: the list keeps everything the workspace keeps (R21:
  *  a cap of 40 rows pushed the demo's own "Published …" out after a normal session, while Publishing and Live still list it). */
 export function activityRows(doc, limit = Infinity) {
@@ -493,8 +849,22 @@ export function activityRows(doc, limit = Infinity) {
   const answerRow = (e, actor) => { const qs = qsOf(e);
     return { setup: true, actor, at: e.at, link: '#/settings', e, text: e.detail ? answerDetail(e)
       : qs.length === 1 ? `${actor === 'richard' ? 'Saved' : 'Updated'} your answer to “${QUESTION_LABEL[qs[0]]}”` : eventWords(e, doc) }; };
+  /* automation sets up a YouTube review in one step, logged twice (the store's "Started the review" and the engine's own line):
+   * one row, the engine's */
+  const autoStage = ev.filter(x => x.action === 'automation.stage');
+  /* R37: what he had watched when he approved is part of that approval's row (approveWords), not a row of its own */
+  const watchOf = new Set(ev.filter(x => x.action === 'studio.approve').map(x => approvalWatchOf(doc, x)).filter(Boolean));
+  const repeats = repeatWarns(doc);
+  /* R40: switching an "Ask me first" rule is logged twice (the store's "Changed automation: askBefore", which cannot say which rule,
+   * and Settings' own line right after it, which names the rule and what it now does): one row, the one that names the rule */
+  const askNamed = ev.filter(x => x.action === 'automation.ask');
   for (const e of ev) {
+    if (e.action === 'publish.stage' && e.actor === 'system' && autoStage.some(x => x.target === e.target && Math.abs(new Date(x.at) - new Date(e.at)) < 5000)) continue;
+    if (e.action === 'automation.update' && e.detail === 'Changed automation: askBefore' && askNamed.some(x => x.actor === e.actor && Math.abs(new Date(x.at) - new Date(e.at)) < 5000)) continue;
+    if (watchOf.has(e) || repeats.has(e)) continue;
     const prev = rows[rows.length - 1];
+    /* the engine says why it stopped once per page load: the same line again, with nothing between, is one row (from the first time) */
+    if (e.action === 'automation.wait' && prev?.e?.action === 'automation.wait' && prev.e.detail === e.detail) { prev.at = e.at; continue; }
     if (isAnswer(e) && prev?.run && prev.actor === e.actor && new Date(prev.run[prev.run.length - 1].at) - new Date(e.at) <= MERGE_MS) { prev.run.push(e); continue; }
     if (e.action.startsWith('connection.')) {
       const g = groups.get(e.id); if (g && seen.has(g)) continue;   // the group's newest event already made its row
@@ -502,7 +872,7 @@ export function activityRows(doc, limit = Infinity) {
       rows.push({ conn: e.target, actor: e.actor, at: e.at, text: g ? connectionWords(g) : eventWords(e), link: e.link || '#/settings/connections', e }); continue;
     }
     rows.push(isAnswer(e) ? { run: [e], actor: e.actor, at: e.at, e }
-      : { actor: creditOf(doc, e), at: e.at, text: eventWords(e, doc), link: activityLink(doc, e), item: isItem(e), e });
+      : { actor: creditOf(doc, e), at: e.at, text: plainZones(eventWords(e, doc)), link: activityLink(doc, e), item: isItem(e), e });
   }
   const out = rows.flatMap(r => {
     if (!r.run) return [r];
@@ -523,11 +893,11 @@ export function activityRows(doc, limit = Infinity) {
 const FEED_FIRST = 8;                    // rows shown before "Show … earlier"
 const AUDIT_KEEP = 500;                  // store.js keeps the latest 500 events (contracts.js trims old saves to the same)
 function feedRow(doc, r, first) {
-  const who = { owner: '', richard: 'R', system: 'T', sample: 'D' }, whoName = { owner: 'You', richard: 'RICHARD', system: 'Tubeline', sample: 'Demo example' };
+  const who = { owner: '', richard: 'R', system: 'T', sample: 'D', auto: 'A' }, whoName = { owner: 'You', richard: 'RICHARD', system: 'Tubeline', sample: 'Demo example', auto: 'Tubeline (automation)' };
   const by = whoName[r.actor] || 'Tubeline';
   /* the first earlier row takes focus when the list opens: its link, or the row itself when it has no link */
   return html`<li${raw(first && !r.link ? ' tabindex="-1" data-first-older' : '')}><span class="who ${r.actor === 'richard' ? 'richard' : ''}" aria-hidden="true">${r.actor === 'owner' ? (doc.profile.name || 'You')[0] : who[r.actor] || 'T'}</span>
-      <span><span class="sr-only">${by}: </span>${raw(r.link ? html`<a href="${r.link}"${raw(first ? ' data-first-older' : '')}>${r.text}</a>` : esc(r.text))}<span class="t" style="display:block">${by} · <time datetime="${r.at}" title="${when(r.at, doc)}">${relTime(r.at, doc)}</time></span></span></li>`;
+      <span><span class="sr-only">${by}: </span>${raw(r.link ? html`<a href="${r.link}"${raw(first ? ' data-first-older' : '')}>${plainZones(r.text)}</a>` : esc(plainZones(r.text)))}<span class="t" style="display:block">${by} · <time datetime="${r.at}" title="${when(r.at, doc)}">${relTime(r.at, doc)}</time></span></span></li>`;
 }
 /** The list, newest first. Earlier rows open below the first eight, and the button that opens them stays at the END of the
  *  list, so "Show fewer" is never in the middle of it (R21). */
@@ -548,7 +918,7 @@ function paint(root, ctx) {
   const m = html`<div class="page">
     <div class="hero">
       <div class="stack" style="gap:var(--sp-6)">${raw(bandHtml(doc, na))}${raw(attentionHtml(doc, na))}${raw(upCompactHtml(doc))}</div>
-      <div class="stack side" style="gap:var(--sp-4);align-content:start">${raw(uploadHtml(doc))}${raw(weekHtml(doc))}</div>
+      <div class="stack side" style="gap:var(--sp-4);align-content:start">${raw(uploadHtml(doc))}${raw(autoHtml(doc))}${raw(weekHtml(doc))}</div>
     </div>
     ${raw(queueHtml(doc))}
     ${raw(perfHtml(doc))}

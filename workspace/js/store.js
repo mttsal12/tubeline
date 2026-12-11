@@ -4,7 +4,7 @@
  * - Live mode hands saving to an adapter (js/live.js) that talks to Supabase under row-level security.
  * - All changes go through ACTIONS. RICHARD may only call actions, and consequential ones need a confirmed proposal.
  */
-import { migrate, workspace, auditEvent, channelProfile, providerConnection, CONN, MODE, SETUP_FIELDS, research as researchRec, idea as ideaRec, ideaBatch, video as videoRec, variant as variantRec, stageState, scene as sceneRec, claim as claimRec, costLine, preflightFinding, feedback as feedbackRec, STAGES, DEPENDS, JOB, SEVERITY } from './contracts.js';
+import { migrate, workspace, auditEvent, channelProfile, providerConnection, CONN, MODE, SETUP_FIELDS, research as researchRec, idea as ideaRec, ideaBatch, video as videoRec, variant as variantRec, stageState, scene as sceneRec, claim as claimRec, costLine, preflightFinding, feedback as feedbackRec, STAGES, DEPENDS, JOB, SEVERITY, publishJob as publishJobRec, reviewItem as reviewItemRec, automation as automationRec, PUB_OPEN, PUB_MOVING, PUB_ACTIONS, PLATFORMS, PLATFORM_NAMES } from './contracts.js';
 import { demoWorkspace } from './fixtures.js';
 
 const KEY = 'tl-workspace-v1', LEGACY = 'autopilot-v1';
@@ -123,6 +123,167 @@ export const ACTIONS = {
     const i = v.ideaId && doc.ideas.find(x => x.id === v.ideaId); if (i && i.status === 'producing') i.status = 'draft';
     audit(actor, 'idea.unqueue', v.id, `Took "${v.title}" back out of the queue`, '#/research?tab=ideas' + (i ? '&idea=' + i.id : '')); commit('ideas'); return true;
   },
+  /** R34, demo only: a practice copy of the example project (a new draft with the same example scripts and no takes), so the
+   *  whole flow (three takes, approval, review, automation) can be tried again without starting the demo over. At most 3.
+   *  Returns the new video id, or '' when there is no example project or 3 copies exist. Nothing is charged. */
+  copyExample(actor = 'owner') {
+    if (doc.mode !== MODE.DEMO) return '';
+    const src = doc.videos.find(v => v.seed && !v.copyOf); if (!src) return '';
+    const n = doc.videos.filter(v => v.copyOf === src.id).length; if (n >= 3) return '';
+    const v = videoRec({ title: `${src.title} (practice copy ${n + 1})`, stage: 'draft', format: 'short', seed: src.seed, copyOf: src.id, thumb: src.thumb,
+      platforms: [...doc.profile.platforms], lengthSec: doc.profile.lengthSec, demo: true });
+    doc.videos.push(v);
+    audit(actor, 'studio.copy', v.id, `Made practice copy ${n + 1} of the example project "${src.title}" (demo: nothing charged)`, '#/studio/' + v.id); commit('studio'); return v.id;
+  },
+
+  /* ---- Wave 4: Publishing. Jobs change only through these; publish-demo.js moves sent jobs on while the page is open. ---- */
+  /** Start (or refresh) the review for the approved take on one platform. Returns the job id ('' if nothing is approved).
+   *  The same take and version never gets a second job (its idempotency key). An unsent job for an older version is set up again
+   *  for the new one, keeping the owner's answers; a sent job stays as history. */
+  stagePublish(videoId, platform, actor = 'owner') {
+    const v = vid(videoId), t = v && take(v, v.approvedVariantId); if (!t || !PLATFORMS.includes(platform)) return '';
+    const key = `${v.id}:${platform}:${t.id}:v${t.version}`, c = doc.connections[platform] || {};
+    const same = doc.publishJobs.find(j => j.idempotencyKey === key && j.status !== 'cancelled'); if (same) return same.id;
+    const base = { videoId: v.id, platform, variantId: t.id, version: t.version, idempotencyKey: key, channelId: c.channelId || '', account: c.account || '',
+      title: t.title, description: t.description, tz: doc.profile.timezone, demo: v.demo, status: 'review', reviewItems: [], action: '', confirmedAt: null };
+    let open = doc.publishJobs.find(j => j.videoId === v.id && j.platform === platform && PUB_OPEN.includes(j.status));
+    /* R40: an upload automation set up is never handed to another take or version by the owner's own set-up (a take approved while
+     * automation was paused stays his, also after Resume): automation's review ends here, saying so, and his own review starts */
+    if (open && open.auto && actor !== 'system') {
+      const old = take(v, open.variantId), oldName = `take ${old?.label || '?'}, version ${open.version}`;
+      open.status = 'cancelled'; open.cancelledAt = new Date().toISOString();
+      jlog(open, `Ended: you set up the review of take ${t.label}, version ${t.version} yourself, so automation's review of ${oldName} ends here. Nothing was sent.`, 'info', actor);
+      audit(actor, 'publish.cancel', v.id, `${PLATFORM_NAMES[platform]}: automation's review of ${oldName} of "${v.title}" ended when you set up take ${t.label}, version ${t.version} yourself. Nothing was sent.`, `#/publishing/${v.id}?p=${platform}`);
+      open = null;
+    }
+    if (open) { const wasT = take(v, open.variantId), was = `${wasT ? `take ${wasT.label}, ` : ''}version ${open.version}`; Object.assign(open, publishJobRec({ ...open, ...base, id: open.id, log: open.log }));
+      jlog(open, `Set up again for take ${t.label}, version ${t.version} (was ${was}). Title and description were copied from it again.`, 'info');
+      audit(actor, 'publish.stage', v.id, `${PLATFORM_NAMES[platform]} review now uses take ${t.label}, version ${t.version} of "${v.title}"`, `#/publishing/${v.id}?p=${platform}`); commit('publish'); return open.id; }
+    const j = publishJobRec({ ...base, tiktok: platform === 'tiktok' ? { nickname: c.account || '' } : {} });
+    jlog(j, `Set up for take ${t.label}, version ${t.version}`, 'info'); doc.publishJobs.push(j);
+    audit(actor, 'publish.stage', v.id, `Started the ${PLATFORM_NAMES[platform]} review for "${v.title}" (take ${t.label}, version ${t.version})`, `#/publishing/${v.id}?p=${platform}`);
+    /* R34: automation setting up a YouTube upload uses the standing answers he chose (only automation's uploads, never his own) */
+    if (actor === 'system' && platform === 'youtube' && doc.automation?.enabled) { const w = standingFill(j); if (w) audit('system', 'automation.answers', v.id, `Tubeline (automation) used your standing answers for "${v.title}": ${w}`, `#/publishing/${v.id}?p=youtube`); }
+    commit('publish'); return j.id;
+  },
+  /** Change what the owner sets on the review screen (only while the job is not sent). Returns '' or why not. */
+  setPublishFields(jobId, patch = {}, actor = 'owner') {
+    const j = job(jobId); if (!j) return 'No such job.'; if (!PUB_OPEN.includes(j.status)) return 'This one was already sent, so it cannot be changed here.';
+    const keys = ['title', 'description', 'captionFile', 'madeForKids', 'synthetic', 'paidPlacement', 'visibility', 'publishAt', 'tz', 'action'], ch = [];
+    const next = { ...j }; for (const k of keys) if (k in patch && patch[k] !== j[k]) { next[k] = patch[k]; ch.push(k); }
+    if (patch.tiktok && typeof patch.tiktok === 'object') { next.tiktok = { ...j.tiktok, ...patch.tiktok, commercial: { ...j.tiktok.commercial, ...(patch.tiktok.commercial || {}) } }; ch.push('TikTok settings'); }
+    if (!ch.length) return '';
+    Object.assign(j, publishJobRec({ ...next, id: j.id, log: j.log, updatedAt: new Date().toISOString() })); jlog(j, `You changed ${ch.join(', ')}`, 'info', actor); commit('publish'); return '';
+  },
+  /** The engine wrote the review items for this job. Decisions the owner made are kept by id while the message is the same.
+   *  R40: an item the engine itself sends as decided (his decision kept elsewhere, e.g. on Studio's title check) is taken as sent.
+   *  Status follows: an unresolved 'account' block holds the job; any other unresolved block keeps it in review; else ready. Quiet. */
+  setReviewItems(jobId, items = []) {
+    const j = job(jobId); if (!j || !PUB_OPEN.includes(j.status)) return false;
+    const prev = new Map(j.reviewItems.map(r => [r.id, r])), next = items.map(r => { const p = prev.get(r.id); return reviewItemRec(p && p.message === r.message && !r.resolved ? { ...r, resolved: p.resolved, resolution: p.resolution, at: p.at } : r); });
+    const open = next.filter(r => r.severity === SEVERITY.BLOCK && !r.resolved), hold = open.find(r => r.kind === 'account' || r.kind === 'automation');
+    const status = hold ? 'held' : open.length ? 'review' : 'ready', holdReason = hold ? hold.message : '';
+    if (JSON.stringify(next) === JSON.stringify(j.reviewItems) && status === j.status && holdReason === j.holdReason) return false;
+    j.reviewItems = next; if (status !== j.status) jlog(j, ({ held: 'On hold: ' + holdReason, review: `${open.length} ${open.length === 1 ? 'item needs' : 'items need'} you before sending`, ready: 'Review complete: ready to send' })[status], status === 'ready' ? 'ok' : 'warn', 'system');
+    j.status = status; j.holdReason = holdReason; j.updatedAt = new Date().toISOString(); commit('publish'); return true;
+  },
+  /** The owner dealt with a review item (only items that allow it): resolution is their reason. */
+  resolveReviewItem(jobId, itemId, resolution = '', actor = 'owner') {
+    const j = job(jobId), r = j?.reviewItems.find(x => x.id === itemId); if (!r || !PUB_OPEN.includes(j.status)) return false;
+    if (r.severity === SEVERITY.BLOCK && !r.canMarkFine) return false;
+    r.resolved = true; r.resolution = String(resolution).slice(0, 200); r.at = new Date().toISOString();
+    jlog(j, `Marked as fine: ${r.message.slice(0, 120)}${resolution ? ` (your reason: ${String(resolution).slice(0, 100)})` : ''}`, 'info', actor);
+    audit(actor, 'publish.resolve', j.videoId, `Marked a review item as fine for ${PLATFORM_NAMES[j.platform]}: ${r.message.slice(0, 160)}`, `#/publishing/${j.videoId}?p=${j.platform}`);
+    const open = j.reviewItems.filter(x => x.severity === SEVERITY.BLOCK && !x.resolved);
+    if (j.status === 'review' && !open.length) { j.status = 'ready'; jlog(j, 'Review complete: ready to send', 'ok', 'system'); }
+    commit('publish'); return true;
+  },
+  /** The owner pressed Upload privately / Schedule / Publish (YouTube) or Post from phone / Post privately (TikTok) and confirmed
+   *  the effect. Refused (returns the reason) unless the job is ready, the action fits the platform, and the key was never sent. */
+  confirmSend(jobId, action, actor = 'owner', { auto = false } = {}) {
+    const j = job(jobId); if (!j) return 'No such job.';
+    if (j.status !== 'ready') return j.status === 'held' ? j.holdReason || 'This job is on hold.' : PUB_OPEN.includes(j.status) ? 'Something still needs you in the review.' : 'This one was already sent.';
+    if (!PUB_ACTIONS[j.platform].includes(action)) return 'That action does not fit this platform.';
+    if (action === 'inbox') return 'Sending to your TikTok inbox is not available yet.';
+    if (doc.publishJobs.some(x => x !== j && x.idempotencyKey === j.idempotencyKey && !PUB_OPEN.includes(x.status) && x.status !== 'cancelled')) return 'This take and version was already sent once. It cannot be sent twice.';
+    if (action === 'schedule' && !(j.publishAt && new Date(j.publishAt) > new Date())) return 'Pick a release time in the future first.';
+    if (action === 'publish' && auto) return 'Automation never makes anything public right away.';
+    const at = new Date().toISOString(), v = vid(j.videoId);
+    j.action = action; j.confirmedAt = at; j.auto = !!auto; j.attempts = 0; j.error = ''; j.failedStep = '';
+    if (j.platform === 'youtube') { j.visibility = action === 'publish' ? 'public' : 'private'; if (action !== 'schedule') j.publishAt = null; }
+    if (action === 'phone') { j.status = 'phone'; jlog(j, 'Ready for you to post from your phone. Nothing was sent to TikTok.', 'ok', actor); }
+    else { j.status = 'uploading'; j.processing = 'uploading'; j.progress = 0; j.sentAt = at; j.attempts = 1; jlog(j, ({ upload_private: 'Uploading as Private', schedule: 'Uploading as Private, to be released at the time you set', publish: 'Uploading to publish right away', private_post: 'Posting as Only you' })[action] + (j.demo ? ' (demo: simulated, nothing leaves this browser)' : ''), 'info', actor); }
+    audit(auto ? 'system' : actor, 'publish.confirm', j.videoId, `${auto ? 'Automation: ' : ''}${({ upload_private: 'Upload privately', schedule: 'Schedule', publish: 'Publish', phone: 'Post from your phone', private_post: 'Post privately' })[action]} on ${PLATFORM_NAMES[j.platform]}: "${v?.title || ''}" (version ${j.version})${j.demo ? ' (demo)' : ''}`, `#/publishing/${j.videoId}?p=${j.platform}`);
+    commit('publish'); return '';
+  },
+  /** Engine only: move a sent job on. A finished, failed, uncertain or missed job is also written to the activity list, and the
+   *  video's stage follows (scheduled / published). */
+  patchJob(jobId, patch = {}, line = '', kind = 'info') {
+    const j = job(jobId); if (!j) return false; const was = j.status;
+    Object.assign(j, publishJobRec({ ...j, ...patch, id: j.id, log: j.log, updatedAt: new Date().toISOString() })); if (line) jlog(j, line, kind, 'system');
+    if (j.status !== was) {
+      const v = vid(j.videoId), name = PLATFORM_NAMES[j.platform], link = `#/publishing/${j.videoId}?p=${j.platform}`;
+      if (j.status === 'scheduled') { j.doneAt = new Date().toISOString(); if (v && v.stage !== 'published') { v.stage = 'scheduled'; v.scheduledFor = j.publishAt; } }
+      if (j.status === 'live' || j.status === 'private_done') { j.doneAt = new Date().toISOString(); if (v && j.status === 'live') { v.stage = 'published'; v.publishedAt ||= j.doneAt; if (j.platform === 'youtube') v.youtubeId = j.providerId.slice(0, 20); } }
+      if (['scheduled', 'live', 'private_done', 'failed', 'uncertain', 'missed'].includes(j.status)) audit('system', 'publish.' + j.status, j.videoId, `${name}: ${line || j.status}`.slice(0, 400), link);
+    }
+    commit('publish'); return true;
+  },
+  /** Retry a failed job from the step that failed. Refused while the provider's answer is uncertain (reconcile first). */
+  retryJob(jobId, actor = 'owner') {
+    const j = job(jobId); if (!j) return 'No such job.'; if (j.status === 'uncertain') return 'Tubeline must first check whether the upload arrived.';
+    if (j.status !== 'failed' && j.status !== 'missed') return 'Only a failed or missed job can be retried.';
+    const step = j.failedStep === 'processing' ? 'uploading' : j.failedStep || 'uploading';   // a file YouTube could not process is uploaded again
+    j.status = step; j.processing = step === 'uploading' ? 'uploading' : 'processing'; j.progress = 0; j.error = ''; j.attempts += 1; j.sentAt = new Date().toISOString();
+    jlog(j, `Trying again (attempt ${j.attempts})`, 'info', actor); audit(actor, 'publish.retry', j.videoId, `Retried ${PLATFORM_NAMES[j.platform]} (attempt ${j.attempts})`, `#/publishing/${j.videoId}?p=${j.platform}`);
+    commit('publish'); return '';
+  },
+  /** After an uncertain answer, Tubeline checked the channel: found (the upload arrived, carry on with that video) or not. */
+  reconcileJob(jobId, found, providerId = '') {
+    const j = job(jobId); if (!j || j.status !== 'uncertain') return false; j.reconciledAt = new Date().toISOString();
+    if (found) { j.status = 'processing'; j.processing = 'processing'; j.providerId = String(providerId).slice(0, 60); if (j.platform === 'youtube') j.youtubeId = j.providerId.slice(0, 20); jlog(j, `Checked your channel's latest uploads: the video had arrived${j.demo ? ' (demo)' : ''}. It was not uploaded twice.`, 'ok', 'system'); }
+    else { j.status = 'failed'; j.failedStep = 'uploading'; j.error = 'The upload did not arrive. You can try again: it will not make a second copy.'; jlog(j, `Checked your channel's latest uploads: the video is not there${j.demo ? ' (demo)' : ''}. Safe to try again.`, 'warn', 'system'); }
+    audit('system', 'publish.reconcile', j.videoId, found ? `Checked ${PLATFORM_NAMES[j.platform]}: the upload had arrived, not sent twice` : `Checked ${PLATFORM_NAMES[j.platform]}: the upload had not arrived`, `#/publishing/${j.videoId}?p=${j.platform}`);
+    commit('publish'); return true;
+  },
+  /** Before sending: cancel the job. A scheduled YouTube release: keep the video private (the release is cancelled). */
+  cancelJob(jobId, actor = 'owner') {
+    const j = job(jobId); if (!j) return 'No such job.'; const v = vid(j.videoId), link = `#/publishing/${j.videoId}?p=${j.platform}`;
+    if (PUB_OPEN.includes(j.status) || j.status === 'phone' || j.status === 'missed' || j.status === 'failed') { j.status = 'cancelled'; j.cancelledAt = new Date().toISOString(); jlog(j, 'Cancelled by you. Nothing was published.', 'info', actor); audit(actor, 'publish.cancel', j.videoId, `Cancelled the ${PLATFORM_NAMES[j.platform]} job for "${v?.title || ''}"`, link); commit('publish'); return ''; }
+    if (j.status === 'scheduled' && j.platform === 'youtube') { j.status = 'private_done'; j.publishAt = null; j.cancelledAt = new Date().toISOString(); if (v && v.stage === 'scheduled') { v.stage = 'approved'; v.scheduledFor = null; }
+      jlog(j, `Release cancelled: the video stays Private${j.demo ? ' (demo)' : ''}.`, 'info', actor); audit(actor, 'publish.cancel', j.videoId, `Cancelled the release of "${v?.title || ''}": it stays private on YouTube`, link); commit('publish'); return ''; }
+    return 'This one is already out. Change it in YouTube Studio or the TikTok app.';
+  },
+  /** The owner posted it from the TikTok app themself (phone route). url is optional (checked to be a tiktok.com link). */
+  markPhonePosted(jobId, url = '', actor = 'owner') {
+    const j = job(jobId); if (!j || j.status !== 'phone') return 'Nothing is waiting to be posted from your phone.';
+    const u = String(url).trim(); if (u && !/^https:\/\/(www\.|vm\.|m\.)?tiktok\.com\//.test(u)) return 'That does not look like a TikTok link. Leave it empty or paste the link from the TikTok app.';
+    return ACTIONS.patchJob(jobId, { status: 'live', url: u }, `You posted it from your phone${u ? '' : ' (no link added)'}`, 'ok') ? '' : 'It could not be saved.';
+  },
+  /** Hands-off rules. Turning it on needs the owner (actor 'owner') and records when. */
+  setAutomation(patch = {}, actor = 'owner') {
+    /* R34: standing answers are his explicit choice only, and are merged (a patch may change one of the three) */
+    if (patch.standing && actor !== 'owner') return 'Only you can set the standing answers.';
+    const was = doc.automation;
+    const stand = patch.standing ? { ...(was.standing || {}), ...patch.standing, at: new Date().toISOString() } : was.standing;
+    const was0 = was.standing || {}, next = automationRec({ ...was, ...patch, standing: stand, askBefore: { ...was.askBefore, ...(patch.askBefore || {}) } });
+    if (next.enabled && !was.enabled) { if (actor !== 'owner') return 'Only you can turn automation on.'; next.optedInAt = new Date().toISOString(); next.paused = false; next.channelId ||= doc.connections.youtube.channelId; }
+    doc.automation = next;
+    const yn = (x) => x === true ? 'Yes' : x === false ? 'No' : 'Ask me each time';
+    const sWords = patch.standing ? STANDING.filter(([k]) => next.standing[k] !== (was0[k] ?? null)).map(([k, w]) => `${w}: ${yn(next.standing[k])}`).join('; ') : '';
+    const detail = next.enabled !== was.enabled ? (next.enabled ? 'Turned automation on' : 'Turned automation off')
+      : sWords ? `Set your standing answers for automation's YouTube uploads: ${sWords}` : `Changed automation: ${Object.keys(patch).join(', ')}`;
+    audit(actor, next.enabled !== was.enabled ? (next.enabled ? 'automation.on' : 'automation.off') : 'automation.update', 'workspace', detail, '#/settings/automation');
+    /* an upload automation already set up, not sent, with a question still unanswered: his new standing answer fills it */
+    if (patch.standing && next.enabled) for (const j of doc.publishJobs.filter(x => x.auto && x.platform === 'youtube' && PUB_OPEN.includes(x.status))) standingFill(j);
+    commit('automation'); return '';
+  },
+  pauseAutomation(reason = '', actor = 'owner') { const a = doc.automation; if (!a.enabled || a.paused) return false; a.paused = true; a.pausedAt = new Date().toISOString(); a.pausedReason = String(reason).slice(0, 200);
+    audit(actor, 'automation.pause', 'workspace', 'Paused automation' + (reason ? ': ' + reason : ''), '#/settings/automation'); commit('automation'); return true; },
+  resumeAutomation(actor = 'owner') { const a = doc.automation; if (!a.enabled || !a.paused) return false; a.paused = false; a.pausedAt = null; a.pausedReason = '';
+    audit(actor, 'automation.resume', 'workspace', 'Resumed automation', '#/settings/automation'); commit('automation'); return true; },
+  /** Engine only: automation ran (when, for the "last run" line). */
+  automationRan() { doc.automation.lastRunAt = new Date().toISOString(); commit('automation'); },
 
   /* ---- Wave 3: Studio. Takes are changed only through these. ---- */
   /** Start making three takes. variants come from the production engine (demo: a seed project); estimate was shown first. */
@@ -237,6 +398,21 @@ export const ACTIONS = {
 /* ---- Studio helpers ---- */
 const vid = (id) => doc.videos.find(x => x.id === id);
 const take = (v, id) => v?.variants.find(x => x.id === id);
+const job = (id) => doc.publishJobs.find(j => j.id === id);
+/** One line in a publish job's own log (newest last, 60 kept). */
+function jlog(j, text, kind = 'info', actor = 'system') { j.log.push({ at: new Date().toISOString(), text: String(text).slice(0, 300), kind }); if (j.log.length > 60) j.log.shift(); j.updatedAt = new Date().toISOString(); }
+/* R34: the owner's standing answers to YouTube's three questions (Settings > Automation, his explicit choice; null = ask me each
+ * time). They fill only a YouTube upload automation set up, only a question that upload has no answer to yet, and the upload's
+ * own log says so in his words. Returns the words ('' when nothing was filled). */
+const STANDING = [['madeForKids', 'Made for kids'], ['synthetic', 'Altered or synthetic content'], ['paidPlacement', 'Paid product placement']];
+function standingFill(j) {
+  const s = doc.automation?.standing || {}, set = STANDING.filter(([k]) => j[k] == null && (s[k] === true || s[k] === false));
+  if (!set.length) return '';
+  for (const [k] of set) j[k] = s[k];
+  const words = set.map(([k, w]) => `${w}: ${s[k] ? 'Yes' : 'No'}`).join('; ');
+  jlog(j, `Answered from your standing answers in Settings, Automation (you chose them there): ${words}.`, 'info', 'system');
+  return words;
+}
 export const takeReady = (t) => STAGES.every(s => t.stages[s].status === JOB.DONE);
 /** Apply one owner change to a take: version + 1, history entry, and re-queue only what depends on it (DEPENDS[kind]).
  *  An approved take that changes loses its approval (the approved version must be the one that gets published). */

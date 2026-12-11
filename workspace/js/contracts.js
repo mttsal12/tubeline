@@ -3,7 +3,7 @@
  * Shapes are plain JSON so the same records live in the demo (browser storage) and in Supabase (jsonb + columns).
  * Bump SCHEMA and add a step to MIGRATIONS whenever a shape changes. Never delete a field that saved data may hold.
  */
-export const SCHEMA = 4;
+export const SCHEMA = 5;
 
 /* ---- enums ---- */
 export const MODE = Object.freeze({ DEMO: 'demo', LIVE: 'live' });
@@ -21,6 +21,16 @@ export const STAGES = Object.freeze(['script', 'facts', 'storyboard', 'visuals',
 export const VIDEO_STAGE = Object.freeze(['idea', 'draft', 'producing', 'review', 'approved', 'scheduled', 'published']);
 export const VISIBILITY = Object.freeze(['private', 'unlisted', 'public']);
 export const SEVERITY = Object.freeze({ BLOCK: 'block', WARN: 'warn', INFO: 'info' });
+/* Wave 4: a publish job's life. One job per video per platform; see docs/WAVE4-BRIEF.md. */
+export const PUB_STATUS = Object.freeze(['review', 'ready', 'uploading', 'processing', 'scheduled', 'live', 'private_done', 'phone', 'failed', 'uncertain', 'missed', 'cancelled', 'held']);
+/* not sent yet: the owner can still change the job */
+export const PUB_OPEN = Object.freeze(['review', 'ready', 'held']);
+/* sent and still moving: the engine moves these on while the page is open */
+export const PUB_MOVING = Object.freeze(['uploading', 'processing']);
+export const PUB_ACTIONS = Object.freeze({ youtube: ['upload_private', 'schedule', 'publish'], tiktok: ['phone', 'inbox', 'private_post'] });
+/* TikTok's privacy options (creator info lists the ones an account may use). Unapproved apps may only use SELF_ONLY. */
+export const TIKTOK_PRIVACY = Object.freeze(['PUBLIC_TO_EVERYONE', 'MUTUAL_FOLLOW_FRIENDS', 'FOLLOWER_OF_CREATOR', 'SELF_ONLY']);
+export const REVIEW_KINDS = Object.freeze(['rights', 'music', 'voice', 'metadata', 'claims', 'platform', 'account', 'automation']);
 /* What has to be made again when something changes. A change bumps the take's version and re-queues these stages only. */
 export const DEPENDS = Object.freeze({
   scene:        ['facts', 'storyboard', 'narration', 'captions', 'assembly', 'preflight'],   // a line of the script was edited (its scene is re-timed to its words)
@@ -125,6 +135,7 @@ export function video(x = {}) {
     cost: num(x.cost, 0, 10000, 0), createdAt: x.createdAt || now(), updatedAt: x.updatedAt || now(), demo: !!x.demo,
     productionRequestedAt: x.productionRequestedAt || null,  // owner pressed Proceed to production; Studio picks it up
     seed: str(x.seed, 30),                    // demo: which hand-made seed project fills its takes ('' = none, waits for RICHARD's AI)
+    copyOf: str(x.copyOf, 40),                // R34 demo: the example project this is a practice copy of ('' = not a copy)
     estimate: x.estimate && typeof x.estimate === 'object' ? { minutesDemo: num(x.estimate.minutesDemo, 0, 600, 0), lines: Array.isArray(x.estimate.lines) ? x.estimate.lines.slice(0, 12).map(costLine) : [], note: str(x.estimate.note, 300) } : null,
     approvedAt: x.approvedAt || null
   };
@@ -196,11 +207,44 @@ export function preflightFinding(x = {}) {
 
 /** Publish job, one per platform. `idempotencyKey` = <videoId>:<platform>:<variantId>:v<version>: the same key can never upload twice. */
 export function publishJob(x = {}) {
-  return { id: str(x.id, 40) || uid('pub'), videoId: str(x.videoId, 40), channelId: str(x.channelId, 40), platform: oneOf(x.platform, PLATFORMS, 'youtube'),
-    idempotencyKey: str(x.idempotencyKey, 120), action: oneOf(x.action, ['draft', 'upload_private', 'schedule', 'publish'], 'draft'),
-    visibility: oneOf(x.visibility, VISIBILITY, 'private'), publishAt: x.publishAt || null,
-    status: oneOf(x.status, ['staged', 'uploading', 'processing', 'scheduled', 'live', 'failed', 'uncertain'], 'staged'),
-    youtubeId: str(x.youtubeId, 20), attempts: num(x.attempts, 0, 20, 0), error: str(x.error, 240), updatedAt: x.updatedAt || now() };
+  const platform = oneOf(x.platform, PLATFORMS, 'youtube'), tk = x.tiktok && typeof x.tiktok === 'object' ? x.tiktok : {};
+  const status = ({ staged: 'ready' })[x.status] || x.status;      // schema 4 called a job nobody had sent "staged"
+  return { id: str(x.id, 40) || uid('pub'), videoId: str(x.videoId, 40), platform, channelId: str(x.channelId, 60), account: str(x.account, 80),
+    variantId: str(x.variantId, 40), version: num(x.version, 0, 9999, 0), idempotencyKey: str(x.idempotencyKey, 120),
+    action: oneOf(x.action, PUB_ACTIONS[platform], ''), visibility: oneOf(x.visibility, VISIBILITY, 'private'), publishAt: x.publishAt || null, tz: str(x.tz, 60),
+    status: oneOf(status, PUB_STATUS, 'review'), holdReason: str(x.holdReason, 240),
+    title: str(x.title, 100), description: str(x.description, 5000), captions: 'burned', captionFile: !!x.captionFile,
+    madeForKids: tri(x.madeForKids), synthetic: tri(x.synthetic), paidPlacement: tri(x.paidPlacement),
+    tiktok: { nickname: str(tk.nickname, 80), privacy: oneOf(tk.privacy, TIKTOK_PRIVACY, ''), allowComment: !!tk.allowComment, allowDuet: !!tk.allowDuet, allowStitch: !!tk.allowStitch,
+      commercial: { on: !!tk.commercial?.on, yourBrand: !!tk.commercial?.yourBrand, branded: !!tk.commercial?.branded }, aigc: tri(tk.aigc),
+      coverMs: num(tk.coverMs, 0, 600000, 0), maxSec: tk.maxSec == null ? null : num(tk.maxSec, 1, 3600, null) },
+    reviewItems: Array.isArray(x.reviewItems) ? x.reviewItems.slice(0, 60).map(reviewItem) : [],
+    providerId: str(x.providerId || x.youtubeId, 60), youtubeId: str(x.youtubeId || (platform === 'youtube' ? x.providerId : ''), 20), url: str(x.url, 200),
+    processing: oneOf(x.processing, ['', 'uploading', 'processing', 'succeeded', 'failed'], ''), progress: num(x.progress, 0, 100, 0), coverSet: !!x.coverSet,
+    quotaUnits: num(x.quotaUnits, 0, 100000, 0), attempts: num(x.attempts, 0, 20, 0), error: str(x.error, 240), failedStep: str(x.failedStep, 20),
+    lastCheckedAt: x.lastCheckedAt || null, nextCheckAt: x.nextCheckAt || null, reconciledAt: x.reconciledAt || null, problem: str(x.problem, 40),
+    auto: !!x.auto, confirmedAt: x.confirmedAt || null, sentAt: x.sentAt || null, doneAt: x.doneAt || null, cancelledAt: x.cancelledAt || null,
+    log: Array.isArray(x.log) ? x.log.slice(-60).map(l => ({ at: l?.at || now(), text: str(l?.text, 300), kind: oneOf(l?.kind, ['info', 'ok', 'warn', 'bad'], 'info') })) : [],
+    demo: !!x.demo, createdAt: x.createdAt || x.updatedAt || now(), updatedAt: x.updatedAt || now() };
+}
+/** One thing to look at before a job can be sent (publish-demo.js reviewItems). Decisions are kept by id. */
+export function reviewItem(x = {}) {
+  return { id: str(x.id, 80) || uid('ri'), kind: oneOf(x.kind, REVIEW_KINDS, 'platform'), severity: oneOf(x.severity, Object.values(SEVERITY), SEVERITY.WARN),
+    message: str(x.message, 300), fix: str(x.fix, 200), go: str(x.go, 160), canMarkFine: !!x.canMarkFine, source: str(x.source, 200),
+    resolved: !!x.resolved, resolution: str(x.resolution, 200), at: x.at || null };
+}
+/** Hands-off publishing rules (Settings > Automation). Off until the owner opts in. Some rules are locked (see WAVE4-BRIEF). */
+export function automation(a = {}) {
+  const perWeek = num(a.perWeek ?? a.cadencePerWeek, 0, 14, 0), spendPerMonthMax = num(a.spendPerMonthMax ?? a.spendCapMonth, 0, 5000, 0), spendPerRunMax = num(a.spendPerRunMax ?? a.perRunCap, 0, 500, 0);
+  return { enabled: !!a.enabled, channelId: str(a.channelId, 60), platforms: ['youtube'], perWeek,
+    windows: Array.isArray(a.windows) ? a.windows.slice(0, 21).map(w => ({ day: num(w?.day, 0, 6, 0), hour: num(w?.hour, 0, 23, 17) })) : [],
+    maxPerRun: num(a.maxPerRun, 1, 3, 1), spendPerRunMax, spendPerMonthMax,
+    askBefore: { firstOnPlatform: a.askBefore?.firstOnPlatform !== false, anyLookAt: !!a.askBefore?.anyLookAt },
+    paused: !!a.enabled && !!a.paused, pausedAt: a.pausedAt || null, pausedReason: str(a.pausedReason, 200), lastRunAt: a.lastRunAt || null, optedInAt: a.optedInAt || null,
+    /* R34: the owner's standing answers to YouTube's three questions for automation's uploads only (null = ask me each time,
+     * the default). Filled in only where the owner picked one; `at` = when he last changed them. */
+    standing: { madeForKids: tri(a.standing?.madeForKids), synthetic: tri(a.standing?.synthetic), paidPlacement: tri(a.standing?.paidPlacement), at: a.standing?.at || null },
+    cadencePerWeek: perWeek, spendCapMonth: spendPerMonthMax, perRunCap: spendPerRunMax };   // schema 4 names, kept for old readers
 }
 
 /** Analytics snapshot. Always says where it came from and which dates it covers. */
@@ -208,6 +252,7 @@ export function analyticsSnapshot(x = {}) {
   return { id: str(x.id, 40) || uid('an'), scope: oneOf(x.scope, ['channel', 'video'], 'channel'), videoId: str(x.videoId, 40),
     from: str(x.from, 10), to: str(x.to, 10), source: oneOf(x.source, ['demo', 'youtube_data', 'youtube_analytics', 'tiktok', 'manual'], 'demo'),
     platform: oneOf(x.platform, ['youtube', 'tiktok', 'all'], 'youtube'),
+    channelId: str(x.channelId, 60), account: str(x.account, 100),   // R34: whose numbers these are ('' = not recorded)
     metrics: x.metrics && typeof x.metrics === 'object' ? x.metrics : {}, fetchedAt: x.fetchedAt || now() };
 }
 
@@ -234,8 +279,7 @@ export function workspace(x = {}) {
     publishJobs: Array.isArray(x.publishJobs) ? x.publishJobs.map(publishJob) : [],
     analytics: Array.isArray(x.analytics) ? x.analytics.map(analyticsSnapshot) : [],
     audit: Array.isArray(x.audit) ? x.audit.slice(-500).map(auditEvent) : [],
-    automation: { enabled: !!x.automation?.enabled, paused: x.automation?.paused !== false, cadencePerWeek: num(x.automation?.cadencePerWeek, 0, 14, 0),
-      spendCapMonth: num(x.automation?.spendCapMonth, 0, 5000, 0), perRunCap: num(x.automation?.perRunCap, 0, 500, 0) },
+    automation: automation(x.automation || {}),
     beta: { baselineMinutesPerVideo: x.beta?.baselineMinutesPerVideo ?? null },
     learning: { resetAt: x.learning?.resetAt || null },   // feedback before this time no longer counts as a learned preference
     ui: x.ui && typeof x.ui === 'object' ? x.ui : {},
@@ -289,6 +333,24 @@ export const MIGRATIONS = [
       if (!old?.connections?.tiktok) w.connections.tiktok = providerConnection('tiktok', { status: CONN.OK, account: '@pocketphysics.demo (demo)', channelId: 'demo-open-id-0001', scopes: ['user.info.basic (demo)'], lastOkAt: new Date(Date.now() - 3 * 36e5).toISOString(), lastTestAt: new Date(Date.now() - 3 * 36e5).toISOString(), demo: true });
     }
     w.schema = 4; return w;
+  },
+  /* 4 -> 5: Wave 4 publishing. Jobs gain the take and version they send, review items, settings for each platform and a log.
+   * A job nobody had sent ("staged") becomes "ready" (publishJob does that). Demo: the published demo videos get their
+   * YouTube job records, so Publishing reads one source. */
+  (old) => {
+    const w = workspace(old);
+    for (const j of w.publishJobs) { const v = w.videos.find(x => x.id === j.videoId); if (!j.variantId && v?.approvedVariantId) j.variantId = v.approvedVariantId; if (!j.tz) j.tz = w.profile.timezone; }
+    if (w.mode === MODE.DEMO) for (const v of w.videos) {
+      if (!v.demo || v.stage !== 'published' || !v.youtubeId || w.publishJobs.some(j => j.videoId === v.id && j.platform === 'youtube')) continue;
+      const at = v.publishedAt || w.updatedAt;
+      w.publishJobs.push(publishJob({ videoId: v.id, platform: 'youtube', channelId: w.connections.youtube.channelId, account: w.connections.youtube.account, idempotencyKey: `${v.id}:youtube:demo:v1`,
+        action: 'publish', visibility: 'public', status: 'live', providerId: v.youtubeId, processing: 'succeeded', coverSet: true, title: v.title, tz: w.profile.timezone,
+        madeForKids: false, synthetic: false, paidPlacement: false, confirmedAt: at, sentAt: at, doneAt: at, demo: true,
+        log: [{ at, text: 'Published on YouTube (demo record: no real video)', kind: 'ok' }] }));
+    }
+    /* automation is opt-in from Wave 4: an older 'on' the owner never chose (no opt-in time) starts off */
+    if (!w.automation.optedInAt) { w.automation.enabled = false; w.automation.paused = false; }
+    w.schema = 5; return w;
   }
 ];
 export function migrate(doc, legacy) {
@@ -303,5 +365,6 @@ function str(v, n) { return typeof v === 'string' ? v.slice(0, n) : ''; }
 function num(v, lo, hi, d) { v = Number(v); return Number.isFinite(v) ? Math.min(hi, Math.max(lo, v)) : d; }
 function arr(v, n, len) { return Array.isArray(v) ? v.filter(s => typeof s === 'string').slice(0, n).map(s => s.slice(0, len)) : []; }
 function oneOf(v, list, d) { return list.includes(v) ? v : d; }
+function tri(v) { return v === true || v === false ? v : null; }   // yes, no, or not answered yet
 function platformsOf(v) { const l = Array.isArray(v) ? PLATFORMS.filter(p => v.includes(p)) : []; return l.length ? l : [...PLATFORMS]; }
 function guessTz() { try { return Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC'; } catch { return 'UTC'; } }

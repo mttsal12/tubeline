@@ -552,3 +552,18 @@
 @keyframes pv-spin{from{transform:translateX(0)}to{transform:translateX(200px)}}
 @keyframes pv-breathe{from{transform:scale(.94)}to{transform:scale(1.06)}}
 @keyframes pv-swell{from{transform:scale(.97,.95)}to{transform:scale(1.03,1.05)}}
+
+/* ---------- R32: one still frame of the cut (js/player.js stillAt), for choosing a frame such as TikTok's cover ----------
+ * The player's scene label and caption are drawn into the picture with the same sizes and colours as .pl-chip and .pl-cap
+ * above, and nothing loops in a still (Earth's turn, the twinkle and the glows belong to a playing cut). */
+.pv .pv-sc-chipbg{fill:rgba(12,13,18,.78);stroke:rgba(255,255,255,.2)}
+@media (prefers-reduced-transparency:reduce){.pv .pv-sc-chipbg{fill:#121319}}
+.pv .pv-sc-dot{fill:#FF0033}
+.pv .pv-sc-chipt{font-family:var(--display);font-weight:700;fill:#F4F4F6;letter-spacing:.005em}
+.pv .pv-sc-capbg{fill:rgba(0,0,0,.62)}
+.pv .pv-sc-now{fill:#D9002B}
+.pv .pv-sc-cap{font-family:var(--display);font-weight:800;fill:#fff}
+.pv .pv-sc-k{fill:#FF6A60}
+.pv .pv-sc-cap .pv-sc-hi{fill:#FF6A60}
+.pv .pv-sc-cap .pv-sc-on{fill:#fff}
+.pv.pv-still *{animation:none}

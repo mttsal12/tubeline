@@ -448,7 +448,7 @@ export const SEED = {
       angle: 'See it tonight: look at the Moon, then model a Moonless Earth at home with a ball and a lamp.',
       treatment: {
         hook: 'In the example script: “Make the Moon vanish with one ball.”',
-        structure: 'In the example script: look up, then a ball-and-lamp model (phases, an eclipse, hide the ball and see what changes); ends by sending you back outside and loops back to the opening line.',
+        structure: 'In the example script: look up, then a ball-and-lamp model (phases, an eclipse, hide the ball and see what changes); ends on how slowly the real Moon drifts, then hands you the ball again, which loops back to the opening line.',
         visualApproach: 'A ball and a lamp on a table, the night sky, a lunar eclipse, red crabs and the yearly drift on a ruler.',
         tags: ['Hands-on', 'Diagrams', 'Night sky']
       },
@@ -524,9 +524,9 @@ export const SEED = {
         },
         {
           id: 'c09',
-          text: 'Look up: it won\'t vanish tonight, but you can...',
+          text: 'Too slow to see. To lose the Moon, grab a ball...',
           dur: 4,
-          visual: { kind: 'night_sky', caption: 'Look up tonight', params: { light: 'half' } },
+          visual: { kind: 'night_sky', caption: 'Too slow to see', params: { light: 'half' } },
           claimIds: ['c-c7']
         }
       ],
@@ -602,7 +602,7 @@ export const SEED = {
             url: 'https://eclipse.gsfc.nasa.gov/help/ApolloLaser.html'
           },
           status: 'sourced',
-          note: '"It won\'t vanish tonight" follows from this: the real Moon moves away only about 3.8 cm a year.'
+          note: '"Too slow to see" follows from this: about 3.8 cm a year is far too little to notice from one night to the next.'
         }
       ]
     }

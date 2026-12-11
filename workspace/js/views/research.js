@@ -6,7 +6,7 @@
  * Demo only: data comes from js/research-demo.js. The live path throws "not connected yet" and the page says what is missing.
  */
 import { html, raw, esc, chip, demoBadge, when, rel, num, dialog, $ } from '../ui.js';
-import { ICONS, videoTarget, targetWords, zoneWords } from '../shell.js';
+import { ICONS, videoTarget, targetWords, zoneWords, placeLines } from '../shell.js';
 import { STAGES } from '../contracts.js';
 import { refreshDemoResearch, generateIdeas, liveResearch, liveIdeas, failNextTry, failNextArmed, KEEP_DAYS, WINDOW_DAYS, researchKey, researchProfile, nicheName, describeMatch, channelInsights, channelLines, ideaLines,
   batchSummary, batchAnswer, makesLength, lengthBand, lengthSpan, LENGTH_FILTERS, answerWords, SAMPLE_NICHES, SAMPLE_LINE, FAIL_LINE, sampleOf, sampleNicheFor, seenSampleIds, sampleStock,
@@ -654,9 +654,19 @@ function studioState(i, doc) {
   if (!v || !v.variants?.length) return { words: 'Queued for Studio', kind: 'info', line: 'Its scripts are written once RICHARD\'s AI is switched on.' };
   const done = (t) => STAGES.every(s => t.stages?.[s]?.status === 'done' && (t.stages[s].version || 0) >= t.version);
   const ap = v.approvedVariantId && v.variants.find(t => t.id === v.approvedVariantId);
-  if (ap) return { words: `Approved in Studio: Take ${ap.label}`, kind: 'ok', line: `Take ${ap.label}, version ${ap.version}, is approved. Nothing is uploaded yet: the Publishing page lists it, and sending it is part of Publishing (coming next).` };
+  /* R31: the line under "Sent to production" says when he marked a take's length as fine in Studio (with his reason when it is
+   * one take), as the Length row and Studio do; it used to say only "is approved" or "ready to watch" */
+  const fineOf = (t) => { const f = lengthFindingOf(t); return f?.resolved && f.severity !== 'info' ? f : null; };
+  const markedWords = (ts) => { const m = ts.filter(fineOf); if (!m.length) return '';
+    const why = m.length === 1 ? fineReason(fineOf(m[0])) : '';
+    return ` You marked the length of Take${m.length > 1 ? 's' : ''} ${andList(m.map(t => t.label))} as fine in Studio${why ? ` (your reason: “${why}”)` : ''}.`; };
+  /* R35: where it stands on Publishing, in Publishing's own words (shell.js placeLines). It said "Nothing is uploaded yet ...
+   * sending it is part of Publishing (coming next)": Publishing is built, and the take may well be uploaded by now (by him, or by
+   * automation). */
+  if (ap) { const at = (() => { try { return placeLines(doc, v).map(x => x.words.replace(/\.?$/, '.')).join(' '); } catch { return ''; } })();
+    return { words: `Approved in Studio: Take ${ap.label}`, kind: 'ok', line: `Take ${ap.label}, version ${ap.version}, is approved.${markedWords([ap])} The Publishing page lists it.${at ? ` ${at}` : ''}` }; }
   const ready = v.variants.filter(done).map(t => t.label);
-  if (ready.length) return { words: 'Ready to review in Studio', kind: 'warn', line: `Take${ready.length > 1 ? 's' : ''} ${andList(ready)} ${ready.length > 1 ? 'are' : 'is'} ready to watch in Studio.` };
+  if (ready.length) return { words: 'Ready to review in Studio', kind: 'warn', line: `Take${ready.length > 1 ? 's' : ''} ${andList(ready)} ${ready.length > 1 ? 'are' : 'is'} ready to watch in Studio.${markedWords(v.variants.filter(done))}` };
   if (v.variants.some(t => STAGES.some(s => t.stages?.[s]?.status === 'failed'))) return { words: 'A step failed in Studio', kind: 'bad', line: 'A step stopped in Studio. Retry it there.' };
   return { words: 'Being made in Studio', kind: 'info', line: 'Its takes are made in Studio while this page is open. Nothing runs while it is closed.' };
 }

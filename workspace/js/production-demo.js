@@ -134,6 +134,8 @@
 import { STAGES, JOB, SEVERITY, DEPENDS, PLATFORMS, PLATFORM_NAMES, SHORT_LIMIT_SEC, workspace as workspaceRec, video as videoRec, variant as variantRec, stageState, preflightFinding, costLine, claim as claimRec, feedback as feedbackRec } from './contracts.js';
 /* a namespace import: richard.js is being reworded in parallel, and a missing name must never stop this module loading */
 import * as RICHARD from './richard.js';
+/* R40: the ONE judge of a title already used, shared with Publishing (publish-demo.js) */
+import * as TITLES from './titles.js';
 
 /* ---------- seeds and the player: loaded once; a missing seed only means the example project cannot start ---------- */
 const SEEDS = {};
@@ -526,13 +528,33 @@ export function estimateSummary(est, doc) {
  *  again for real (costsFor): every estimate line after the first for the same step and service counts.
  *  {total, byTake: [{label, amount}] (only takes that add something), words ("changes since: $0.18 more, all for Take B" |
  *  "changes since: $0.23 more: Take B $0.18, Take C $0.05"), long (a sentence for the open panel)}; words and long are '' at $0. */
+/** R31: a cost line's amount before rounding. A narration line is worked out from its own characters ("2,097 characters × $0.08
+ *  per 1,000"), so a line saved rounded to the cent before R31 adds up the same as one saved since. Totals add these exact amounts
+ *  and round once: Take A's three narrations (698, 701 and 698 characters) are $0.17, never three rounded $0.06 ($0.18). */
+export function exactAmount(line) {
+  const a = Number(line?.amount) || 0;
+  if (line?.provider !== 'ElevenLabs narration') return a;
+  const m = /(?:^|\. )([\d,]+) characters × \$(\d+(?:\.\d+)?) per 1,000\b/.exec(String(line.basis || ''));
+  if (!m) return a;
+  const x = Number(m[1].replace(/,/g, '')) * Number(m[2]) / 1000;
+  return Number.isFinite(x) && Math.abs(x - a) < 0.006 ? x : a;
+}
+/** What changes since the estimate add for one take, exact (not rounded): every estimate line after the first for the same step
+ *  and service. */
+export function remakeExact(t) {
+  const seen = new Set(); let n = 0;
+  for (const c of t?.costs || []) { if (!c.estimate) continue; const k = c.stage + '|' + c.provider; if (seen.has(k)) n += exactAmount(c); else seen.add(k); }
+  return n;
+}
 export function changeCosts(video) {
-  const byTake = (video?.variants || []).map(t => { const seen = new Set(); let n = 0;
-    for (const c of t.costs || []) { if (!c.estimate) continue; const k = c.stage + '|' + c.provider; if (seen.has(k)) n += Number(c.amount) || 0; else seen.add(k); }
-    return { label: t.label, amount: money2(n) }; }).filter(x => x.amount > 0);
-  const total = money2(byTake.reduce((n, x) => n + x.amount, 0));
+  const exact = (video?.variants || []).map(t => ({ label: t.label, n: remakeExact(t) })).filter(x => money2(x.n) > 0);
+  const byTake = exact.map(x => ({ label: x.label, amount: money2(x.n), exact: x.n }));
+  const total = money2(exact.reduce((n, x) => n + x.n, 0));
   if (!total) return { total: 0, byTake: [], words: '', long: '' };
-  const one = byTake.length === 1, split = byTake.map(x => `Take ${x.label} ${usd(x.amount)}`).join(', ');
+  /* R31: parts rounded on their own can miss the total (rounded once) by a cent: then each take's part is shown to a tenth of a
+   * cent, and said to be added before rounding */
+  const off = money2(byTake.reduce((n, x) => n + x.amount, 0)) !== total;
+  const one = byTake.length === 1, split = byTake.map((x, i) => `Take ${x.label} ${off ? `$${(Math.round(exact[i].n * 1000) / 1000).toFixed(3)}` : usd(x.amount)}`).join(', ') + (off ? ', added before rounding to the cent' : '');
   return { total, byTake,
     words: one ? `changes since: ${usd(total)} more, all for Take ${byTake[0].label}` : `changes since: ${usd(total)} more: ${split}`,
     long: `Since then, your changes to ${listWords(byTake.map(x => 'Take ' + x.label))} made some steps again. Made for real, that would add about ${usd(total)}${one ? '' : ` (${split})`} (Tubeline estimate; see Costs under ${one ? 'that take' : 'each take'}). Charged: $0.00.` };
@@ -548,7 +570,7 @@ const COMMON_CAPS = new Set(('I Moon Earth Sun English Monday Tuesday Wednesday 
   'Brazilian Australian African European Asian Indian Egyptian Roman Norse France Germany Spain Italy Greece Russia China Japan India Egypt Canada Mexico Brazil ' +
   'England Britain Ireland Scotland Wales London Paris Rome Antarctica Antarctic Southern Milky Way Solar System God').split(' '));
 const contentWords = (s) => new Set(words(String(s).toLowerCase().replace(/[^a-z0-9' ]+/g, ' ')).filter(w => w.length > 2 && !STOP.has(w)));
-function overlap(a, b) { const A = contentWords(a), B = contentWords(b); if (!A.size || !B.size) return 0; let n = 0; for (const w of A) if (B.has(w)) n++; return n / (A.size + B.size - n); }
+/* R40: how close two titles are is titles.js overlap (the one title judge), not decided here */
 /* sentences: a full stop between two digits ("4.5") is a decimal point, not the end of a sentence. R25: a line break ends a line
  * too, so a description line with no full stop ("Exploded Moon", then a blank line) is never run into the next paragraph */
 const sentences = (s) => String(s || '').split(/\s*\n\s*/).flatMap(l => l.match(/(?:[^.!?]|[.](?=\d))+[.!?]*/g) || []).map(x => x.trim()).filter(Boolean);
@@ -1330,6 +1352,15 @@ function runsWords(cx) {
   return cx.eff > cx.planned + 0.5 ? `about ${secWords(cx.eff)} with the narration at ${cx.rate}×, a Tubeline estimate; the planned cut is ${lenShort(cx.planned)}` : secWords(cx.planned);
 }
 /* the one sentence every field uses for a line you wrote (R26). R27: a question you write gets it too: there is no exception */
+/* ---------- R40: the title check, one judge (titles.js) for Studio and Publishing ---------- */
+/** What a take's title is checked as: the take and version, on the channel connected now. */
+export const titleOf = (take, video, doc) => ({ videoId: video?.id || videoOf(take, doc)?.id || '', variantId: take?.id || '', version: take?.version || 0, title: take?.title || '', channelId: doc?.connections?.youtube?.channelId || '' });
+/** The id Studio's originality finding has for a check's result (titles.js checkKey): Publishing finds his decision by it. */
+export const titleIdFor = (take, c) => 'pf_' + hash16(take.id + '|originality|' + TITLES.checkKey(c));
+/** Studio's title finding of the take's version shown, or null. */
+export const titleFindingOf = (take) => (take?.findings || []).find(f => f.check === 'originality' && f.version === take.version) || null;
+const SENT_ALREADY = ' This take and version already went out, so there is nothing to decide here now.';
+const TT_NO_TITLE = ' This video is only for TikTok, which posts no title, so nothing waits on this.';
 export const OWN_LINE = 'You wrote this line. Tubeline does not check facts you write, so it cannot tell whether it is true.';
 /** Every line of the title, description and cover text that the final checks have something to say about, by ONE rule for the
  *  three fields (R26): every line you wrote (one the example script did not have for that field, word for word, or every line of
@@ -1632,6 +1663,18 @@ export function claimBadge(c, take, video) {
   if (ownerSourced(c, st) || String(c.note || '').startsWith(OWNER_NOTE)) return !fmClaim(c) && ownerSourceCheck(c, take, seedFor(video), st).kind === 'mismatch' ? { label: 'Does not match its source', tone: 'bad' } : { label: 'Source added by you', tone: 'warn' };
   return { label: 'Sourced', tone: 'ok' };
 }
+/** R31: the final checks' Sources note as it stands now. It is written when the checks run, so a re-check you marked as fine
+ *  afterwards was still counted as "needs a re-check" beside "dealt with" in the same list. A re-check you dealt with in this
+ *  version's final checks is counted once, as dealt with by you. Any other finding: its own words. */
+export function sourcesNow(f, take) {
+  const msg = String(f?.message || '');
+  if (f?.check !== 'sources' || !take) return msg;
+  const done = (take.findings || []).filter(x => x.check === 'unsourced_claim' && x.resolved && x.version === take.version && x.sceneId && String(x.message || '').startsWith(RECHECK)).length;
+  const m = /(\d+) needs? a re-check/.exec(msg); if (!done || !m) return msg;
+  const k = Math.min(done, Number(m[1])), left = Number(m[1]) - k;
+  const dealt = `${k} ${k === 1 ? 're-check was' : 're-checks were'} dealt with by you (not checked by Tubeline)`;
+  return msg.replace(m[0], left ? `${left} ${left === 1 ? 'needs' : 'need'} a re-check; ${dealt}` : dealt);
+}
 /** The claims of a take counted by badge, in words: "9 of 11 claims with a source the example script was checked against, 1 with a source you added (not checked), 1 without a source". */
 export function claimSummary(take, video) {
   const cs = take?.claims || [], by = (l) => cs.filter(c => claimBadge(c, take, video).label === l).length;
@@ -1667,6 +1710,10 @@ function ownWords(take, video) {
   const byId = new Map((take?.claims || []).map(c => [c.id, c])), s0 = new Map((st?.scenes || []).map(s => [s.id, s]));
   for (const x of ch) x.state = (x.scene.claimIds || []).some(id => { const c = byId.get(id); return c && String(c.id).startsWith(FC) && c.source?.url; }) ? 'mine'
     : (s0.get(x.scene.id)?.claimIds || []).length ? 'recheck' : 'free';
+  /* R31: a scene whose re-check you marked as fine in this version's final checks is dealt with ('done'): it is never also said to
+   * need a re-check. Studio says what you decided on it, with your reason, after these lines. */
+  const waived = new Set((take?.findings || []).filter(f => f.check === 'unsourced_claim' && f.resolved && f.version === v && f.sceneId && String(f.message || '').startsWith(RECHECK)).map(f => f.sceneId));
+  for (const x of ch) if (x.state === 'recheck' && waived.has(x.scene.id)) x.state = 'done';
   const onCh = new Set(ch.flatMap(x => x.scene.claimIds || [])), mineOther = (take?.claims || []).filter(c => ownerSourced(c, st) && !onCh.has(c.id)).length;
   return { v, st, ch, mine, mineOther, where, ww };
 }
@@ -1685,9 +1732,9 @@ export function scriptNote(take, video) {
   const o = ownWords(take, video);
   if (!o.ch.length && !o.mine) return SCRIPT_CHECKED;
   const all = o.ch.length && o.ch.length === (take?.scenes || []).length;
-  const reOnly = o.ch.every(x => x.state === 'recheck');
+  const reOnly = o.ch.every(x => x.state === 'recheck'), parts = ownWordsParts(o, (it) => `the final checks ask you to re-check ${it}`);
   const how = reOnly ? 'No source Tubeline checked backs them, so the final checks ask you to re-check them; Tubeline does not judge what they mean.'
-    : `${cap1(ownWordsParts(o, (it) => `the final checks ask you to re-check ${it}`).join('; '))}. Tubeline does not judge what your words mean.`;
+    : parts.length ? `${cap1(parts.join('; '))}. Tubeline does not judge what your words mean.` : 'Tubeline does not judge what your words mean.';
   const words = o.ch.length ? `Version ${o.v} has words edited by you (${o.ww}). ${how} ${all ? 'No scene is the example script\'s words any more.' : `The other scenes are the example script written for the demo, checked against the sources listed.`}` : '';
   /* sources you added for other claims (a source for a changed scene's words is said above) */
   const n = o.ch.length ? o.mineOther : o.mine;
@@ -1733,7 +1780,7 @@ export function provenanceNow(take, video = null) {
   const o = ownWords(take, video), list = (take?.provenance || []).map(p => ({ ...p }));
   const sc = !o.ch.length && !o.mine ? { source: SCRIPT_CHECKED.slice(0, -1), licence: `Written for Tubeline. Version ${o.v} has none of your own words.` }
     : !o.ch.length ? { source: SCRIPT_CHECKED.slice(0, -1), licence: `Written for Tubeline. ${o.mine} ${o.mine === 1 ? 'source' : 'sources'} added by you, not opened by Tubeline.` }
-    : { source: `Version ${o.v}: the example script written for the demo, with your words in ${o.where}`, licence: `Your words (${o.ww}): ${o.ch.every(x => x.state === 'recheck') ? 'no source Tubeline checked backs them, so the final checks flag them for a re-check' : ownWordsParts(o, (it) => `the final checks flag ${it} for a re-check`).join('; ')}. ${o.ch.length === (take?.scenes || []).length ? 'No scene keeps the example script\'s checked words.' : 'The rest was checked against the sources listed.'}${o.mineOther ? ` ${o.mineOther} ${o.mineOther === 1 ? 'source' : 'sources'} added by you${o.ch.some(x => x.state === 'mine') ? ' for other claims' : ''}, not opened.` : ''}` };
+    : { source: `Version ${o.v}: the example script written for the demo, with your words in ${o.where}`, licence: `Your words (${o.ww})${o.ch.every(x => x.state === 'recheck') ? ': no source Tubeline checked backs them, so the final checks flag them for a re-check' : ownWordsParts(o, (it) => `the final checks flag ${it} for a re-check`).map((p, i) => (i ? '; ' : ': ') + p).join('')}. ${o.ch.length === (take?.scenes || []).length ? 'No scene keeps the example script\'s checked words.' : 'The rest was checked against the sources listed.'}${o.mineOther ? ` ${o.mineOther} ${o.mineOther === 1 ? 'source' : 'sources'} added by you${o.ch.some(x => x.state === 'mine') ? ' for other claims' : ''}, not opened.` : ''}` };
   const i = list.findIndex(p => p.kind === 'script');
   if (i >= 0) list[i] = { ...list[i], ...sc }; else list.unshift({ assetId: 'script', kind: 'script', url: '', synthetic: false, ...sc });
   return list;
@@ -2179,14 +2226,35 @@ export function runChecks(take, doc) {
       || clip(`${tcHead}${tcOf(false, false).join('; ')}.${mineTail}`, 300),
     fix: 'Nothing to do.' });
 
-  // originality: title against research uploads and your own videos (word overlap)
+  // originality (R40): ONE judge, titles.js titleCheck, shared with Publishing's title item (publish-demo.js reviewItems): every
+  // upload on the channel in any state (other takes, versions and practice copies too) and the uploads in Research. The finding's
+  // id is the kind of match and the title (checkKey), never the matching uploads' states, so his decision on it stays while an
+  // upload goes from scheduled to public; only an upload with this title sent after his decision reopens it, named.
   if (take.title) {
-    let best = null, n = 0;
-    for (const ch of doc?.research?.channels || []) for (const u of ch.uploads || []) { n++; const o = overlap(take.title, u.title); if (!best || o > best.o) best = { o, title: u.title, who: ch.title, demo: ch.demo }; }
-    for (const v of doc?.videos || []) if (v.title && !(take.id || '').includes(v.id) && v.stage === 'published') { n++; const o = overlap(take.title, v.title); if (!best || o > best.o) best = { o, title: v.title, who: 'your channel', demo: v.demo }; }
-    if (best && best.o >= 0.4) add('originality', best.title, { severity: best.o >= 0.6 ? SEVERITY.BLOCK : SEVERITY.WARN, message: `The title shares most of its words with “${clip(best.title, 120)}” (${best.who}${best.demo ? ', demo data' : ''}).`, fix: 'Change the title so it is clearly your own.' });
-    else if (!n) add('originality', 'none', { severity: SEVERITY.INFO, message: 'Originality: not checked yet. There is nothing to compare the title with: Research has no channel uploads and you have no published videos.', fix: 'Load channels in Research. The final checks then run again by themselves.' });
-    else add('originality', 'ok', { severity: SEVERITY.INFO, message: `Title compared with ${n} ${n === 1 ? 'title' : 'titles'} (uploads in Research and your published videos): no close match. Scripts and pictures are not compared with other videos in the demo.`, fix: 'Nothing to do.' });
+    const of = titleOf(take, vid, doc), c = TITLES.titleCheck(doc, of), key = TITLES.checkKey(c), id = titleIdFor(take, c);
+    let sev = c.severity === 'block' ? SEVERITY.BLOCK : c.severity === 'warn' ? SEVERITY.WARN : SEVERITY.INFO, done = null, ctx = {};
+    /* TikTok posts no title: a video meant only for TikTok is never held by the title check (a note, said so) */
+    if (sev !== SEVERITY.INFO && vid && (vid.platforms || []).length && !vid.platforms.includes('youtube')) {
+      const w0 = TITLES.titleWords(c, {}, 300 - TT_NO_TITLE.length);
+      add('originality', key, { severity: SEVERITY.INFO, message: w0.message + TT_NO_TITLE, fix: 'Nothing to do.' });
+      sev = null;
+    }
+    if (sev && sev !== SEVERITY.INFO) {
+      const d = TITLES.decisionOn(doc, of, id, take.findings);
+      const fresh = d ? TITLES.freshSince(c, d.at) : vid?.approvedVariantId === take.id && vid.approvedAt ? TITLES.freshSince(c, vid.approvedAt) : [];
+      ctx = { fresh, decided: !!d };
+      if (d && !fresh.length) done = { resolved: true, resolvedAt: d.at || null, resolution: d.version !== take.version && !KEPT_RE.test(d.resolution) ? clip(d.resolution, 270) + ` (kept from version ${d.version})` : d.resolution };
+      /* reopened by a new upload: open again, and his earlier decision is kept with it (when and why), so what is new is still
+       * counted from it, on both screens, until he decides again */
+      else if (d && fresh.length && !c.ownAt) done = { resolved: false, resolvedAt: d.at || null, resolution: d.resolution };
+      else if (c.ownAt) {
+        /* this take and version already went out: nothing to decide now (a later upload is asked about it, not this one) */
+        const w0 = TITLES.titleWords(c, {}, 300 - SENT_ALREADY.length);
+        add('originality', key, { severity: SEVERITY.INFO, message: w0.message + SENT_ALREADY, fix: 'Nothing to do.' });
+        sev = null;
+      }
+    }
+    if (sev) { const w = TITLES.titleWords(c, ctx); add('originality', key, { severity: sev, message: w.message, fix: w.fix, ...(done || {}) }); }
   }
 
   // pronunciation: names and other hard words the voice may say wrongly. Fixes are kept per take; one made on another
@@ -2269,7 +2337,8 @@ function costsFor(t, s) {
   const out = (est, charged) => [{ ...est, basis: fit(est.basis) }, { ...charged, basis: fit(charged.basis) }];
   if (s === 'script') return out({ provider: 'RICHARD\'s AI writing', amount: 0, estimate: true, basis: NOT_PRICED + ' This example script was written by hand for the demo.' }, { provider: 'Tubeline (demo)', ...CHARGED('Demo: no service was called.') });
   if (s === 'visuals') return out({ provider: 'Pexels footage', amount: 0, estimate: true, basis: 'Free to use (real takes). The demo draws its own pictures.' }, { provider: 'Tubeline (demo)', ...CHARGED('Demo: pictures drawn in your browser.') });
-  if (s === 'narration') { const c = takeChars(t), a = money2(c * ELEVEN_PER_1K / 1000);
+  /* R31: the exact amount is kept (the line shows it to the cent); totals add exact amounts and round once (exactAmount) */
+  if (s === 'narration') { const c = takeChars(t), a = c * ELEVEN_PER_1K / 1000;
     return out({ provider: 'ElevenLabs narration', amount: a, estimate: true, basis: `${fmtInt(c)} characters × $${ELEVEN_PER_1K.toFixed(2)} per 1,000 = ${usd(a)} if all are billed beyond your plan's monthly allowance. ${RATE_SRC} ${ALLOWANCE_WORDS}` }, { provider: 'Browser voice', ...CHARGED('Demo: browser voice. ElevenLabs was not called.') }); }
   if (s === 'assembly') return out({ provider: 'Render on your PC', amount: 0, estimate: true, basis: 'Free tools (ffmpeg) on your own computer, once real production is switched on.' }, { provider: 'Your browser (player)', ...CHARGED('Demo: the player plays the scenes in order.') });
   return [];
@@ -2306,8 +2375,10 @@ function stepTake(api, doc, v, t, idx, now, mem) {
   // finished, so the activity does not say it became "ready" again.
   const pf = t.stages.preflight;
   if (pf.status === JOB.DONE && pf.version === t.version && STAGES.every(s => t.stages[s].status === JOB.DONE)) {
-    const why = outsideChange(t, doc);
-    if (why) { recheckNow(api, v, t, why); return 1; }
+    const o = outsideState(t, doc);
+    if (o.why) { recheckNow(api, v, t, o.why); return 1; }
+    if (o.title?.why) { recheckNow(api, v, t, o.title.why, { title: true }); return 1; }
+    if (o.title?.quiet) { quietTitle(api, v, t, o.title.quiet); return 1; }
     /* R26: checks written by older rules (or before the rules were stamped) run again at once, with the claims for your lines */
     if (pf.inputHash !== hashFor(t, 'preflight')) { rulesRerun(api, v, t); return 1; }
     if (v.approvedVariantId !== t.id && (t.findings || []).some(f => f.check === APPROVAL_CHECK)) { recheckNow(api, v, t, 'This take is no longer approved'); return 1; }
@@ -2372,8 +2443,10 @@ function keptLog(t, same) {
 /* The checks that read things outside the take. When their result changed since the last run, say why (else ''). The whole
  * message is compared, so a quoted answer on screen is never older than the answer in Settings. */
 /* R24: Settings asks one question for both, “Where you post and how long”, so its words are quoted as Settings shows them */
+/* R40: the title check (originality) is not in this list: titleState says what changed about it, naming the upload, and a change
+ * only in how a matching upload stands (scheduled, then public) rewrites its words quietly, keeping his decision and the approval */
 const OUTSIDE = { length: 'Your answer to “Where you post and how long” changed', length_limit: 'Your answer to where you post changed', tiktok_length: 'Where you post or the TikTok connection changed',
-  originality: 'What the title is compared with changed (Research or your published videos)', pronunciation: 'Another take of this video got a pronunciation fix' };
+  pronunciation: 'Another take of this video got a pronunciation fix' };
 const lowFirst = (s) => s ? s[0].toLowerCase() + s.slice(1) : s;
 const needYou = (n) => `${n} ${n === 1 ? 'needs' : 'need'} you`;
 /* the note on an approved take whose checks ran again after it was approved */
@@ -2441,11 +2514,42 @@ function pastDecisions(doc, v, t) {
   }
   return out;
 }
+/* R31: "Keep them" on the "Written for version N" check (meta_stale) holds for the next version when that version left the video
+ * as it was: only the cover text, the title or the description changed. The check then asks about some of the fields you kept
+ * (one you changed is written for the new version, so it drops out), each written for the same version as before, and the video
+ * changed since in the same ways (the same scenes' words, the same length). Its words differ (fewer fields named), so its id
+ * differs too; it was asked again ("Written for version 1: the title and description") after only the cover text changed. */
+const STALE_HEAD_RE = /Written for (version \d+|an earlier version): the ([^.]+?)\./g;
+function staleFields(msg) {
+  const out = new Map();
+  for (const m of String(msg || '').matchAll(STALE_HEAD_RE)) for (const k of m[2].split(/, | and /)) if (k.trim()) out.set(k.trim(), m[1]);
+  return out;
+}
+/* what the video changed in since, as the check says it: the same changes whatever the number of fields named (the version of a
+ * length is said only when texts were written for several versions; the estimate's wording depends on the room left) */
+function staleSince(msg) {
+  const s = String(msg || ''), i = s.indexOf('The video changed since'); if (i < 0) return '';
+  let rest = s.slice(i); const cut = rest.search(/ (?:The (?:title|description|cover text) still says|Read the )/); if (cut > 0) rest = rest.slice(0, cut);
+  return rest.replace(/^The video changed since(?: version \d+)?: /, '').replace(/ with the narration at [\d.]+×, a Tubeline estimate/g, '').replace(/ \(Tubeline estimate\)/g, '')
+    .replace(/ \(version \d+\)(?= to )/g, '').trim();
+}
+function staleKeep(o, f, msg, version) {
+  if (f.check !== 'meta_stale' || o?.check !== 'meta_stale' || !o.resolved || f.severity !== o.severity) return '';
+  const res = String(o.resolution || ''), base = res.replace(KEPT_RE, ''), m = /^Kept: you read (.+?) again for version (\d+), and (?:they still fit|it still fits)\.$/.exec(base);
+  if (!m) return '';
+  const a = staleFields(o.message), b = staleFields(msg);
+  if (!b.size || [...b].some(([k, v]) => a.get(k) !== v) || staleSince(o.message) !== staleSince(msg)) return '';
+  const fds = META.filter(fd => b.has(fd.the.replace(/^the /, ''))), use = fds.length ? fds : META;
+  const tail = (KEPT_RE.exec(res) || [''])[0] || (o.version !== version ? ` (kept from version ${o.version})` : '');
+  return clip(`Kept: you read ${metaNames(use)} again for version ${m[2]}, and they still fit.`, 300 - tail.length) + tail;
+}
 function carryDecisions(prev, next, version, past = null, vouch = null) {
   const old = new Map((prev || []).filter(f => f.resolved).map(f => [f.id, f]));
+  const oldStale = (prev || []).find(f => f.resolved && f.check === 'meta_stale') || null;
   return next.map(f => {
     const id = String(f.id).slice(0, 40), o = old.get(id), msg = String(f.message).slice(0, 300);
     if (f.resolved) return f;
+    if (f.check === 'meta_stale' && oldStale && (!o || o.message !== msg)) { const sk = staleKeep(oldStale, f, msg, version); if (sk) return { ...f, resolved: true, resolvedAt: oldStale.resolvedAt, resolution: sk }; }
     /* R26: a line you changed with "Save, I checked it": its check is dealt with, with your reason, unless a decision on that
      * same check still stands (kept below) */
     const vc = vouch?.get(id);
@@ -2473,14 +2577,17 @@ function writeFindings(api, v, t, list) {
 /** Run a finished take's final checks again at once (no queue, so it stays finished), after something outside it changed.
  *  An approved take keeps its approval, with a note: it needs you when the new run found something to look at that was not
  *  there when you approved it, and is only a note when nothing new came up. */
-function recheckNow(api, v, t, why) {
+function recheckNow(api, v, t, why, { title = false } = {}) {
   const doc = api.get(), A = api.ACTIONS, approved = v.approvedVariantId === t.id;
   /* your decisions first (kept from the last run, or given before to a finding that now says the same again), so a finding you
    * already marked as fine is never counted as new */
   const fs = carryDecisions(t.findings, runChecks(t, doc), t.version, pastDecisions(doc, v, t), lineVouches(doc, v, t));
   const restored = fs.filter(f => f._restored);
   const prev = (t.findings || []).find(f => f.check === APPROVAL_CHECK);
-  if (approved) {
+  /* R40: a change only to what the title check found adds no note to an approved take: the title check says itself what is new
+   * ("New since you marked it as fine: …"), so he is never asked twice, and an earlier note stays as it was */
+  if (approved && title) { if (prev) fs.push(prev); }
+  else if (approved) {
     /* new = something to look at that was not in the checks you approved with. While an earlier note of this kind is still
      * waiting for you, everything still open counts. The note names what to look at; it never quotes an answer, so it can
      * never show an older answer than the checks below it. */
@@ -2525,14 +2632,46 @@ function rulesRerun(api, v, t) {
   recheckNow(api, v, cur(), 'Tubeline\'s final checks were updated');
   A.patchStage(v.id, t.id, 'preflight', { inputHash: hashFor(cur(), 'preflight') });
 }
-function outsideChange(t, doc) {
+/** What changed outside a finished take since its checks last ran: {why ('' or the reason, for the checks in OUTSIDE), title (the
+ *  title check: null when nothing changed; {quiet: finding} when only its words changed, a matching upload's state say, so its
+ *  words are brought up to date and nothing else; {why} when what it found changed: a new match, a decision reopened, none now)}. */
+function outsideState(t, doc) {
   const sig = (f) => f.id + '|' + f.severity + '|' + String(f.message).slice(0, 300);
-  const now = runChecks(t, doc).filter(f => OUTSIDE[f.check]), had = (t.findings || []).filter(f => OUTSIDE[f.check]);
+  const fs = runChecks(t, doc), now = fs.filter(f => OUTSIDE[f.check]), had = (t.findings || []).filter(f => OUTSIDE[f.check]);
+  let why = '';
   for (const k of Object.keys(OUTSIDE)) {
     const a = now.filter(f => f.check === k).map(sig).sort().join('\n'), b = had.filter(f => f.check === k).map(sig).sort().join('\n');
-    if (a !== b) return OUTSIDE[k];
+    if (a !== b) { why = OUTSIDE[k]; break; }
   }
-  return '';
+  const tn = fs.find(f => f.check === 'originality') || null, th = (t.findings || []).find(f => f.check === 'originality') || null;
+  let title = null;
+  if (tn || th) {
+    const same = tn && th && String(tn.id).slice(0, 40) === th.id && tn.severity === th.severity && !!tn.resolved === !!th.resolved;
+    if (!same) title = { why: titleWhy(t, doc, th) };
+    else if (String(tn.message).slice(0, 300) !== th.message || String(tn.fix).slice(0, 300) !== th.fix) title = { quiet: tn };
+  }
+  return { why, title };
+}
+/** R40: what changed about the title check, naming the upload (never "what the title is compared with changed"). */
+function titleWhy(t, doc, had) {
+  const v = videoOf(t, doc), c = TITLES.titleCheck(doc, titleOf(t, v, doc)), name = (x) => TITLES.uploadName(x, true);
+  if (c.kind === 'same' && c.same.length) {
+    const fresh = had?.resolved && had.severity !== SEVERITY.INFO ? TITLES.freshSince(c, had.resolvedAt) : [];
+    if (fresh.length) return `Another upload with this title was sent since you marked it as fine: ${name(fresh[fresh.length - 1])}`;
+    const last = c.same[c.same.length - 1];
+    return c.same.length === 1 ? `An upload on your channel has this title word for word: ${name(last)}` : `${c.same.length} uploads on your channel have this title word for word, the latest ${name(last)}`;
+  }
+  if (c.kind === 'same') return `A video in Research has this title word for word: “${clip(c.elsewhere.title, 80)}” (${c.elsewhere.who})`;
+  if (c.kind === 'near') return c.near.upload ? `A title close to this one is on your channel: ${name(c.near.upload)}` : `A title close to this one is in Research: “${clip(c.near.title, 80)}” (${c.near.who})`;
+  if (c.kind === 'later') return 'Uploads with this title were sent after this one';
+  if (c.kind === 'notitle') return 'The title is empty';
+  return 'No upload on your channel and no video in Research has this title, or one close to it, now';
+}
+/** R40: only the title check's words changed (how a matching upload stands): they are brought up to date, his decision on it and
+ *  everything else kept as it is. No new run, no note on an approved take, no log line: nothing he decided changed. */
+function quietTitle(api, v, t, f) {
+  const list = (t.findings || []).map(x => x.check === 'originality' ? { ...x, message: String(f.message).slice(0, 300), fix: String(f.fix).slice(0, 300) } : x);
+  api.ACTIONS.setFindings(v.id, t.id, list);
 }
 
 /* ---------- change requests ---------- */
@@ -2593,10 +2732,11 @@ export function takeStatusWords(t, video = null) {
  * published videos), and a page load. The checks that read them run again inside that very change, before the page paints, so a
  * header that already says "45 seconds" is never shown over a length check that still quotes "30 seconds" (it used to wait for
  * the next tick of the engine). A take still being made reads them when its final checks step runs. */
-const OUTSIDE_WHY = new Set(['profile', 'setup', 'research', 'connection', 'ideas', 'load']);
+/* R40: 'publish' too: an upload sent, scheduled or gone public changes what the title check finds (titles.js channelUploads) */
+const OUTSIDE_WHY = new Set(['profile', 'setup', 'research', 'connection', 'ideas', 'load', 'publish']);
 let inOutside = false;
 /** Run the final checks of every finished take again at once, in place, where something outside it changed what they say (the
- *  same run as the engine's tick: outsideChange, then recheckNow). Returns how many takes ran again. */
+ *  same run as the engine's tick: outsideState, then recheckNow or quietTitle). Returns how many takes ran again. */
 export function outsideNow(api) {
   if (inOutside || !api?.get) return 0;
   inOutside = true; let n = 0;
@@ -2608,7 +2748,10 @@ export function outsideNow(api) {
         const doc = api.get(), v = doc.videos.find(x => x.id === v0.id), t = v?.variants.find(x => x.id === t0.id); if (!t) continue;
         const pf = t.stages.preflight;
         if (!(pf.status === JOB.DONE && pf.version === t.version && STAGES.every(s => t.stages[s].status === JOB.DONE))) continue;
-        const why = outsideChange(t, doc); if (why) { recheckNow(api, v, t, why); n++; }
+        const o = outsideState(t, doc);
+        if (o.why) { recheckNow(api, v, t, o.why); n++; }
+        else if (o.title?.why) { recheckNow(api, v, t, o.title.why, { title: true }); n++; }
+        else if (o.title?.quiet) { quietTitle(api, v, t, o.title.quiet); n++; }
       }
     }
   } finally { inOutside = false; }
@@ -2672,9 +2815,21 @@ export function learnedPreferences(doc) {
   return { since, count: fb.length, requests, up: fb.filter(f => f.thumb === 'up').length, down: fb.filter(f => f.thumb === 'down').length,
     tags: [...tags.values()].sort((a, b) => b.n - a.n), styles: [...styles.values()].sort((a, b) => b.score - a.score), examples: examples.slice(-8).reverse() };
 }
+/** R31: whether the owner played the cut a take has now to its end, from what Studio keeps (ui.studioWatched: per take, the cut's
+ *  stamp and which seconds played; studio.js noteWatch). The cut is the assembly step's: made for this version, or kept for it
+ *  (its inputs did not change). A second's slack at the end, as Studio counts it. A take never played, or whose cut was made again
+ *  since it was played, is not watched in full. */
+export function watchedInFull(take, doc) {
+  const r = doc?.ui?.studioWatched?.[take?.id], a = take?.stages?.assembly;
+  if (!r || typeof r.bits !== 'string' || !r.bits.length || !a || a.status !== JOB.DONE || !(a.version > 0)) return false;
+  if (!(a.version === take.version || (a.version < take.version && a.inputHash === hashFor(take, 'assembly')))) return false;
+  if (r.hash ? r.hash !== String(a.inputHash || '') : r.cut !== a.version) return false;
+  return (r.bits.match(/1/g) || []).length >= r.bits.length - 1;
+}
 /** Which take to watch first. Only takes the owner has not rated yet can be suggested (a take already watched and rated is
- *  never recommended because of its own rating), matched against the traits of takes liked before. Once a take of the video
- *  is approved there is nothing to suggest. {takeId, reason}; takeId null with the reason when there is nothing to go on. */
+ *  never recommended because of its own rating), matched against the traits of takes liked before. R31: never a take whose cut
+ *  he has already watched in full (only one never played, played in part, or whose cut was made again since). Once a take of the
+ *  video is approved there is nothing to suggest. {takeId, reason}; takeId null with the reason when there is nothing to go on. */
 export function suggestFirst(video, doc) {
   const takes = video?.variants || [];
   const ap = video?.approvedVariantId && takes.find(t => t.id === video.approvedVariantId);
@@ -2687,16 +2842,17 @@ export function suggestFirst(video, doc) {
   const liked = new Map(p.styles.filter(s => s.score > 0).map(s => [s.tag, s]));
   if (!liked.size) return { takeId: null, reason: 'Your thumbs so far do not point to a kind of take you like more' };
   const rated = new Set((doc?.feedback || []).filter(f => !f.requestChanges && f.thumb && f.videoId === video?.id).map(f => f.variantId));
-  const pool = takes.filter(t => !rated.has(t.id));
-  if (!pool.length) return { takeId: null, reason: 'You have already rated every take of this video' };
+  const seen = new Set(takes.filter(t => watchedInFull(t, doc)).map(t => t.id));
+  const pool = takes.filter(t => !rated.has(t.id) && !seen.has(t.id));
+  if (!pool.length) return { takeId: null, reason: seen.size ? (rated.size ? 'You have already rated or watched all of every take of this video' : 'You have already watched all of every take of this video') : 'You have already rated every take of this video' };
   const scored = pool.map(t => { const hit = styleTags(t, video).filter(g => liked.has(g)); return { t, hit, score: hit.reduce((n, g) => n + liked.get(g).score, 0) }; }).sort((a, b) => b.score - a.score || a.t.label.localeCompare(b.t.label));
   const best = scored[0], ex = best && best.hit.length ? liked.get(best.hit[0]).examples.find(e => e.thumb === 'up') : null;
   const src = (e) => `Take ${e.label}${e.videoId !== video?.id && e.videoTitle ? ' of “' + e.videoTitle + '”' : ''}`;
   const left = listWords(pool.map(t => t.label));
-  if (!best || best.score <= 0) return { takeId: null, reason: `What you liked (${listWords([...liked.keys()].slice(0, 3).map(s => s.toLowerCase()))}) is not in Take${pool.length > 1 ? 's' : ''} ${left}, the one${pool.length > 1 ? 's' : ''} you have not rated, so there is no first pick` };
+  if (!best || best.score <= 0) return { takeId: null, reason: `What you liked (${listWords([...liked.keys()].slice(0, 3).map(s => s.toLowerCase()))}) is not in Take${pool.length > 1 ? 's' : ''} ${left}, the one${pool.length > 1 ? 's' : ''} you have not rated${seen.size ? ' or watched all of' : ''}, so there is no first pick` };
   if (scored[1] && scored[1].score === best.score) return { takeId: null, reason: `Takes ${best.t.label} and ${scored[1].t.label} match what you liked equally, so there is no single first pick` };
   const traits = listWords(best.hit.slice(0, 3).map(s => s.toLowerCase()));
-  return { takeId: best.t.id, reason: `You gave ${ex ? src(ex) : 'a take'} a thumbs up. Take ${best.t.label}, which you have not rated yet, shares ${best.hit.length === 1 ? 'one of its traits' : 'its traits'}: ${traits}.` };
+  return { takeId: best.t.id, reason: `You gave ${ex ? src(ex) : 'a take'} a thumbs up. Take ${best.t.label}, which you have not rated${seen.size ? ' or watched all of' : ''} yet, shares ${best.hit.length === 1 ? 'one of its traits' : 'its traits'}: ${traits}.` };
 }
 
 /* ---------- self check: builds the takes, runs the checks and the whole engine on a fake clock (no timers, no page state) ---------- */
@@ -2850,7 +3006,15 @@ export function selfCheck(seed = SEEDS.moon) {
     ok(offB.some(x => /^The title you wrote says “13 minutes” and “10 facts”, but this take runs \d+ seconds and has \d+ scenes/.test(x.message)) && offB.some(x => x.message === `The title: “10 facts about the space station in 13 minutes”. ${OWN_LINE}`)
       && offB.length === 2 && !off.some(x => /does not match/.test(x.message)),
       `a title about something else, with a wrong length and count, needs the owner: one length finding and one line of yours (${offB.map(x => x.message.slice(0, 90)).join(' | ')})`);
-    ok(chk.every(f => f.some(x => x.check === 'originality' && /not checked yet/.test(x.message))), 'originality with nothing to compare says "not checked yet"');
+    ok(chk.every(f => f.some(x => x.check === 'originality' && /^Title: not compared yet\./.test(x.message))), 'originality with nothing to compare says "not compared yet"');
+    /* R39: a title word for word the same as one already used is said as that (Publishing says "word for word" about it), and is
+     * still read back as Studio's own finding on that title (“…” then who, in brackets); a near one still "shares most" */
+    { const T0 = takes[0].title, others = [{ title: 'Some other channel', demo: true, uploads: [{ title: T0.split(' ').reverse().join(' ') }, { title: T0.toUpperCase() }] }];
+      const twin = runChecks(takes[0], { ...doc, research: { ...doc.research, channels: others } }).find(x => x.check === 'originality');
+      const near = runChecks(takes[0], { ...doc, research: { ...doc.research, channels: [{ ...others[0], uploads: [others[0].uploads[0]] }] } }).find(x => x.check === 'originality');
+      ok(twin?.severity === SEVERITY.BLOCK && twin.message === `The title “${T0}” is word for word the title of a video on another channel in Research: “${T0.toUpperCase()}” (Some other channel, demo data).` && !/shares most/.test(twin.message)
+        && (!near || near.severity === SEVERITY.INFO || /^The title shares most of its words with “/.test(near.message)) && twin.fix === TITLES.SAME_FIX,
+        `R39: an identical title is "word for word" in Studio's own check, a near one "shares most of its words" (${twin?.message} | ${near?.message})`); }
 
     // run the whole engine on a fake clock, with a reload half-way
     api.ACTIONS.startProduction('vid_chk', takes);
@@ -3374,11 +3538,11 @@ export function selfCheck(seed = SEEDS.moon) {
     ok(st2b?.severity === SEVERITY.BLOCK && /The video changed since: (length [^;]+; )?the words of scenes 1 and 8 \(versions 2 and 3\)\. The title still says “Giant”, which you took out of scenes 1 and 8; no scene says it now\. Read the title, description and cover text again\.$/.test(st2b.message)
       && st2b.message.length <= 300 && pi2b?.severity === SEVERITY.BLOCK && !g2.some(f => ['title', 'description', 'thumbnail'].includes(f.check) && f.severity !== SEVERITY.INFO),
       `then scene 8 too: "giant" is said nowhere, and the one check quotes the title that still says it; the picture drawn as a giant wave now needs you (${st2b?.message} | ${pi2b?.message})`);
-    const c9 = r22('C', [[8, 'Look up: the Moon is 3,474 km wide. It won\'t vanish tonight, but you can...']]), c9d = c9.f.find(f => f.check === 'meta_stale'), c9r = c9.f.find(f => f.check === 'unsourced_claim');
+    const c9 = r22('C', [[8, 'Too slow to see. The Moon is 3,474 km wide. To lose the Moon, grab a ball...']]), c9d = c9.f.find(f => f.check === 'meta_stale'), c9r = c9.f.find(f => f.check === 'unsourced_claim');
     const c9a = findingActions(c9r, c9.t, v());
-    ok(changeWords(wordsChange(seed.takes[2].scenes[8].text, c9.t.scenes[8].text)) === 'you added “the Moon is 3,474 km wide”' && /scene 9's words \(version 2\)/.test(c9d?.message || '') && c9a.map(x => x.kind).join() === 'source,scene,fine' && c9a[0].prefill.url === 'https://eclipse.gsfc.nasa.gov/help/ApolloLaser.html' && c9a[1].label === 'Change scene 9\'s words'
+    ok(changeWords(wordsChange(seed.takes[2].scenes[8].text, c9.t.scenes[8].text)) === 'you added “The Moon is 3,474 km wide”' && /scene 9's words \(version 2\)/.test(c9d?.message || '') && c9a.map(x => x.kind).join() === 'source,scene,fine' && c9a[0].prefill.url === 'https://eclipse.gsfc.nasa.gov/help/ApolloLaser.html' && c9a[1].label === 'Change scene 9\'s words'
       && /from NASA Goddard Space Flight Center, at https:\/\/eclipse\.gsfc\.nasa\.gov\/help\/ApolloLaser\.html/.test(c9r?.fix || ''),
-      `words put in the middle read as added; the re-check offers the old source back, new words for the scene, and a reason (${c9d?.message.slice(0, 120)} | ${c9a.map(x => x.label).join(', ')})`);
+      `words put in the middle read as added; the re-check offers the old source back, new words for the scene, and a reason (${changeWords(wordsChange(seed.takes[2].scenes[8].text, c9.t.scenes[8].text))} | ${c9d?.message.slice(0, 160)} | ${c9a.map(x => x.label).join(', ')} | ${(c9r?.fix || '').slice(0, 160)})`);
     const dA0 = seed.takes[0].description, cut0 = dA0.search(/\n\s*Sources:/);
     const s7 = r22('A', [], { title: 'What If the Moon Disappeared Tonight? 7 Big Changes', description: dA0.slice(0, cut0) + ' The Moon is about 27% as wide as Earth.' + dA0.slice(cut0), thumbnail: { ...seed.takes[0].thumbnail, text: 'Moon gone: 7 changes' } });
     const fmOf = (k) => s7.f.find(f => f.check === 'unsourced_claim' && metaLine(f, s7.t, v())?.field === k);
@@ -3614,8 +3778,15 @@ export function selfCheck(seed = SEEDS.moon) {
     doc.learning.resetAt = new Date(Date.now() + 1000).toISOString();
     ok(learnedPreferences(doc).count === 0, 'reset forgets earlier feedback');
     ok(/reset/.test(suggestFirst(v(), doc).reason), `after a reset the suggestion says the learning was reset (${suggestFirst(v(), doc).reason})`);
+    /* R31: cost totals add exact amounts and round once; parts that would not add up to the total are shown to a tenth of a cent */
+    { const nl = (c, again) => ({ estimate: true, stage: 'narration', provider: 'ElevenLabs narration', amount: money2(c * ELEVEN_PER_1K / 1000),
+        basis: `${again ? 'Version 2, made again. ' : ''}${c.toLocaleString('en-US')} characters × $${ELEVEN_PER_1K} per 1,000 = $${money2(c * ELEVEN_PER_1K / 1000).toFixed(2)} if all are billed beyond your plan's monthly allowance.` });
+      const three = [nl(698), nl(701, 1), nl(698, 1)], exactSum = money2(three.reduce((n, l) => n + exactAmount(l), 0)), roundedSum = money2(three.reduce((n, l) => n + l.amount, 0));
+      const cc2 = changeCosts({ variants: [{ label: 'A', costs: [nl(666), nl(666, 1)] }, { label: 'C', costs: [nl(671), nl(671, 1)] }] });
+      ok(exactSum === 0.17 && roundedSum === 0.18 && cc2.total === 0.11 && /^changes since: \$0\.11 more: Take A \$0\.053, Take C \$0\.054, added before rounding to the cent$/.test(cc2.words),
+        `R31: Take A's three narrations (698, 701, 698 characters) add to $${exactSum.toFixed(2)}, not $${roundedSum.toFixed(2)}; two remakes of about 5.3 cents read “${cc2.words}”`); }
     // R20: no brackets inside brackets in anything the checks write (they read as a sum, not as words)
-    const nested = [...chk.flat().flatMap(f => [f.message, f.fix]), ...api.said].filter(x => /\([^()]*\(/.test(x));
+    const nested =[...chk.flat().flatMap(f => [f.message, f.fix]), ...api.said].filter(x => /\([^()]*\(/.test(x));
     ok(!nested.length, `no finding has brackets inside brackets (${api.said.length} written in the journeys${nested.length ? ': ' + [...new Set(nested)].slice(0, 3).map(x => x.slice(0, 140)).join(' | ') : ''})`);
     const cut = [...new Set([...chk.flat().map(f => f.message), ...api.said].filter(x => /…$/.test(x)))];
     ok(!cut.length, `no finding is cut off at 300 characters, so what to do is always read${cut.length ? ' (' + cut.slice(0, 3).map(x => x.slice(-120)).join(' | ') + ')' : ''}`);

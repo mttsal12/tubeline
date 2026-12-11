@@ -15,6 +15,10 @@ import { SETUP_FIELDS, CONN, MODE } from './contracts.js';
  * fails to load, so budgetFit falls back to the same rule written out below until it is there. */
 let PRODUCTION = null;
 import('./production-demo.js').then(m => { PRODUCTION = m; }).catch(() => {});
+/* R35: the shell's rules for who confirmed the YouTube channel (ytConfirmedBy), loaded on the side as above: shell.js imports this
+ * module, so a static import would make a loop. Until it is there the card says only what the connection itself shows. */
+let SHELL = null;
+import('./shell.js').then(m => { SHELL = m; }).catch(() => {});
 
 const PROVIDER = { youtube: 'YouTube', tiktok: 'TikTok', elevenlabs: 'ElevenLabs' };
 const STEP_WORDS = { script: 'the script', facts: 'the fact check', storyboard: 'the storyboard', visuals: 'the pictures', narration: 'narration', captions: 'captions', assembly: 'putting the cut together', metadata: 'the title and description', preflight: 'the final checks' };
@@ -457,8 +461,10 @@ export function mountRichard(el, { store, go, toast }) {
         else if (step === SETUP_FIELDS.length + 1) {
           /* R25: what the owner's answer to "Where you post and how long" means for this step, quoted as Settings shows it */
           const on = ['youtube', 'tiktok'].filter(k => (doc.profile.platforms || []).includes(k)), PN = { youtube: 'YouTube', tiktok: 'TikTok' };
+          /* R36: TikTok's rule in the one sentence Settings, Publishing and setup show (shell.js TIKTOK_APP_RULE, loaded on the
+           * side as above); until shell.js is there the card leaves the rule out rather than say it in other words */
           const needs = on.length === 1 ? ` Your answer to "${FIELD.format.label}" is "${fieldValue(doc.profile, 'format')}", so you post only to ${PN[on[0]]} and can skip ${PN[on[0] === 'youtube' ? 'tiktok' : 'youtube']}.` : '';
-          cards.push({ title: 'Connecting where you post', why: 'In the demo, connecting only pretends: no account is touched. Once switched on, Tubeline would read your YouTube channel\'s numbers and upload only Shorts you approve, and Google shows its own screen listing exactly that. For TikTok, Tubeline would post only the videos you approve and read your public numbers; TikTok keeps posts made by apps it has not reviewed private, visible only to you.' + needs + (editing ? ' Done takes you back.' : ' You can skip either one and still work on drafts.') });
+          cards.push({ title: 'Connecting where you post', why: 'In the demo, connecting only pretends: no account is touched. Once switched on, Tubeline would read your YouTube channel\'s numbers and upload only Shorts you approve, and Google shows its own screen listing exactly that. For TikTok, Tubeline would post only the videos you approve and read your public numbers.' + (SHELL?.TIKTOK_APP_RULE ? ` ${SHELL.TIKTOK_APP_RULE} So for a public account, posting from your phone is how others see it, and that works without connecting.` : '') + needs + (editing ? ' Done takes you back.' : ' You can skip either one and still work on drafts.') });
         }
         else if (step === SETUP_FIELDS.length + 2) cards.push({ title: 'Connecting ElevenLabs', why: 'In the demo, connecting only pretends. Once switched on, ElevenLabs would read your scripts aloud, and your key would be kept on your own computer (or Tubeline\'s private server), never in this page. ' + (editing ? 'Nothing waits on it in the demo' : 'Skipping holds nothing up in the demo') + ': takes are read aloud with this browser\'s own voice, chosen in Settings, Voice.' });
         else if (step > SETUP_FIELDS.length + 2) cards.push({ title: 'Last step: check and finish', why: 'The summary shows what each answer does today, or that it is saved for later. Edit anything before you finish; you can also change it later in Settings.' });
@@ -495,8 +501,11 @@ export function mountRichard(el, { store, go, toast }) {
          * never says it "can be approved" or that approving waits */
         const isAppr = (x) => x.v.approvedVariantId === x.vr.id;
         const keepWords = (x) => `Keep the approval only if the take still fits: mark ${x.n > 1 ? 'each check' : 'the check'} as fine with a reason, or take back the approval. Until you decide, it stays approved; nothing is uploaded or posted.`;
+        /* R31: the advice names Studio's buttons the way Studio itself says it ("press Change scene 7's words, then Put scene 7's
+         * old words back"), not "put scene 7's old words back under Request changes" */
+        const fixWords = (f) => String(f?.fix || '').replace(/\bput scene (\d+)'s old words back under Request changes/g, "press Change scene $1's words, then Put scene $1's old words back");
         const blockCard = (x) => ({ title: isAppr(x) ? `Take ${x.vr.label}${onScreen(x)}${inVideo(x)} is approved, but ${needWords(x.n)}` : `Take ${x.vr.label}${onScreen(x)}${inVideo(x)}: ${needWords(x.n)} before it can be approved`,
-          why: `${isAppr(x) ? `Its final checks ran again after you approved it. ${x.n > 1 ? 'The first: ' : ''}` : x.n > 1 ? 'The first: ' : ''}${x.f.message} ${x.f.fix || ''} ${isAppr(x) ? keepWords(x) : `Approving waits until ${x.n > 1 ? 'each one is' : 'it is'} fixed, or marked as fine with a reason.`}`.replace(/\s+/g, ' ').trim(),
+          why: `${isAppr(x) ? `Its final checks ran again after you approved it. ${x.n > 1 ? 'The first: ' : ''}` : x.n > 1 ? 'The first: ' : ''}${x.f.message} ${fixWords(x.f)} ${isAppr(x) ? keepWords(x) : `Approving waits until ${x.n > 1 ? 'each one is' : 'it is'} fixed, or marked as fine with a reason.`}`.replace(/\s+/g, ' ').trim(),
           link: `#/studio/${x.v.id}?take=${x.vr.id}&finding=${x.f.id}`, linkLabel: x.n > 1 ? 'Go to the first check' : 'Go to that check', kind: 'warn' });
         /* R24: on the Studio list no take is picked, so nothing there is "on screen" as a take: the card is about the video, whose
          * row lists its takes ("Take A: ready, 2 checks need you"), and names the take after the video */
@@ -524,7 +533,7 @@ export function mountRichard(el, { store, go, toast }) {
           cards.push({ title: 'How the demo makes takes', why: `Only the example project${ex ? ` "${ex.title}"` : ''} gets takes: example scripts written for the demo, checked against the sources listed. RICHARD's AI did not write them. The steps move while this page is open and stop while it is closed; a reload carries on where it was. Other ideas you send to production wait, queued, because writing their scripts needs RICHARD's AI, which is not switched on.`, ...(ex && !ex.variants.length ? { link: '#/research?tab=ideas&idea=' + encodeURIComponent(ex.ideaId || ''), linkLabel: 'Open the example draft' } : {}) });
           cards.push({ title: 'Voice, pictures and costs in the demo', why: 'Narration is this browser\'s built-in voice, not ElevenLabs, and plays only on this device. Pictures are drawn by Tubeline; there is no music. Nothing is charged: every cost shown is a Tubeline estimate from list prices, and the actual charge is $0.00.', link: '#/settings/voice', linkLabel: 'Choose the demo voice' });
         }
-        cards.push({ title: 'Feedback is not approval', why: 'Thumbs, tags and notes are your preferences: they steer which take Studio suggests you watch first. Approving a take is a separate button, and it does not publish anything (publishing is the next part being built).', link: '#/settings/learning', linkLabel: 'See what RICHARD learned' });
+        cards.push({ title: 'Feedback is not approval', why: 'Thumbs, tags and notes are your preferences: they steer which take Studio suggests you watch first. Approving a take is a separate button: it picks the take to send. Nothing goes out until you confirm it on Publishing, unless you turned automation on in Settings: then Tubeline may upload an approved take to YouTube Shorts by itself, as Private until your next free posting window.', link: '#/settings/learning', linkLabel: 'See what RICHARD learned' });
         cards.push({ title: 'Studio and your setup', why: `Every take is a short vertical video (9:16) for ${platformsLabel(doc.profile)}, from your answer to "Where you post and how long" ("${formatLabel(doc.profile)}"). The final checks compare each take's length with that answer, quoted word for word.${exampleLengthWords(doc)} The estimate before making takes is compared with your budget answers. The demo does not use your tone answer yet: its example scripts were written by hand.`, link: '#/settings', linkLabel: 'See your answers' });
         break;
       }
@@ -539,7 +548,16 @@ export function mountRichard(el, { store, go, toast }) {
         break;
       case 'publishing':
         if (yt.status !== CONN.OK) cards.push({ title: 'YouTube is not connected', why: 'You can stage uploads, but nothing can go to YouTube until you connect and confirm the right channel.', link: '#/settings/connections', linkLabel: 'Connect YouTube', kind: 'warn' });
-        else cards.push({ title: `Uploads go to ${yt.account}`, why: 'Before any upload Tubeline checks it is still the same channel you confirmed in setup.' });
+        /* R35: say who confirmed the channel, as setup, Settings and Publishing do. "The same channel you confirmed in setup" was
+         * said of the demo channel the example data marks as confirmed, and of a channel nobody had confirmed yet */
+        else if (!(yt.channelId && yt.verifiedChannelId === yt.channelId)) cards.push({ title: `${yt.account || 'Your YouTube channel'} is not confirmed yet`, why: 'Nothing uploads to YouTube until you confirm it is the right channel.', link: '#/settings/connections', linkLabel: 'Confirm the channel', kind: 'warn' });
+        else {
+          const by = SHELL?.ytConfirmedBy?.(doc)?.by || '';
+          cards.push({ title: `Uploads go to ${yt.account}`, why: by === 'owner' ? 'You confirmed it is the right channel. Before any upload Tubeline checks it is still that channel.'
+            : by === 'example' ? 'It is marked as the right channel in the demo\'s example data, not by you. Before any upload Tubeline checks it is still that channel.'
+            : 'It is confirmed as the right channel. Before any upload Tubeline checks it is still that channel.',
+            ...(by === 'example' ? { link: '#/settings/connections', linkLabel: 'Confirm it yourself' } : {}) });
+        }
         break;
       case 'settings':
         if (r.params[0] === 'connections' && topic !== 'connections') cards.push(...connCards(health));

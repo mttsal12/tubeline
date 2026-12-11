@@ -6,9 +6,10 @@
 import { html, raw, esc, dialog, $, when, demoBadge } from '../ui.js';
 import { SETUP_FIELDS, MODE } from '../contracts.js';
 import { learnedPreferences, suggestFirst, goodVoices } from '../production-demo.js';
-import { fieldValue, profileDetail, missingFields, whyFor, finishedBefore } from '../richard.js';
-import { connWhen } from '../shell.js';
-import { fieldInputs, wireField, readField, focusIn, connectionBlock, wireConnections, usedInHtml, hasRealDraft, liveDraft, putDraft, wireDraft, snapVals, restoreForm, isDraftWrite, changedPart } from './setup.js';
+import { fieldValue, profileDetail, missingFields, whyFor, finishedBefore, answerHtml } from '../richard.js';
+import { connWhen, ytConfirmed, automationState, AUTO_STOPPED, autoWaiting, pausedLeft, windowWords, hourWords, DAY_NAMES, zoneWords, relTime, cadenceOwn, TIKTOK_APP_RULE, ytConfirmedBy, autoConnFix, autoStatusHtml, jobTakeWords, capWeekWords } from '../shell.js';
+import * as PUB from '../publish-demo.js';
+import { fieldInputs, wireField, readField, focusIn, connectionBlock, wireConnections, usedInHtml, hasRealDraft, liveDraft, putDraft, wireDraft, snapVals, restoreForm, isDraftWrite, changedPart, disconnect } from './setup.js';
 
 let editing = '';            // the field being edited inline, kept across store repaints
 /* R29: a deep link's scroll waits for the router's own frame (an animation frame). In a tab that is not being drawn that frame
@@ -19,7 +20,7 @@ let deepSeq = 0;
  * editor at once (R27: Studio's "Change your length answer" opened Settings with the row in view but closed, so the owner had
  * to press Edit as well), with the answer's first choice focused; #/settings/answer/<question key>/<part> focuses one part of
  * a two-part answer instead (format/length or format/where, budget/month, goals/uploads; or a part's own key). */
-const SECTION = { answers: 'answers', answer: 'answers', connections: 'connections', voice: 'voice', learning: 'learning', learned: 'learning', workspace: 'workspace' };
+const SECTION = { answers: 'answers', answer: 'answers', connections: 'connections', automation: 'automation', voice: 'voice', learning: 'learning', learned: 'learning', workspace: 'workspace' };
 const PART = { length: 'lengthSec', where: 'platforms', platforms: 'platforms', lengthSec: 'lengthSec', month: 'budgetPerMonth', video: 'budgetPerVideo',
   budgetPerMonth: 'budgetPerMonth', budgetPerVideo: 'budgetPerVideo', uploads: 'cadencePerWeek', cadencePerWeek: 'cadencePerWeek', goal: 'goal', language: 'language', audience: 'audience', tone: 'tone' };
 /** The answer a deep link opens ('' for none): #/settings/answer/<question key>. */
@@ -46,11 +47,14 @@ const firstChoice = (el) => $('form[data-field] .rs-other:not([hidden]) input', 
 let fieldErr = null;         // {k, text}: why the last Save was refused, kept across repaints until the answer is saved or closed
 
 /* ---------- Connections: what each one is for, in plain words, inside its card ---------- */
-/* TikTok wording: docs/PROVIDERS.md section 4b (TikTok's own developer pages): apps TikTok has not reviewed can only post privately. */
+/* TikTok wording: docs/PROVIDERS.md section 4b (TikTok's own developer pages): apps TikTok has not approved can post only as
+ * "Only you", and only to private accounts. */
 const notPosting = (d, p) => d.profile.platforms.includes(p) ? '' : ` Your answer to “Where you post and how long” is “${esc(fieldValue(d.profile, 'format'))}”, so it is not needed.`;
 const CONN_FOR = {
   youtube: (d) => `<p class="rs-small rs-conn-use"><strong>What Tubeline would do with it:</strong> upload only the Shorts you approve, private unless you choose otherwise, and read your channel's numbers for Live.${notPosting(d, 'youtube')}</p>`,
-  tiktok: (d) => `<p class="rs-small rs-conn-use"><strong>What Tubeline would do with it:</strong> post only the videos you approve, and read your public numbers for Live. TikTok keeps posts made by apps it has not reviewed private, visible only to you.${notPosting(d, 'tiktok')}${d.mode === MODE.DEMO ? ' In the demo nothing is posted and no numbers are read.' : ''}</p>`,
+  /* R32: the whole rule, as Publishing says it (shell.js TIKTOK_APP_RULE): only as "Only you", and only to private accounts; so
+   * posting from his phone is the main way. The old line left out the private-account part. */
+  tiktok: (d) => `<p class="rs-small rs-conn-use"><strong>What Tubeline would do with it:</strong> post only the videos you approve, and read your public numbers for Live. ${TIKTOK_APP_RULE} So for a public account, posting from your phone is how others see it, and that works without connecting.${notPosting(d, 'tiktok')}${d.mode === MODE.DEMO ? ' In the demo nothing is posted and no numbers are read.' : ''}</p>`,
   elevenlabs: (d) => `<p class="rs-small rs-conn-use"><strong>What Tubeline would do with it:</strong> read your scripts aloud in a voice you pick, after you approve a paid test.${d.connections.elevenlabs?.status === 'connected' ? '' : ' Your key would be kept on your own computer (or Tubeline\'s private server), never in this page.'}${d.mode === MODE.DEMO ? ' In the demo, takes use this browser\'s own voice instead (see Voice below).' : ''}</p>`
 };
 /* R23: the YouTube and TikTok cards sit side by side with the same three buttons. Their names say which account each acts on
@@ -70,8 +74,19 @@ const nameConnButtons = (card) => card.replace(/<button\b([^>]*)>/g, (m, attrs) 
  * ("Testing the connection…") or a problem stays as setup.js wrote it. */
 const WHEN_LINE = /(<p class="rs-small" aria-live="polite">)Last working [^<]*(<\/p>)/;
 /** setup.js's connection card with the "what it is for" line put inside the card, above its buttons. */
+/* R34: setup.js says "Checked: this is the channel Tubeline will upload to" for any confirmed channel. In the demo it starts
+ * confirmed by the example data, not by him, and Publishing sent him here to confirm it himself, where there was no button. So
+ * Settings says who confirmed it, and offers "Yes, this is my channel" (setup.js wireConnections handles it, as in setup) until
+ * he has. */
+const CHECKED = /<p class="rs-msg rs-ok"><strong>Checked:<\/strong>[^<]*<\/p>/;
+function confirmedBox(d) {
+  const c = ytConfirmedBy(d);
+  if (c.by === 'owner') return `<p class="rs-msg rs-ok"><strong>Confirmed by you</strong> ${esc(relTime(c.at, d))}: this is the channel Tubeline will upload to. Every upload checks it again.</p>`;
+  if (c.by !== 'example') return '<p class="rs-msg rs-ok"><strong>Confirmed:</strong> this is the channel Tubeline will upload to. Every upload checks it again.</p>';
+  return `<div class="rs-msg rs-warn" role="group" aria-label="Confirm the channel"><p><strong>Marked as the right channel in the demo's example data, not by you.</strong> Tubeline will only ever upload here. Is it your channel?</p><div class="rs-row"><button type="button" class="btn btn-primary rs-sm" data-verify="yes" data-k="verify-yes">Yes, this is my channel</button><button type="button" class="btn btn-ghost rs-sm" data-verify="no" data-k="verify-no">No, use another</button></div></div>`;
+}
 function connCard(d, provider) {
-  const card = nameConnButtons(connectionBlock(d, provider)).replace(WHEN_LINE, (m, a, b) => a + connWhen(d.connections[provider], d) + b), use = CONN_FOR[provider]?.(d) || '';
+  const card = nameConnButtons(connectionBlock(d, provider)).replace(WHEN_LINE, (m, a, b) => a + connWhen(d.connections[provider], d) + b).replace(provider === 'youtube' ? CHECKED : /$^/, () => confirmedBox(d)), use = CONN_FOR[provider]?.(d) || '';
   const at = card.lastIndexOf('<div class="rs-row">');
   return at > 0 ? card.slice(0, at) + use + card.slice(at) : card + use;
 }
@@ -121,7 +136,7 @@ function voiceHtml(d) {
   const takes = d.videos.flatMap(v => (v.variants || []).map(t => ({ v, t })));
   const takesNote = !takes.length ? '<p class="rs-small">New takes start with this voice and speed. Changes save as soon as you pick.</p>'
     : `<p class="rs-small">Changes save as soon as you pick. New takes start with this voice and speed. Takes already made keep the voice they were made with:</p>
-      <ul class="rs-takevoices">${takes.map(({ v, t }) => `<li><a href="#/studio/${esc(v.id)}?take=${esc(t.id)}">Take ${esc(t.label)}</a> of “${esc(v.title)}”: ${esc(t.voice?.provider === 'elevenlabs' ? 'ElevenLabs voice ' + (t.voice.name || '') : takeVoiceWords(t))}</li>`).join('')}</ul>
+      <ul class="rs-takevoices">${takes.map(({ v, t }) => `<li><a href="#/studio/${esc(v.id)}?take=${esc(t.id)}">Take ${esc(t.label)} of “${esc(v.title)}”</a>: ${esc(t.voice?.provider === 'elevenlabs' ? 'ElevenLabs voice ' + (t.voice.name || '') : takeVoiceWords(t))}</li>`).join('')}</ul>
       ${match.length ? `<div class="rs-row"><button type="button" class="btn btn-ghost rs-sm" data-apply-voice data-k="apply-voice">Use this voice for ${match.length === 1 ? 'that take' : 'those ' + match.length + ' takes'} too</button></div>` : '<p class="rs-small">They all use this voice and speed.</p>'}`;
   const el11 = d.connections.elevenlabs, demo = d.mode === MODE.DEMO;
   return html`<div class="rs-conn rs-voice">
@@ -183,7 +198,7 @@ function learnedHtml(d) {
         <p class="rs-small">A trait is part of how a take was made, for example its structure. A take with thumbs up counts for each of its traits.</p>` : '<p class="rs-small">None of your feedback has thumbs yet, so no trait is liked or disliked.</p>')}
       ${raw(lp.tags.length ? html`<h4 class="rs-h4">Tags you used</h4><ul class="rs-learn-list">${lp.tags.map(t => raw(html`<li><span class="rs-learn-k">${t.tag}</span><span class="rs-small" style="margin:0">${t.n} ${t.n === 1 ? 'time' : 'times'} (${t.up} with thumbs up, ${t.down} with thumbs down)</span></li>`))}</ul>` : '')}
       <h4 class="rs-h4">Where it came from</h4>
-      <ul class="rs-learn-ex">${lp.examples.map(e => raw(html`<li><a href="#/studio/${e.videoId}?take=${e.variantId}">Take ${e.label}, version ${e.version}</a>${e.videoTitle ? ` of “${e.videoTitle}”` : ''}: ${THUMB[e.thumb] || 'no thumbs'}${e.tags.length ? ' · ' + e.tags.join(', ') : ''}${e.note ? ` · “${e.note.slice(0, 140)}${e.note.length > 140 ? '…' : ''}”` : ''}</li>`))}</ul>
+      <ul class="rs-learn-ex">${lp.examples.map(e => raw(html`<li><a href="#/studio/${e.videoId}?take=${e.variantId}">Take ${e.label}, version ${e.version}${e.videoTitle ? ` of “${e.videoTitle}”` : ''}</a>: ${THUMB[e.thumb] || 'no thumbs'}${e.tags.length ? ' · ' + e.tags.join(', ') : ''}${e.note ? ` · “${e.note.slice(0, 140)}${e.note.length > 140 ? '…' : ''}”` : ''}</li>`))}</ul>
       <h4 class="rs-h4">How it is used</h4>
       <p class="rs-small">Studio suggests which take to watch first: one you have not rated yet that shares a trait with takes you liked more often than not. It says why, and never suggests a take because of its own rating. It never approves a take and never changes one on its own: thumbs are a preference, and approving is a separate button.</p>
       ${raw(sg ? html`<p class="rs-small"><strong>Right now${ex ? ` for “${ex.title}”` : ''}:</strong> ${sgTake ? sg.reason : sg.reason + '.'}</p>` : '')}
@@ -192,10 +207,465 @@ function learnedHtml(d) {
     </div>`;
 }
 
+/* ---------- Automation (Wave 4, #/settings/automation) ----------
+ * Hands-off publishing for YouTube Shorts (docs/WAVE4-BRIEF.md "Hands-off path"). Off by default; turning it on asks first and
+ * lists exactly what it will and will never do; the store records the opt-in. Every change saves as soon as it is picked and is
+ * one line in the activity list (store.setAutomation / pauseAutomation / resumeAutomation / cancelJob). The engine
+ * (publish-demo.js) does the work; this section only sets the rules and says what they mean. */
+let auErr = '';                       // why "Turn automation on" was refused, kept across repaints until it can start
+let auPainted = '';                   // the Automation section as last painted: a publishing step that changes nothing here repaints nothing
+const auNew = { day: 2, hour: 17 };   // the window being added (Tuesday, 5 pm), kept across repaints
+const PER_WEEK = [1, 2, 3, 4, 5, 6, 7, 10, 14];
+const SPEND_RUN = [0, 1, 2, 5, 10, 20, 50], SPEND_MONTH = [0, 10, 20, 40, 50, 100, 200];
+const DAY_ORDER = [1, 2, 3, 4, 5, 6, 0];   // Monday first, as the week is counted
+const dollars = (n) => n ? `$${Number(n).toLocaleString()}` : 'Nothing';
+const sortWins = (ws) => ws.slice().sort((a, b) => DAY_ORDER.indexOf(a.day) - DAY_ORDER.indexOf(b.day) || a.hour - b.hour);
+/** What is missing before automation can start: [{text, href?, k?}]. */
+function auMissing(d) {
+  const a = d.automation, y = d.connections.youtube, out = [];
+  /* R32: an expired sign-in or a connection problem is not "not connected": say which, and what to do */
+  if (y?.status === 'expired') out.push({ text: `Sign in to YouTube again: your sign-in${y.account ? ` for ${y.account}` : ''} expired.`, href: '#/settings/connections' });
+  else if (y?.status === 'error') out.push({ text: 'Sort out the YouTube connection: it has a problem.', href: '#/settings/connections' });
+  else if (!y || y.status !== 'connected') out.push({ text: 'Connect your YouTube channel.', href: '#/settings/connections' });
+  else if (!ytConfirmed(d)) out.push({ text: `Confirm that ${y.account || 'the connected channel'} is the right channel.`, href: '#/settings/connections' });
+  if (!(a.perWeek >= 1)) out.push({ text: 'Pick how many Shorts may go public a week.', k: 'au-perweek' });
+  if (!a.windows.length) out.push({ text: 'Add at least one posting window.', k: 'au-day' });
+  return out;
+}
+/* R38: the weekly cap has ONE name everywhere, the engine's ("Shorts going public a week", publish-demo.js automationStatus rules
+ * and capWords): it counts every Short going public that week, scheduled or published by him or by automation. "Uploads a week"
+ * here read as a second, different limit. */
+const capShorts = (n) => `${n} ${n === 1 ? 'Short' : 'Shorts'} going public a week`;
+/** The lists the confirm dialog and the section show: what it will do (with his settings) and what it will never do.
+ *  R38: in the "Turn automation on?" dialog the engine's own rules follow this list and already say the standing answers and the
+ *  weekly cap, so { dialog: true } leaves those two out (the dialog said each of them twice). */
+function auDoes(d, { dialog = false } = {}) {
+  const a = d.automation, y = d.connections.youtube, z = zoneWords(d), ws = sortWins(a.windows);
+  return [
+    'After you approve a take in Studio, it starts that take’s YouTube Shorts review: the same review you see on Publishing.',
+    `If nothing in the review needs you and no “Ask me first” rule applies, it uploads the take to ${a.enabled && a.channelId && y?.channelId !== a.channelId ? 'the channel you turned it on for' : y?.account || 'the confirmed channel'} as Private and sets it to go public at your next free posting window${ws.length ? ` (${ws.map(windowWords).join(', ')}, ${z} time)` : ''}. You can keep it private until then.`,
+    /* R34: up front, every time: YouTube's three questions are answered by him, never by Tubeline */
+    dialog ? '' : standingDoes(d),
+    dialog ? '' : `${a.perWeek >= 1 ? `At most ${capShorts(a.perWeek)} (Monday to Sunday, ${z} time), counting every one you or automation scheduled` : 'At most the number of Shorts going public a week you pick (not picked yet)'}, and at most ${a.maxPerRun} each time it runs.`,
+    'Anything that needs you stops it, and Overview and Publishing say why.',
+    'Every step it takes is in your activity list, as “Tubeline (automation)”.'
+  ].filter(Boolean);
+}
+/** R38: the spend limits and his budget answer, in one sentence, for the section and the "Turn automation on?" dialog. They apply
+ *  only to takes RICHARD would make on his own, which is not switched on, so nothing is spent now. */
+function spendWords(d) {
+  const a = d.automation, b = fieldValue(d.profile, 'budget');
+  return `Spend limits (under Its rules): per run “${dollars(a.spendPerRunMax)}”, per month “${dollars(a.spendPerMonthMax)}”. They are used only when RICHARD makes takes on his own, which is not switched on yet, so nothing is spent now.${b ? ` Your budget answer: “${b}”.` : ''}`;
+}
+/** R34: what happens to YouTube's three questions (made for kids, altered or synthetic content, paid product placement). */
+const STAND = [['madeForKids', 'Made for kids'], ['synthetic', 'Altered or synthetic content'], ['paidPlacement', 'Paid product placement']];
+const standWord = (x) => x === true ? 'Yes' : x === false ? 'No' : 'Ask me each time';
+function standingShort(d) {
+  const st = d.automation.standing || {}, set = STAND.filter(([k]) => st[k] === true || st[k] === false);
+  if (!set.length) return 'every upload needs your answers to made for kids, altered or synthetic content, and paid product placement. You have set no standing answers, so each automated upload waits for you to answer them on Publishing.';
+  return `${STAND.map(([k, w]) => `${w.toLowerCase()}: ${standWord(st[k]).toLowerCase()}`).join('; ')} (your standing answers${st.at ? `, set ${relTime(st.at, d)}` : ''}). ${set.length < 3 ? 'The rest waits for you on Publishing.' : 'They go only with uploads automation sets up.'}`;
+}
+function standingDoes(d) {
+  const st = d.automation.standing || {}, set = STAND.filter(([k]) => st[k] === true || st[k] === false);
+  if (!set.length) return `Every YouTube upload needs your answers to three questions: made for kids, altered or synthetic content, and paid product placement. Tubeline never answers them for you, so until you set standing answers (below, under “YouTube's three questions”), each automated upload waits for you to answer them on Publishing.`;
+  return `Every YouTube upload needs your answers to three questions. Your standing answers (you set them below, under “YouTube's three questions”): ${STAND.map(([k, w]) => `${w.toLowerCase()}: ${standWord(st[k]).toLowerCase()}`).join('; ')}. ${set.length < 3 ? 'A question set to “Ask me each time” waits for you on Publishing. ' : ''}They go only with uploads automation sets up, and each upload's record says so.`;
+}
+function auNever(d) {
+  const c = ytConfirmedBy(d);
+  return ['Approve a take: every take needs your approval in Studio.', 'Make anything public right away.',
+    `Change the channel: it sends only to ${c.by === 'owner' ? 'the channel you confirmed' : c.by === 'example' ? 'the channel marked as right in Connections (in the demo, by the example data, not by you)' : 'the confirmed channel'}.`,
+    'Answer YouTube’s questions for you: only your own standing answers, if you set them.',
+    'Post to TikTok: TikTok always waits for you.', d.mode === MODE.DEMO ? 'Run while this page is closed.' : 'Run while your PC is off.'];
+}
+/** R36: "Keep it private" for one YouTube release still to come, in the status block (shell.js autoStatusHtml). */
+/* R37: its name is the row's whole name (project, YouTube title when it differs, take and version: shell.js gives it as x.label),
+ * so two releases of practice copies that share a title are never two buttons announced alike */
+const auKeepBtn = (x) => `<button type="button" class="btn btn-ghost rs-sm" data-au-keep="${esc(x.jobId)}" data-k="au-keep-${esc(x.jobId)}" aria-label="Keep it private: ${esc(x.label || `“${x.title}”`)}">Keep it private</button>`;
+/* R37: on this page, a paused automation's way out is the Resume automation button in the same card, not "Resume it in Settings,
+ * Automation" (he is there): the status line says what to press, and its button takes him to it. Other ways out (Connections)
+ * keep their link. */
+const auFixHere = (f) => f.href === '#/settings/automation'
+  ? 'To resume it, press Resume automation below. <button type="button" class="btn btn-quiet rs-sm" data-au-goto="au-resume" data-k="au-goto-resume" aria-label="Go to the Resume automation button">Go to it</button>' : null;
+/* R40: the engine's sentences send him to "Settings, Automation" (right for Publishing, Overview and Studio). Shown here, on that
+ * page, they said "You can set standing answers in Settings, Automation" with no way to the part meant. Here each such phrase says
+ * where on this page instead, and a "Go to it" button goes there; the rest of the sentence is the engine's, word for word. */
+const AU_HERE = [
+  [/\bset standing answers in Settings, Automation\b/, 'set standing answers below, under “YouTube\'s three questions”', 'au-st-madeForKids', 'YouTube\'s three questions'],
+  [/\b(switch that rule off|change that) in Settings, Automation\b/, '$1 below, under “Ask me first”', 'au-ask-first', 'Ask me first'],
+  [/\bchange the windows in Settings, Automation\b/, 'change the windows below, under “Posting windows”', 'au-day', 'Posting windows'],
+  [/\bChange that in Settings, Automation\b/, 'Change that below, under “Its rules”', 'au-perweek', 'Its rules'],
+  [/\b([Rr])esume (automation|it) in Settings, Automation\b/, '$1esume $2 with the Resume automation button above', 'au-resume', 'the Resume automation button']
+];
+let auHereN = 0;   // numbers the "Go to it" buttons of one paint, so each keeps its own place for focus after a repaint
+const auHere = (t) => {
+  let s = String(t ?? ''), hit = null;
+  for (const [re, to, k, name] of AU_HERE) if (re.test(s)) { s = s.replace(re, to); hit ||= [k, name]; }
+  if (!hit) return null;
+  return `${esc(s)} <button type="button" class="btn btn-quiet rs-sm au-here" data-au-goto="${hit[0]}" data-k="au-goto-${hit[0]}-${++auHereN}" aria-label="Go to ${esc(hit[1])}">Go to it</button>`;
+};
+/* R40: the turn-on and Resume dialogs repeat the engine's "Next free posting window … It skipped …" sentence; right under it they
+ * now say how full this week already is by the limit's own count (the same line the Automation card shows), so a skipped window
+ * whose week is also full is never explained by the one reason alone. */
+const weekLine = (doc) => { const cw = capWeekWords(doc); return cw ? html`<p class="small">${cw.short}</p>` : ''; };
+function automationHtml(d) {
+  auHereN = 0;   // the same paint gives the same markup (Settings repaints only when this section changes)
+  const s = automationState(d), a = s.a, y = d.connections.youtube, demo = d.mode === MODE.DEMO, z = zoneWords(d), miss = auMissing(d);
+  const confirmed = ytConfirmed(d), other = a.enabled && a.channelId && y?.channelId && a.channelId !== y.channelId;
+  const head = !s.on ? 'Automation is off' : s.paused ? 'Automation is paused' : s.stopped ? 'Automation is stopped' : 'Automation is on';
+  const showErr = !!auErr && !s.on && miss.length > 0;
+  const btns = !s.on ? `<button type="button" class="btn btn-primary rs-sm" data-au-on data-k="au-on"${showErr ? ' aria-describedby="au-err"' : ''}>Turn automation on</button>`
+    : `${s.paused ? '<button type="button" class="btn btn-primary rs-sm" data-au-resume data-k="au-resume">Resume automation</button>' : '<button type="button" class="btn btn-ghost rs-sm" data-au-pause data-k="au-pause">Pause automation</button>'}<button type="button" class="btn btn-ghost rs-sm" data-au-off data-k="au-off">Turn automation off</button>`;
+  const err = showErr ? html`<div class="rs-msg rs-warn au-err" id="au-err" role="alert"><p><strong>Not yet.</strong> Before automation can start:</p><ul class="au-miss">${miss.map(m => raw(html`<li>${m.text}${raw(m.href ? html` <a href="${m.href}">Open Connections</a>` : m.k ? html` <button type="button" class="btn btn-quiet rs-sm" data-au-goto="${m.k}" data-k="au-goto-${m.k}">Go to it</button>` : '')}</li>`))}</ul></div>` : '';
+  /* turned on for one channel, now connected to another: automation does nothing (engine), whatever this one's confirmation */
+  const was = other ? (d.publishJobs.find(j => j.platform === 'youtube' && j.channelId === a.channelId && j.account)?.account || 'the channel you turned it on for') : '';
+  const chan = other ? html`<p class="au-val">Turned on for ${was}</p><p class="rs-small">YouTube is now connected to ${y.account || 'another channel'}${confirmed ? '' : ', not confirmed'}. Automation never follows a change of channel, so it sends nothing. Connect ${was} again, or turn automation off and on again to use this one. <a href="#/settings/connections">Open Connections</a></p>`
+    : y?.status === 'expired' ? html`<p class="au-val">${y.account || 'Your channel'}: YouTube sign-in expired</p><p class="rs-small">Tubeline cannot reach your channel until you sign in again${demo ? ' (in the demo this is simulated)' : ''}. ${a.enabled ? 'Automation sends nothing until then. Anything already scheduled on YouTube still goes public at its time: YouTube does that by itself.' : 'Automation can start only once you have signed in again.'} <a href="#/settings/connections">Sign in again in Connections</a></p>`
+    : y?.status === 'error' ? html`<p class="au-val">${y.account || 'Your channel'}: the YouTube connection has a problem</p><p class="rs-small">${a.enabled ? 'Automation sends nothing until it is sorted out.' : 'Automation can start only once it is sorted out.'} <a href="#/settings/connections">Open Connections</a></p>`
+    : !y || y.status !== 'connected' ? html`<p class="au-val">YouTube is not connected.</p><p class="rs-small">${a.enabled ? 'Automation sends nothing until' : 'Automation can start only once'} your channel is connected and confirmed. <a href="#/settings/connections">Open Connections</a></p>`
+    : confirmed ? html`<p class="au-val">${y.account}${raw(demo ? ' <span class="chip chip-demo"><i aria-hidden="true"></i>Demo channel</span>' : '')}</p><p class="rs-small">${ytConfirmedBy(d).by === 'owner' ? 'Confirmed by you as the right channel.' : ytConfirmedBy(d).by === 'example' ? 'Marked as the right channel in the demo\'s example data, not by you.' : 'Confirmed as the right channel.'} It is the only place automation sends to.${raw(ytConfirmedBy(d).by === 'example' ? ' <a href="#/settings/connections">Confirm it yourself in Connections</a>' : '')}</p>`
+    : html`<p class="au-val">${y.account || 'The connected channel'}, not confirmed yet</p><p class="rs-small">${a.enabled ? 'Automation sends nothing' : 'Automation cannot start'} until you confirm it is the right channel. <a href="#/settings/connections">Confirm it in Connections</a></p>`;
+  const otherHtml = other && !s.stopped ? html`<p class="rs-msg rs-warn">YouTube is now connected to a different channel from the one automation was turned on for. Automation never sends to a different channel on its own: turn it off and on again to use this one.</p>` : '';
+  const wins = sortWins(a.windows);
+  const opt = (v, label, sel) => `<option value="${esc(String(v))}"${sel ? ' selected' : ''}>${esc(label)}</option>`;
+  const perOpts = (a.perWeek >= 1 ? [] : [opt(0, 'Not picked yet', true)]).concat([...new Set([...PER_WEEK, a.perWeek].filter(n => n >= 1))].sort((x, y2) => x - y2).map(n => opt(n, `${n} ${n === 1 ? 'Short' : 'Shorts'} a week`, n === a.perWeek))).join('');
+  const target = Number(d.profile.cadencePerWeek) || 0;
+  const spendSel = (k, list, cur) => [...new Set([...list, cur])].sort((x, y2) => x - y2).map(n => opt(n, n ? dollars(n) : 'Nothing', n === cur)).join('');
+  return html`
+    <div class="rs-conn au-state" data-k="au-state-card">
+      <div class="rs-conn-head"><h3>${head}</h3>${raw(`<span class="chip chip-${s.kind}"><i aria-hidden="true"></i>${s.word}</span>`)}${raw(demo ? '<span class="chip chip-demo"><i aria-hidden="true"></i>Demo: simulated</span>' : '')}</div>
+      ${raw(autoStatusHtml(d, { keep: auKeepBtn, k: 'au', fix: auFixHere, inPage: auHere }))}
+      ${raw(a.optedInAt && s.on ? html`<p class="rs-small">You turned it on ${when(a.optedInAt, d)}.</p>` : '')}
+      ${raw(otherHtml)}
+      <div class="rs-row">${raw(btns)}</div>
+      ${raw(err)}
+    </div>
+    <div class="rs-conns au-grid">
+      <div class="rs-conn">
+        <h3>What it does when it is on</h3>
+        <ul class="rs-facts">${auDoes(d).map(x => raw(html`<li>${x}${raw(x === standingDoes(d) ? ' <button type="button" class="btn btn-quiet rs-sm au-here" data-au-goto="au-st-madeForKids" data-k="au-goto-stand-does" aria-label="Go to YouTube\'s three questions">Go to it</button>' : '')}</li>`))}</ul>
+        <h3>What it never does</h3>
+        <ul class="rs-facts au-never">${auNever(d).map(x => raw(html`<li>${x}</li>`))}</ul>
+      </div>
+      <form class="rs-conn rs-form au-form" data-au-form novalidate aria-labelledby="au-rules-h">
+        <h3 id="au-rules-h">Its rules</h3>
+        <p class="rs-small" style="margin-top:0">Changes save as soon as you pick, and each one is in your activity list.</p>
+        <div class="au-field"><span class="rs-label">Channel</span>${raw(chan)}</div>
+        <label for="au-perweek">Shorts going public a week, at most</label>
+        <select id="au-perweek" name="perWeek" data-k="au-perweek" aria-describedby="au-perweek-h">${raw(perOpts)}</select>
+        <p class="rs-small" id="au-perweek-h">Counted Monday to Sunday, ${z} time: every Short going public that week counts, whether you or automation scheduled it.${target ? ` Your weekly upload target is ${target} a week${cadenceOwn(d) ? ' (your answer)' : ' (filled in, not picked by you yet)'}.` : ''}</p>
+        <fieldset class="au-wins" aria-describedby="au-wins-h"><legend class="rs-label">Posting windows</legend>
+          <p class="rs-small" id="au-wins-h">When automation may set a Short to go public, in your time zone (${z}). It uses the next free one.</p>
+          ${raw(wins.length ? html`<ul class="au-list au-winlist">${wins.map(w => { const i = a.windows.findIndex(x => x.day === w.day && x.hour === w.hour);
+            return raw(html`<li><span>${windowWords(w)}</span><button type="button" class="btn btn-quiet rs-sm" data-au-delwin="${i}" data-k="au-delwin-${w.day}-${w.hour}" aria-label="Remove the window ${windowWords(w)}">Remove</button></li>`); })}</ul>`
+            : html`<p class="rs-small au-none">No windows yet.</p>`)}
+          <div class="au-add">
+            <label for="au-day" class="sr-only">Day</label><select id="au-day" name="day" data-k="au-day">${raw(DAY_ORDER.map(n => opt(n, DAY_NAMES[n] + 's', n === auNew.day)).join(''))}</select>
+            <label for="au-hour" class="sr-only">Time</label><select id="au-hour" name="hour" data-k="au-hour">${raw(Array.from({ length: 24 }, (_, h) => opt(h, 'at ' + hourWords(h), h === auNew.hour)).join(''))}</select>
+            <button type="button" class="btn btn-ghost rs-sm" data-au-addwin data-k="au-addwin"${a.windows.length >= 21 ? ' disabled' : ''}>Add this window</button>
+          </div>
+        </fieldset>
+        <label for="au-maxrun">At most each time it runs</label>
+        <select id="au-maxrun" name="maxPerRun" data-k="au-maxrun">${raw([1, 2, 3].map(n => opt(n, `${n} ${n === 1 ? 'upload' : 'uploads'}`, n === a.maxPerRun)).join(''))}</select>
+        <fieldset class="au-spend" aria-describedby="au-spend-h"><legend class="rs-label">Spend limits</legend>
+          <p class="rs-small" id="au-spend-h">Used when RICHARD makes takes on his own (not switched on yet). Nothing is spent now.${fieldValue(d.profile, 'budget') ? ` Your budget answer: “${fieldValue(d.profile, 'budget')}”.` : ''}</p>
+          <div class="au-two"><div><label for="au-spendrun">Per run</label><select id="au-spendrun" name="spendPerRunMax" data-k="au-spendrun">${raw(spendSel('run', SPEND_RUN, a.spendPerRunMax))}</select></div>
+            <div><label for="au-spendmonth">Per month</label><select id="au-spendmonth" name="spendPerMonthMax" data-k="au-spendmonth">${raw(spendSel('month', SPEND_MONTH, a.spendPerMonthMax))}</select></div></div>
+        </fieldset>
+      </form>
+      <div class="rs-conn au-ask">
+        <h3>Ask me first</h3>
+        <p class="rs-small" style="margin-top:0">When one of these applies, automation stops and waits for you. Two you can switch:</p>
+        <label class="au-check"><input type="checkbox" name="firstOnPlatform" data-au-ask="firstOnPlatform" data-k="au-ask-first"${a.askBefore.firstOnPlatform ? ' checked' : ''}><span><strong>The first upload to a platform</strong><span class="rs-small">The first time automation would send to YouTube Shorts, it asks you instead.</span></span></label>
+        <label class="au-check"><input type="checkbox" name="anyLookAt" data-au-ask="anyLookAt" data-k="au-ask-look"${a.askBefore.anyLookAt ? ' checked' : ''}><span><strong>Any take with a “Look at this” check</strong><span class="rs-small">A take whose final checks or review have a “Look at this” note waits for you.</span></span></label>
+        <p class="rs-small">Always asks you first, and locked (these cannot be switched off):</p>
+        <ul class="au-locked">${['Every take needs your approval', 'Anything public right away', 'A change of channel', 'Policy or rights items, and sign-in problems', 'TikTok: every post'].map(x => raw(html`<li><span>${x}</span><span class="chip chip-idle"><i aria-hidden="true"></i>Locked</span></li>`))}</ul>
+      </div>
+      ${raw(standingHtml(d))}
+      ${raw(practiceHtml(d))}
+    </div>`;
+}
+/** R34: standing answers to YouTube's three questions, for uploads automation sets up. His explicit choice; "Ask me each time"
+ *  (the default) leaves the question open, so the upload waits for him on Publishing. */
+function standingHtml(d) {
+  const st = d.automation.standing || {}, opt = (v, label, sel) => `<option value="${v}"${sel ? ' selected' : ''}>${esc(label)}</option>`;
+  const val = (x) => x === true ? 'yes' : x === false ? 'no' : 'ask';
+  return html`<form class="rs-conn rs-form au-stand" data-au-stand novalidate aria-labelledby="au-stand-h">
+    <h3 id="au-stand-h">YouTube's three questions</h3>
+    <p class="rs-small" style="margin:0">YouTube asks these for every upload, and Tubeline sends your answer each time. It never answers them for you. Standing answers you pick here go only with uploads automation sets up, fill only a question that upload has no answer to yet, and are written in that upload's record. An upload you set up yourself is answered on Publishing.</p>
+    ${STAND.map(([k, w]) => raw(html`<div class="au-field"><label for="au-st-${k}">${w}</label>
+      <select id="au-st-${k}" name="${k}" data-k="au-st-${k}">${raw(opt('ask', 'Ask me each time', val(st[k]) === 'ask') + opt('no', 'No', val(st[k]) === 'no') + opt('yes', 'Yes', val(st[k]) === 'yes'))}</select></div>`))}
+    <p class="rs-small" style="margin:0">${st.at ? `You last changed these ${when(st.at, d)}.` : 'Not set: every automated upload waits for your three answers on Publishing.'} Altered or synthetic content: YouTube asks you to say so when a realistic scene was made or changed, for example with AI.</p>
+  </form>`;
+}
+/** R34, demo: a practice copy of the example project, so the flow can be tried again (automation included) without a reset. */
+function practiceHtml(d) {
+  if (d.mode !== MODE.DEMO) return '';
+  const src = d.videos.find(v => v.seed && !v.copyOf); if (!src) return '';
+  const copies = d.videos.filter(v => v.copyOf === src.id), open = copies.find(v => !(v.variants || []).length), left = 3 - copies.length;
+  /* R38: what the example project's YouTube Shorts upload really is now, from the engine's one record (publish-demo.js
+   * platformRecord): "once the example project went out" was said before anything of it had been sent */
+  const yt = PUB.platformRecord(d, src.id).entries.filter(e => e.platform === 'youtube' && e.status !== 'cancelled');
+  const out = yt.filter(e => e.onPlatform || e.going), last = yt[yt.length - 1], now = !yt.length
+    ? 'The example project has no YouTube Shorts upload yet, so automation can still pick it up once you approve one of its takes (with automation on). A practice copy lets you try the whole flow again afterwards.'
+    : `The example project already has a YouTube Shorts upload ${out.length ? (out.some(e => e.onPlatform) ? 'on YouTube' : 'being sent now')
+      : last.status === 'failed' ? 'that was sent and failed (see Publishing)' : last.status === 'missed' ? 'whose time passed with nothing sent (see Publishing)' : 'set up (its review on Publishing)'}, so automation has nothing new to take there.`;
+  /* "again" only once something of the example was really sent (confirmed), never for a review that is only open */
+  const tried = yt.some(e => e.job?.confirmedAt);
+  return html`<div class="rs-conn au-practice" data-k="au-practice-card">
+    <h3>${tried ? 'Try it again with a practice copy (demo)' : 'Practice copies of the example (demo)'}</h3>
+    <p class="rs-small" style="margin:0">Automation only picks up a video that has no YouTube Shorts upload set up yet. ${now} A practice copy is a new draft of “${src.title}” with the same example scripts: make its three takes in Studio, approve one, and automation takes it from there by your rules${({ paused: ' (resume automation first: a take you approve while it is paused stays yours to send)', off: ' (once you turn automation on)' })[PUB.automationStatus(d).state] || ''}. Nothing is charged, and nothing leaves this browser.</p>
+    <div class="rs-row">${raw(open ? html`<a class="btn btn-ghost rs-sm" href="#/studio/${open.id}" data-k="au-practice-open">Open ${open.title}</a>`
+      : left > 0 ? html`<button type="button" class="btn btn-ghost rs-sm" data-au-copy data-k="au-copy">Make a practice copy</button>` : '')}</div>
+    <p class="rs-small" style="margin:0">${copies.length ? `${copies.length} of 3 practice copies made.` : 'Up to 3 practice copies.'}${left <= 0 && !open ? ' To try again after that, reset the demo data below.' : ''}</p>
+  </div>`;
+}
+/** Wire the section (called once per paint). */
+function wireAutomation(sec, { store, toast }) {
+  const A = store.ACTIONS, f = $('[data-au-form]', sec);
+  if (!f) return;
+  f.addEventListener('change', (e) => {
+    const t = e.target, a = store.get().automation;
+    if (t.name === 'day' || t.name === 'hour') { auNew[t.name] = Number(t.value); return; }   // the window being added: saved with Add this window
+    if (['perWeek', 'maxPerRun', 'spendPerRunMax', 'spendPerMonthMax'].includes(t.name)) {
+      const n = Number(t.value); if (n === a[t.name]) return;
+      A.setAutomation({ [t.name]: n }, 'owner');
+      toast(`Saved: ${({ perWeek: `at most ${capShorts(n)}`, maxPerRun: `at most ${n} each time it runs`, spendPerRunMax: `spend limit per run ${dollars(n).toLowerCase()}`, spendPerMonthMax: `spend limit per month ${dollars(n).toLowerCase()}` })[t.name]}.`, { kind: 'ok' });
+    }
+  });
+  $('[data-au-stand]', sec)?.addEventListener('change', (e) => {
+    const t = e.target, k = t.name; if (!STAND.some(([x]) => x === k)) return;
+    const v = t.value === 'yes' ? true : t.value === 'no' ? false : null, was = store.get().automation.standing?.[k] ?? null; if (v === was) return;
+    A.setAutomation({ standing: { [k]: v } }, 'owner');
+    toast(`Saved: ${STAND.find(([x]) => x === k)[1].toLowerCase()}: ${standWord(v).toLowerCase()}, for uploads automation sets up.`, { kind: 'ok' });
+  });
+  $('[data-au-stand]', sec)?.addEventListener('submit', (e) => e.preventDefault());
+  sec.querySelectorAll('[data-au-ask]').forEach(c => c.addEventListener('change', () => {
+    const k = c.dataset.auAsk, what = k === 'firstOnPlatform' ? 'the first upload to a platform' : 'a take with a “Look at this” check';
+    /* R40: the activity list named only "“Ask me first” rules": the store's line cannot say which rule changed, so this one does,
+     * right after it, with what the rule now does (Overview shows the two as this one row) */
+    const ASK_LINE = { firstOnPlatform: { on: 'Switched on “Ask me first” for the first upload to a platform: automation\'s first YouTube Shorts upload waits for you to send it',
+        off: 'Switched off “Ask me first” for the first upload to a platform: automation may send its first YouTube Shorts upload without asking you' },
+      anyLookAt: { on: 'Switched on “Ask me first” for any take with a “Look at this” check: such a take waits for you to send it',
+        off: 'Switched off “Ask me first” for any take with a “Look at this” check: automation may send such a take without asking you' } };
+    const save = (on) => { const why = A.setAutomation({ askBefore: { [k]: on } }, 'owner');
+      if (!why) A.logAudit('owner', 'automation.ask', k, ASK_LINE[k][on ? 'on' : 'off'], '#/settings/automation');
+      toast(why || `Saved: ${what} ${on ? 'asks you first' : 'no longer asks you first'}.`, { kind: why ? 'warn' : 'ok' }); };
+    if (c.checked) { save(true); return; }
+    /* R32: switching an "Ask me first" rule off lets automation send more by itself, so it is asked first, with what changes.
+     * The box stays ticked until he says so; Escape (the dialog's first action) keeps asking. */
+    c.checked = true;
+    /* R39: what the change releases is the engine's own decision on the uploads really waiting, read as automation runs (paused:
+     * as Resume leaves it), each take named with when it goes public (publish-demo.js ruleChangeSends); never written here */
+    const d0 = store.get(), s0 = PUB.automationStatus(d0), on = s0.state === 'on', ch = PUB.ruleChangeSends(d0, { askBefore: { [k]: false } });
+    const lines = (rows) => html`<ul class="au-dlg-list">${rows.map(r => raw(html`<li>${r.words}</li>`))}</ul>`;
+    const goHtml = (ch.sends.length ? html`<p><strong>Then automation sends ${ch.sends.length === 1 ? 'this upload' : `these ${ch.sends.length} uploads`} without asking you:</strong></p>${raw(lines(ch.sends))}` : '')
+      + (ch.later.length ? html`<p><strong>${ch.later.length === 1 ? 'This upload no longer waits' : `These ${ch.later.length} uploads no longer wait`} for you to send ${ch.later.length === 1 ? 'it' : 'them'}:</strong></p>${raw(lines(ch.later))}` : '')
+      || html`<p>${ch.none}</p>`;
+    const does = k === 'firstOnPlatform'
+      ? 'Automation may then send its first YouTube Shorts upload by itself, without asking you: when nothing in its review needs you, it uploads the take as Private and sets it to go public at your next free posting window.'
+      : 'Automation may then upload a take whose “Look at this” notes are still open, without asking you: as Private, set to go public at your next free posting window. The notes go out as they are.';
+    confirmDialog({ title: 'Stop asking you first?', body: html`<p>${does}</p>${raw(goHtml)}<p class="small muted">${on ? 'Automation is on now, so this applies from its next run.' : s0.state === 'paused' ? 'Automation is paused now, so this applies once you resume it.' : `Automation is ${s0.word.toLowerCase()} now, so this applies once it is on and running.`} It never makes anything public right away, and never posts to TikTok. You can tick this again at any time.</p>`,
+      actions: [{ label: 'Keep asking me', run: () => setTimeout(() => c.focus?.(), 0) }, { label: 'Stop asking', primary: true, run: () => save(false) }] });
+  }));
+}
+/* ---- R36: the dialogs say what the engine's one answer says (publish-demo.js automationStatus / automationPlanFor), worked out
+ * for the workspace as it would be after the change, never written by hand ---- */
+/** The workspace as it would be after an automation change (a resume is written in the activity list, as the store writes it). */
+function auAfter(d, patch, event = '') {
+  const a = d.automation, now = new Date().toISOString();
+  const aut = { ...a, ...patch, askBefore: { ...a.askBefore, ...(patch.askBefore || {}) } };
+  return { ...d, automation: aut, audit: event ? [...(d.audit || []), { action: event, at: now, actor: 'owner', target: 'workspace', detail: '' }] : d.audit };
+}
+/* R37: a row is named as the Automation cards name it (project, with the YouTube title beside it when it differs: practice
+ * copies share a title) */
+/* R38: a row whose reason is a whole sentence ("Automation is paused, …") is set off from its name with a full stop, so the two
+ * never read as one run-on line ("take B, version 1 Automation is paused"); "goes public …" still follows its name */
+const auItems = (rows) => html`<ul class="au-dlg-list">${rows.map(r => raw(html`<li><strong>${r.name || `“${r.title}”`}</strong>${/^[A-Z]/.test(String(r.words || '')) ? '. ' : ' '}${r.words}</li>`))}</ul>`;
+/* R38: a row of automationStatus (waiting, skipped, resumes), named as the Automation cards name it (project, YouTube title when
+ * it differs, and the take and version), with the plan's own sentence */
+const auRow = (d, x) => { const j = x.jobId ? (d.publishJobs || []).find(o => o.id === x.jobId) : null, v = (d.videos || []).find(o => o.id === x.videoId);
+  const t = !j && v ? (v.variants || []).find(o => o.id === v.approvedVariantId) : null, tk = j ? jobTakeWords(d, j) : t ? `take ${t.label}, version ${t.version}` : '';
+  return { title: x.title, name: `${x.name || `“${x.title}”`}${tk ? `, ${tk}` : ''}`, words: x.reason }; };
+/* R39: a take he approved while automation was paused (publish-demo.js approvalsWhilePaused gives its project, take and version),
+ * named as the paused card and "Left to you" name a row: the project, the YouTube title beside it when it differs (rowName), then
+ * the take and version. It named only the project ("… (practice copy 3)"), so two copies read alike. The title is the one its
+ * YouTube upload was set up with, else the take's own while it is still that version. */
+const auPausedRow = (d, x) => { const v = (d.videos || []).find(o => o.id === x.videoId), t = (v?.variants || []).find(o => o.label === x.label);
+  const j = t ? (d.publishJobs || []).filter(o => o.videoId === x.videoId && o.platform === 'youtube' && o.variantId === t.id && o.version === x.version).pop() : null;
+  const title = j?.title || (t && t.version === x.version ? t.title : '') || x.project;
+  return { title, name: `${PUB.rowName(x.project, title)}, take ${x.label}, version ${x.version}`, words: x.words }; };
+const auSched = (st, d) => st.scheduled.map(x => { const j = (d?.publishJobs || []).find(o => o.id === x.jobId), tk = j ? jobTakeWords(d, j) : '';
+  return { title: x.title, name: `${x.name || `“${x.title}”`}${tk ? `, ${tk}` : ''}`, words: `goes public ${x.at} · ${x.whoLine}.` }; });
+/* R40: each upload automation already set up itself and still holds (its own open YouTube Shorts review, not sent yet), named
+ * as the other rows (project, title, take and version), with what it waits for now: the engine's own sentence (automationPlanFor)
+ * when that upload is the one it acts on, else that it waits for him. The Pause dialog says what pausing does to each. */
+/* R40 (Pause): with `paused` (the workspace as pausing leaves it), each row says what pausing does to that take, in the engine's own
+ * words for a paused automation (automationPlanFor's resume: "When you resume it, automation carries on with take B, version 1 but
+ * does not upload it yet. Automation is waiting for you: …"), so he can tell from the dialog what happens to the take it holds. */
+const auHeld = (d, paused = null) => (d.publishJobs || []).filter(j => j.auto && j.platform === 'youtube' && ['review', 'ready', 'held'].includes(j.status) && !j.confirmedAt).map(j => {
+  const v = (d.videos || []).find(o => o.id === j.videoId), p = PUB.automationPlanFor(d, j.videoId), ti = j.title || v?.title || '';
+  const mine = p.jobId === j.id && p.words, pp = mine && paused ? PUB.automationPlanFor(paused, j.videoId) : null;
+  const words = !mine ? 'It waits for you on Publishing: it is not the take you approved last, so automation does not send it.'
+    : pp && pp.jobId === j.id && pp.resume ? pp.resume : p.words;
+  return { title: ti, name: `${PUB.rowName(v?.title || '', ti)}, ${jobTakeWords(d, j)}`, words }; });
+/** Buttons of the Automation section (from the page's one click handler). Returns true when it handled the click. */
+function automationClick(b, el, ctx) {
+  const { store, toast } = ctx, A = store.ACTIONS, d = store.get(), a = d.automation, z = zoneWords(d), demo = d.mode === MODE.DEMO;
+  const back = (k) => setTimeout(() => (el.querySelector(`[data-k="${k}"]`) || el.querySelector('#rs-automation'))?.focus({ preventScroll: false }), 0);
+  if (b.dataset.auGoto) { const t = el.querySelector(`[data-k="${b.dataset.auGoto}"]`); if (t) { t.scrollIntoView({ block: 'center' }); t.focus({ preventScroll: true }); } return true; }
+  if (b.matches('[data-au-addwin]')) {
+    const w = { day: auNew.day, hour: auNew.hour };
+    if (a.windows.some(x => x.day === w.day && x.hour === w.hour)) { toast(`${windowWords(w)} is already a window.`); return true; }
+    A.setAutomation({ windows: [...a.windows, w] }, 'owner'); toast(`Added: ${windowWords(w)}.`, { kind: 'ok' }); back('au-addwin'); return true;
+  }
+  if (b.dataset.auDelwin != null) {
+    const i = Number(b.dataset.auDelwin), w = a.windows[i]; if (!w) return true;
+    A.setAutomation({ windows: a.windows.filter((_, j) => j !== i) }, 'owner'); toast(`Removed: ${windowWords(w)}.`, { kind: 'ok' }); back('au-day'); return true;
+  }
+  if (b.matches('[data-au-on]')) {
+    const miss = auMissing(d);
+    if (miss.length) { auErr = 'missing'; const y0 = scrollY; render(el, { ...ctx, _painted: true }); scrollTo(0, y0); el.querySelector('#au-err')?.scrollIntoView({ block: 'nearest' }); back('au-on'); return true; }
+    auErr = '';
+    const y = d.connections.youtube, onDoc = auAfter(d, { enabled: true, paused: false, optedInAt: new Date().toISOString(), channelId: y.channelId }, 'automation.on'), onSt = PUB.automationStatus(onDoc);
+    /* R39: the takes already approved that it will not pick up (approved before it is turned on, or with an upload already set up),
+     * and the uploads of its own it would wait on, with the engine's own decision for each (automationStatus on the workspace as
+     * turning it on leaves it), named and worded as the Automation card names them once it is on. The card said so only after. */
+    const onLists = (onSt.waiting.length ? html`<p><strong>Waiting for you (${onSt.waiting.length}):</strong></p>${raw(auItems(onSt.waiting.map(x => auRow(onDoc, x))))}` : '')
+      + (onSt.skipped.length ? html`<p><strong>Approved, and left to you (${onSt.skipped.length}):</strong></p>${raw(auItems(onSt.skipped.map(x => auRow(onDoc, x))))}` : '');
+    confirmDialog({ title: 'Turn automation on?', body: html`<p>For <strong>${y.account}</strong>, YouTube Shorts only. You can pause it or turn it off at any time in Settings.</p>
+        <h3 class="au-dlg-h">What it will do</h3><ul class="au-dlg-list">${auDoes(d, { dialog: true }).map(x => raw(html`<li>${x}</li>`))}</ul>
+        <h3 class="au-dlg-h">Rules that apply from the start</h3><ul class="au-dlg-list">${onSt.rules.map(x => raw(html`<li>${x}</li>`))}<li>${spendWords(d)}</li></ul>
+        ${raw(onSt.nextWords ? html`<p class="small">${onSt.nextWords}</p>${raw(weekLine(onDoc))}` : onSt.state === 'stopped' ? html`<p class="small"><strong>${onSt.headline}</strong></p>` : '')}
+        ${raw(onLists ? html`<h3 class="au-dlg-h">Takes you already approved</h3>${raw(onLists)}` : '')}
+        <h3 class="au-dlg-h">What it will never do</h3><ul class="au-dlg-list">${auNever(d).map(x => raw(html`<li>${x}</li>`))}</ul>
+        <p class="small">You can change the “Ask me first” rules, your standing answers and the spend limits at any time, here in Settings, Automation.</p>
+        <p class="small muted">${demo ? 'Demo: it is simulated, nothing leaves this browser, and it runs only while this page is open.' : 'It runs only while your PC is on.'}</p>`,
+      actions: [{ label: 'Keep it off' }, { label: 'Turn automation on', primary: true, run: () => {
+        const why = A.setAutomation({ enabled: true, channelId: store.get().connections.youtube.channelId }, 'owner');
+        toast(why || 'Automation is on. It is in your activity list.', { kind: why ? 'warn' : 'ok' }); back(why ? 'au-on' : 'au-pause'); } }] });
+    return true;
+  }
+  if (b.matches('[data-au-off]')) {
+    const st = PUB.automationStatus(d), n = st.scheduled.length;
+    confirmDialog({ title: 'Turn automation off?', body: html`<p>Tubeline stops starting reviews and scheduling uploads on its own. Every upload waits for you to confirm it on Publishing.</p>
+        ${raw(n ? html`<p><strong>${PUB.scheduledWords(d).replace(/:.*$/, '.')}</strong></p>${raw(auItems(auSched(st, d)))}` : '')}`,
+      actions: [{ label: 'Keep it on' }, { label: 'Turn automation off', primary: true, run: () => { A.setAutomation({ enabled: false }, 'owner'); toast('Automation is off.', { kind: 'ok' }); back('au-on'); } }] });
+    return true;
+  }
+  if (b.matches('[data-au-pause]')) {
+    const st = PUB.automationStatus(d), n = st.scheduled.length, pw = PUB.pauseWords(d);
+    /* R40: the upload automation already set up and holds (its own review, not sent) is named first, with what pausing does to it;
+     * the Resume and "Stop asking you first?" dialogs name it, and this one did not */
+    const held = auHeld(d, auAfter(d, { paused: true, pausedAt: new Date().toISOString(), pausedReason: '' }, 'automation.pause'));
+    /* an upload still being sent is not stopped by pausing: said, in the engine's words (pauseWords), never left out */
+    const going = pw.sending?.length ? (n ? pw.line.slice(pw.line.indexOf('.') + 1).trim() : pw.line) : '';
+    const dl = confirmDialog({ title: 'Pause automation?', body: html`<p>It stops all new automated work at once: nothing new is staged or scheduled until you resume it. A take you approve while it is paused stays yours to send, also after you resume it.</p>
+        ${raw(held.length ? html`<p><strong>${held.length === 1 ? 'The upload automation already set up and is holding (not sent)' : `${held.length} uploads automation already set up and is holding (not sent)`}:</strong></p>${raw(auItems(held))}<p>Pausing keeps ${held.length === 1 ? 'it' : 'each one'} as it is: automation sends nothing until you resume it, and you can still review and send ${held.length === 1 ? 'it' : 'them'} yourself on Publishing.</p>` : '')}
+        ${raw(n ? html`<p><strong>${PUB.scheduledWords(d).replace(/:.*$/, ':')}</strong></p>${raw(auItems(auSched(st, d)))}<p class="small">After you pause, ${n === 1 ? 'it is listed here with' : 'they are listed here, each with'} a Keep it private button.</p>` : going ? '' : '<p>Nothing is scheduled on YouTube right now.</p>')}
+        ${raw(going ? html`<p>${going}</p>` : '')}
+        <label class="au-dlg-label" for="au-reason">Why (optional, for your activity list)</label><input class="input" id="au-reason" maxlength="200" autocomplete="off">`,
+      actions: [{ label: 'Not now' }, { label: 'Pause automation', primary: true, run: () => { const r = dl?.querySelector('#au-reason')?.value.trim() || '';
+        A.pauseAutomation(r, 'owner'); toast('Automation is paused.', { kind: 'ok' }); back('au-resume'); } }] });
+    return true;
+  }
+  if (b.matches('[data-au-resume]')) {
+    /* R36: worked out for the workspace as it would be after resuming: what it then does, and every take approved while it was
+     * paused, which stays his to send (automationPlanFor's own reason) */
+    const after = auAfter(d, { paused: false }, 'automation.resume'), st = PUB.automationStatus(after), st0 = PUB.automationStatus(d);
+    /* R37: every take he approved during this pause, from the activity list (publish-demo.js approvalsWhilePaused): one he already
+     * sent by hand is said as sent, never left out, so the dialog never says he approved none when he did */
+    const wp = PUB.approvalsWhilePaused(d);
+    /* R38: exactly the takes Resume hands to automation, and the ones it leaves to him, from the engine's one decision while paused
+     * (automationStatus: resumes, skipped), each with the sentence the paused card, Overview, the review screen and Studio show.
+     * Never a promise the rule will not keep: a take approved before automation was turned on is left to him, and said so. */
+    const inWp = new Set(wp.rows.map(x => x.videoId)), left = st0.skipped.filter(x => !inWp.has(x.videoId));
+    confirmDialog({ title: 'Resume automation?', body: html`<p>${st.headline}</p>${raw(st.nextWords ? html`<p>${st.nextWords}</p>${raw(weekLine(after))}` : '')}
+        ${raw(st0.resumes.length ? html`<p><strong>When you resume it, automation picks up ${st0.resumes.length === 1 ? 'this take' : `these ${st0.resumes.length} takes`}:</strong></p>${raw(auItems(st0.resumes.map(x => ({ ...auRow(d, x), words: x.resume || x.reason }))))}` : html`<p>Nothing is picked up when you resume it: no approved take is waiting for automation.</p>`)}
+        ${raw(wp.rows.length ? html`<p><strong>${wp.head}</strong></p>${raw(auItems(wp.rows.map(x => auPausedRow(d, x))))}` : html`<p>${wp.none || 'You have approved no take since you paused automation.'}</p>`)}
+        ${raw(left.length ? html`<p><strong>Left to you, also after you resume it (${left.length}):</strong></p>${raw(auItems(left.map(x => auRow(d, x))))}` : '')}
+        ${raw(st.scheduled.length ? html`<p class="small">${PUB.scheduledWords(after)}</p>` : '')}
+        <p>It still never makes anything public right away and never posts to TikTok.</p>`,
+      actions: [{ label: 'Stay paused' }, { label: 'Resume automation', primary: true, run: () => { A.resumeAutomation('owner'); toast('Automation is on again.', { kind: 'ok' }); back('au-pause'); } }] });
+    return true;
+  }
+  if (b.matches('[data-au-copy]')) {
+    const id = A.copyExample?.('owner');
+    if (!id) { toast('A practice copy could not be made: there is no example project, or 3 copies exist already.', { kind: 'warn' }); return true; }
+    const v = store.get().videos.find(x => x.id === id);
+    toast(`Made “${v?.title || 'a practice copy'}”. Make its three takes in Studio.`, { kind: 'ok' }); ctx.go('#/studio/' + id); return true;
+  }
+  if (b.dataset.auKeep) {
+    const j = d.publishJobs.find(x => x.id === b.dataset.auKeep); if (!j) return true;
+    const v = d.videos.find(x => x.id === j.videoId), T = j.title || v?.title || '';
+    /* R36: "Demo record" only for the demo's own made-up records (platformRecord's who); his own upload in the demo is simulated */
+    const who = PUB.platformRecord(d, j.videoId).entries.find(e => e.jobId === j.id)?.who || '';
+    const demoLine = who === 'demo' ? 'Demo record, made up for the demo: nothing is really on YouTube, and nothing leaves this browser.'
+      : j.demo || demo ? 'Demo: simulated. Nothing is really on YouTube, and nothing leaves this browser.' : '';
+    /* R37: named as its row is (project, the YouTube title when it differs, and the take and version): practice copies share a title */
+    const tk = jobTakeWords(d, j), named = `${v ? PUB.rowName(v.title, T) : `“${T}”`}${tk ? `, ${tk}` : ''}`;
+    confirmDialog({ title: `Keep “${T}” private?`, body: html`<p><strong>${named}</strong></p><p>YouTube will not make it public at ${when(j.publishAt, d)} (${z} time). It stays Private on ${j.account || d.connections.youtube.account}: only you can see it, in YouTube Studio.</p>${raw(demoLine ? html`<p class="small muted">${demoLine}</p>` : '')}`,
+      actions: [{ label: 'Leave it scheduled' }, { label: 'Keep it private', primary: true, run: () => { const why = A.cancelJob(j.id, 'owner'); toast(why || `“${T}” stays private. It is in your activity list.`, { kind: why ? 'warn' : 'ok' }); back('au-resume'); } }] });
+    return true;
+  }
+  return false;
+}
+
+/** R34: "Disconnect …?" with what it changes. Escape (the first action) keeps it connected. */
+function disconnectDialog(b, ctx) {
+  const { store, toast } = ctx, d = store.get(), p = b.dataset.verify === 'no' ? 'youtube' : b.dataset.p, name = ({ youtube: 'YouTube', tiktok: 'TikTok', elevenlabs: 'ElevenLabs' })[p] || p;
+  const c = d.connections[p] || {}, demo = d.mode === MODE.DEMO, not = b.dataset.verify === 'no';
+  const vid = (j) => d.videos.find(x => x.id === j.videoId);
+  /* R36: the releases already booked on YouTube, from the engine's one answer (automationStatus), with who set each up in its
+   * words: "scheduled by you", "scheduled by Tubeline (automation)", or "demo record" only for the demo's own made-up records.
+   * (Every job in the demo carries demo: true, so that flag called his own Moon upload a demo record.) Only ones YouTube has:
+   * an upload still being sent is not "already scheduled on YouTube". */
+  const sched = p === 'youtube' ? PUB.automationStatus(d).scheduled.filter(x => x.status === 'scheduled') : [];
+  const open = d.publishJobs.filter(j => (j.platform || 'youtube') === p && ['review', 'ready', 'held'].includes(j.status) && vid(j)).length;
+  const a = d.automation, autoOn = p === 'youtube' && a.enabled && !a.paused;
+  const lines = [];
+  if (sched.length) lines.push(html`<p><strong>${sched.length === 1 ? '1 upload is' : `${sched.length} uploads are`} already scheduled on YouTube and will still go public:</strong> YouTube does that by itself. While YouTube is disconnected, Tubeline cannot keep ${sched.length === 1 ? 'it' : 'them'} private for you.</p>
+    ${raw(auItems(auSched({ scheduled: sched }, d)))}
+    <p class="small">To stop one, keep it private on Publishing first, then disconnect.</p>`);
+  if (open) lines.push(html`<p>${open === 1 ? '1 upload' : `${open} uploads`} not sent yet ${open === 1 ? 'waits' : 'wait'} until you connect ${name} again.</p>`);
+  if (autoOn) lines.push(html`<p>Automation stays on but cannot send anything until YouTube is connected again.</p>`);
+  if (p === 'youtube') lines.push(html`<p>Your channel numbers on Live and Overview stop refreshing.${c.verifiedChannelId ? ' When you connect again, you confirm the channel again.' : ''}</p>`);
+  if (p === 'tiktok') lines.push(html`<p>Posting from your phone still works without it.</p>`);
+  if (!lines.length) lines.push(html`<p>Nothing in your workspace waits on ${name} right now.</p>`);
+  confirmDialog({ title: not ? `Is ${c.account || 'this'} not your channel? Disconnect YouTube?` : `Disconnect ${name}?`,
+    body: html`${raw(lines.join(''))}<p class="small muted">${demo ? 'Demo: nothing leaves this browser, and no account is touched.' : 'You can connect it again at any time in Settings, Connections.'}</p>`,
+    actions: [{ label: 'Keep it connected', run: () => setTimeout(() => b.isConnected && b.focus(), 0) },
+      { label: `Disconnect ${name}`, primary: true, run: () => { disconnect(store, p);
+        toast(not ? 'Disconnected YouTube. Connect again and pick the right channel on Google\'s screen.' : `Disconnected ${name}${demo ? ' (demo)' : ''}.${sched.length ? ` ${sched.length === 1 ? 'Its scheduled upload still goes' : 'Scheduled uploads still go'} public at ${sched.length === 1 ? 'its time' : 'their times'}.` : ''}`, { kind: 'ok' });
+        setTimeout(() => document.querySelector(`[data-provider="${p}"] [data-conn="connect"]`)?.focus(), 0); } }] });
+}
+
 /* ---------- confirmations ----------
  * R24: ui.dialog now runs the chosen action the moment its button is pressed (on submit), exactly once, after the dialog is
  * closed and gone, so the R23 workaround here (its own submit handler) is gone. Cancel / Keep it only close it; Escape too. */
-const confirmDialog = ({ title, body, actions = [] }) => dialog({ title, body, actions });
+/* R40: "Turn automation on?" opened scrolled to the bottom, its heading out of view: the browser puts the focus on the first button
+ * (the safe one, at the foot) and scrolled the whole dialog down to it. Now the heading and the buttons stay in view and only the
+ * body scrolls (app.css .au-dlg); it opens at its first line. A body taller than its box takes the focus instead of the button (a
+ * named region, so the arrow keys read on and Tab goes to the buttons); one that fits keeps the browser's own first focus. Escape
+ * still runs the first action, the safe one. */
+const confirmDialog = ({ title, body, actions = [] }) => {
+  const d = dialog({ title, body, actions }); if (!d) return d;
+  d.classList.add('au-dlg');
+  const b = d.querySelector('.dlg-body'); if (!b) return d;
+  const fit = () => {
+    if (!b.isConnected) return;
+    const over = b.scrollHeight > b.clientHeight + 4;
+    b.classList.toggle('is-over', over); b.classList.toggle('is-end', !over || b.scrollTop + b.clientHeight >= b.scrollHeight - 4);
+    if (over && !b.hasAttribute('tabindex')) {
+      b.tabIndex = 0; b.setAttribute('role', 'region');
+      b.setAttribute('aria-label', `${title}: details. Use the arrow keys to read on; Tab goes to the buttons.`);
+      if (d.contains(document.activeElement) && document.activeElement !== b) b.focus({ preventScroll: true });
+    }
+    b.scrollTop = 0;
+  };
+  b.addEventListener('scroll', () => b.classList.toggle('is-end', b.scrollTop + b.clientHeight >= b.scrollHeight - 4), { passive: true });
+  fit(); requestAnimationFrame(fit);
+  return d;
+};
 
 /* ---------- Reset demo data: a fresh start for the data AND for this tab ----------
  * Pages keep viewing state for this tab outside the workspace data: Studio's selected take, the player's "Picked up at 0:43"
@@ -225,7 +695,7 @@ function render(el, ctx) {
         <h3>${esc(f.label)}</h3><p class="rs-small">${esc(whyFor(f.k))}</p><p class="rs-msg rs-draft" data-draft-note role="status" hidden></p>${fieldInputs(f.k, p)}
         <p class="rs-msg rs-warn" id="rs-err-${f.k}" data-field-err role="alert"${fieldErr?.k === f.k ? '' : ' hidden'}>${fieldErr?.k === f.k ? esc(fieldErr.text) : ''}</p>
         <div class="rs-row"><button class="btn btn-primary rs-sm" type="submit" data-k="save">Save</button><button class="btn btn-ghost rs-sm" type="button" data-cancel data-k="cancel">Cancel</button></div></form></li>`;
-    return `<li class="rs-sum-row"><div><h3>${esc(f.label)}</h3><p class="rs-val">${missing.has(f.k) || !val ? `<em>${d.setup.skipped.includes(f.k) ? 'Skipped' : 'Not answered'}</em>` : esc(val)}</p>${usedInHtml(f.k)}${hasRealDraft(d, f.k) ? '<p class="rs-small rs-draft-hint"><strong>Not saved yet:</strong> you started changing this answer. Press Edit to finish or discard it.</p>' : ''}</div>
+    return `<li class="rs-sum-row"><div><h3>${esc(f.label)}</h3><p class="rs-val">${answerHtml(d, f.k, missing)}</p>${usedInHtml(f.k)}${hasRealDraft(d, f.k) ? '<p class="rs-small rs-draft-hint"><strong>Not saved yet:</strong> you started changing this answer. Press Edit to finish or discard it.</p>' : ''}</div>
       <button type="button" class="btn btn-ghost rs-sm" data-edit="${f.k}" data-k="edit-${f.k}" aria-label="Edit ${esc(f.label)}">Edit</button></li>`;
   }).join('');
 
@@ -235,7 +705,7 @@ function render(el, ctx) {
     <div class="page-head"><div><div class="eyebrow">Settings</div><h1 id="rs-settings-h">Your workspace settings</h1>
       <p class="muted">${demo ? 'Demo workspace: everything here stays in this browser.' : 'Private beta: saved to your account.'} <a href="#/privacy">Privacy</a></p></div>${raw(demo ? demoBadge() : '')}</div>
 
-    <nav class="rs-toc" aria-label="On this page"><a href="#/settings/answers">Your answers</a><a href="#/settings/connections">Connections</a><a href="#/settings/voice">Voice</a><a href="#/settings/learning">What RICHARD learned</a><a href="#/settings/workspace">Workspace</a></nav>
+    <nav class="rs-toc" aria-label="On this page"><a href="#/settings/answers">Your answers</a><a href="#/settings/connections">Connections</a><a href="#/settings/automation">Automation</a><a href="#/settings/voice">Voice</a><a href="#/settings/learning">What RICHARD learned</a><a href="#/settings/workspace">Workspace</a></nav>
 
     <h2 id="rs-answers" tabindex="-1">Your answers</h2>
     <p class="rs-small">${d.setup.done ? 'Setup is finished.' : finishedBefore(d) ? 'You started setup again and have not finished it. Your answers below are kept and still used.' : 'Setup is not finished yet.'} <a href="#/setup">${d.setup.done ? 'See the setup summary' : 'Continue setup'}</a></p>
@@ -244,6 +714,10 @@ function render(el, ctx) {
     <h2 id="rs-connections" tabindex="-1">Connections</h2>
     ${raw(demo ? '<p class="rs-small">Demo: connecting only pretends. No account is touched and nothing leaves this browser.</p>' : '')}
     <div class="rs-conns">${raw(connCard(d, 'youtube'))}${raw(connCard(d, 'tiktok'))}${raw(connCard(d, 'elevenlabs'))}</div>
+
+    <h2 id="rs-automation" tabindex="-1">Automation</h2>
+    <p class="rs-small">Hands-off publishing for YouTube Shorts. It is off unless you turn it on, it asks before it starts, and you can pause it at any time.</p>
+    ${raw(auPainted = automationHtml(d))}
 
     <h2 id="rs-voice" tabindex="-1">Voice</h2>
     <div class="rs-conns rs-conns-1" data-voice-slot>${raw(voiceHtml(d))}</div>
@@ -288,7 +762,16 @@ function render(el, ctx) {
       const back = () => { const b = $(`[data-k="edit-${k}"]`, el); if (b && document.activeElement !== b) keepPlace(el, k, before, b); };
       back(); requestAnimationFrame(back); });
   }
+  /* R34: Disconnect (and "No, use another", which disconnects YouTube too) asks first, with what it changes: an upload already
+   * scheduled on YouTube still goes public at its time, and Tubeline cannot keep it private while YouTube is disconnected.
+   * Caught before setup.js's own click handler (capture), which runs it only once he says so. */
+  sec.addEventListener('click', (e) => {
+    const b = e.target.closest('[data-conn="disconnect"], [data-verify="no"]'); if (!b || !sec.contains(b)) return;
+    e.stopPropagation(); e.preventDefault();
+    disconnectDialog(b, ctx);
+  }, true);
   wireConnections(sec, { store, toast });
+  wireAutomation(sec, { store, toast });
   if (!demo) import('../auth.js').then(m => m.getAdapter()?.email()).then(e => { const n = $('#rs-acct', sec); if (e && n) n.textContent = 'Signed in as ' + e + '.'; }).catch(() => {});
 
   sec.addEventListener('keydown', () => { deepSeq++; });
@@ -300,6 +783,7 @@ function render(el, ctx) {
     if (b.dataset.edit) { const k = b.dataset.edit; editing = k; fieldErr = null; render(el, { ...ctx, _painted: true }); keepPlace(el, k, before, firstChoice(el)); return; }
     if (b.matches('[data-discard]')) { const k = editing; if (form) form.dataset.done = '1'; putDraft(store, k, null); render(el, { ...ctx, _painted: true }); keepPlace(el, k, before, firstChoice(el)); toast('Discarded. The saved answer is back.'); return; }
     if (b.matches('[data-cancel]')) { const k = editing; editing = ''; fieldErr = null; if (form) form.dataset.done = '1'; putDraft(store, k, null); leaveDeep(k); render(el, { ...ctx, _painted: true }); keepPlace(el, k, before, $(`[data-k="edit-${k}"]`, el)); return; }
+    if (automationClick(b, el, ctx)) return;
     if (b.matches('[data-sample]')) { speakSample(sec, store.get()); return; }
     if (b.matches('[data-apply-voice]')) {
       const d0 = store.get(), want = uiVoice(d0), list = takesToMatch(d0, want), appr = list.filter(({ v, t }) => v.approvedVariantId === t.id);
@@ -363,19 +847,43 @@ function render(el, ctx) {
   }
 }
 
-let onVoices = null;
+/* R36: a link to the part of Settings already in the address (the “On this page” links, “Open Connections” in Automation's
+ * “Not yet” box, the top bar's Connect) changes no address, so the router never ran and the page stayed where it was: pressing
+ * Automation again after scrolling away from it did nothing. Such a press now does what following the link does: the page is
+ * drawn for that address again and goes to the part it names (its heading focused, as a deep link does). */
+let mounted = null;   // {el, ctx} while Settings is the page
+const partOf = (h) => String(h || '').replace(/^#\/?/, '').split('?')[0].split('/').filter(Boolean);
+if (typeof document !== 'undefined') document.addEventListener('click', (e) => {
+  if (!mounted?.el.isConnected || e.defaultPrevented || e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
+  const a = e.target.closest?.('a[href^="#/settings/"]'); if (!a || (a.target && a.target !== '_self') || a.getAttribute('href') !== location.hash) return;
+  const [id, ...params] = partOf(location.hash); if (id !== 'settings' || !SECTION[params[0]]) return;
+  e.preventDefault(); deepSeq++;
+  view.render(mounted.el, { ...mounted.ctx, doc: mounted.ctx.store.get(), params });
+});
+
+let onVoices = null, auTick = 0;
 const view = {
   title: 'Settings',
   render(el, ctx) {
+    mounted = { el, ctx };
     /* a new visit: no answer open, except the one a deep link (#/settings/answer/<question>) asks to change (R27) */
-    editing = deepAnswer(ctx.params); fieldErr = null; el._html = ''; render(el, ctx);
+    editing = deepAnswer(ctx.params); fieldErr = null; auErr = ''; el._html = ''; render(el, ctx);
+    /* R40: what the Automation section says also changes with time alone (a release time passing, the next window, "Last ran …"):
+     * every few seconds while this page is open it is worked out again, and the page repainted only if that section changed */
+    clearInterval(auTick); auTick = setInterval(() => { const m = mounted; if (!m?.el.isConnected) return;
+      const d = m.ctx.store.get(); if (auPainted && auPainted !== automationHtml(d)) view.update(m.el, { ...m.ctx, doc: d }, 'tick'); }, 5000);
     /* voices often arrive a moment after the page opens: repaint the page when they do, keeping scroll and focus (an answer
      * being edited keeps its place) */
     if (synth && !onVoices) { onVoices = () => { if (el.isConnected) view.update(el, { ...ctx, doc: ctx.store.get() }, 'voices'); }; synth.addEventListener?.('voiceschanged', onVoices); }
   },
-  destroy() { stopSample(); if (synth && onVoices) synth.removeEventListener?.('voiceschanged', onVoices); onVoices = null; },
+  destroy() { mounted = null; clearInterval(auTick); auTick = 0; stopSample(); if (synth && onVoices) synth.removeEventListener?.('voiceschanged', onVoices); onVoices = null; },
   update(el, ctx, why) {
-    if (why === 'audit' || (why === 'ui' && isDraftWrite())) return;
+    if (why === 'ui' && isDraftWrite()) return;
+    /* the publishing engine moves jobs on every second while one is being sent: only the Automation section reads jobs, so the
+     * page (and an open menu or a half-typed answer) is left alone unless that section would change. R40: the same for a new
+     * activity-list entry (the engine's "stopped" and "runs again" lines, a pause, an approval are read by that section): it was
+     * never repainted for one, so the card could keep saying what was no longer so until he left the page and came back */
+    if (['publish', 'audit', 'tick'].includes(why) && auPainted && auPainted === automationHtml(ctx.store.get())) return;
     const a = document.activeElement, g = a?.closest?.('fieldset[data-g]')?.dataset.g;
     const inForm = a && a.closest?.('form[data-field]') && a.tagName === 'INPUT' ? [a.dataset.other != null ? '[data-other="' + a.dataset.other + '"]' : g ? `fieldset[data-g="${g}"] input[value="${CSS.escape(a.value)}"]` : a.name && !/^rs-c-/.test(a.name) ? `[name="${CSS.escape(a.name)}"]` : '', a.value] : null;
     const k = el.contains(document.activeElement) ? document.activeElement.dataset?.k || (document.activeElement.dataset?.conn ? 'conn:' + document.activeElement.dataset.conn + ':' + document.activeElement.dataset.p : '') : '';

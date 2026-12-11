@@ -64,8 +64,9 @@
 .rs-form textarea{resize:vertical;min-height:120px}
 .rs-form input:focus-visible,.rs-form select:focus-visible,.rs-form textarea:focus-visible{border-color:var(--line-hi)}
 .rs-form input[disabled]{opacity:.6}
-.rs-err{min-height:1.4em;margin:0;color:var(--amber);font-size:var(--fs-sm)}
-.rs-err:empty{min-height:0}
+/* R39: the line for the message is kept whether or not it says anything (and a longer one keeps its height once it clears:
+ * setup.js holdHeight), so Back, Skip and Continue never move under the pointer as it comes and goes */
+.rs-err{min-height:1.5em;margin:0;color:var(--amber);font-size:var(--fs-sm);line-height:1.5}
 .rs-inline{display:flex;gap:var(--sp-2);align-items:center}
 .rs-inline input{flex:1}
 .rs-money{display:flex;align-items:center;gap:var(--sp-2)}

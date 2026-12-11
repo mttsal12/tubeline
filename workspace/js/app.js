@@ -42,7 +42,12 @@ export const go = (hash) => { if (location.hash === hash) route(); else location
 
 export function toast(msg, { kind = 'info', action } = {}) {
   const box = $('#toasts'), t = document.createElement('div');
-  t.className = 'toast toast-' + kind; t.textContent = msg;
+  msg = typeof shell?.plainZones === 'function' ? shell.plainZones(msg) : String(msg ?? '');   // R34: "US Central (Chicago)", never "America/Chicago"
+  /* R34: never a pile over the page: the same words again replace the earlier toast, and at most two show at once (the oldest
+   * one without a button goes first) */
+  for (const o of [...box.children]) if (o.dataset.msg === msg) o.remove();
+  while (box.children.length >= 2) ([...box.children].find(o => !o.querySelector('button')) || box.firstElementChild).remove();
+  t.className = 'toast toast-' + kind; t.textContent = msg; t.dataset.msg = msg;
   if (action) { const b = document.createElement('button'); b.type = 'button'; b.textContent = action.label; b.onclick = () => { action.run(); t.remove(); }; t.append(b); }
   box.append(t); setTimeout(() => t.remove(), action ? 8000 : 4000);
 }
@@ -111,6 +116,8 @@ async function boot() {
   try { const rm = await import('./richard.js'); richard = rm.mountRichard($('#richard'), { store, go, toast }); } catch { richard = null; }
   /* Wave 3: the production engine moves takes on while this page is open (demo: the seed project). Nothing runs while it is closed. */
   try { const pe = await import('./production-demo.js'); pe.startEngine?.(store); } catch (e) { console.warn('production engine not loaded', e); }
+  /* Wave 4: the publishing engine (demo: a simulated provider) moves sent jobs on and keeps review items current while this page is open. */
+  try { const pd = await import('./publish-demo.js'); pd.startPublishEngine?.(store); } catch (e) { console.warn('publishing engine not loaded', e); }
   addEventListener('hashchange', route);
   if (!location.hash) { location.replace(store.get().setup.done ? '#/overview' : '#/setup'); return; }  // the hashchange routes it, once
   route();

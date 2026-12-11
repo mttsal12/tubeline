@@ -1,0 +1,415 @@
+/* Publishing (Wave 4): the list, the review screen, the status view and the send panel. Builder-owned; tokens.css variables only.
+ * Desktop: the form on the left, the send panel beside it (sticky). Narrower: one column, and the send panel becomes a bar
+ * stuck to the bottom of the screen (above the tab bar on phones), so the status and the next action are always in view.
+ * Nothing here moves on its own: no pulsing, no looping animation; the progress bar's fill is the only transition, and it is
+ * off under reduced motion (app.css). Status is never colour alone: every chip and step has its words. */
+
+.pub-page{gap:var(--sp-6)}
+/* R38: publishing.js keeps his place itself while regions are redrawn (placeOf/keepPlace); the browser's own anchoring is off
+ * here so the two never add up */
+.pub{overflow-anchor:none}
+.pub-r[hidden]{display:none}
+/* app.css gives .btn-primary its own shadow, which hides the shared focus ring: keep the ring on this page's buttons */
+.pub .btn:focus-visible,.pub-dlg .btn:focus-visible{box-shadow:var(--focus)}
+.pub .card h2{font-size:var(--fs-lg)}
+.pub .card>h2+.pub-why,.pub .card>h2+p{margin-top:calc(var(--sp-2) * -1)}
+.pub-demo-line{margin-top:var(--sp-2)}
+.pub-demo-line strong{color:var(--ink)}
+.pub-count{font-family:var(--body);font-size:var(--fs-sm);font-weight:600;color:var(--ink-3);margin-left:var(--sp-1)}
+.pub-none{font-size:var(--fs-sm);color:var(--ink-3);padding:var(--sp-3) var(--sp-4);border:1px dashed var(--line-2);border-radius:var(--r-md)}
+.pub-sum{font-size:var(--fs-sm);color:var(--ink-2)}
+.pub-empty{display:flex;align-items:center;justify-content:space-between;gap:var(--sp-4);flex-wrap:wrap}
+.pub-empty p{color:var(--ink-2);max-width:64ch}
+.pub-empty strong{color:var(--ink)}
+
+/* ---------- source links and why-lines ---------- */
+.pub-why{font-size:var(--fs-sm);color:var(--ink-3);line-height:1.5;margin:0;max-width:72ch}
+.pub-src{display:inline-flex;align-items:center;min-height:24px;font-size:var(--fs-xs);font-weight:600;color:var(--ink-2);text-decoration:underline;text-decoration-color:var(--line-hi);text-underline-offset:3px;white-space:nowrap}
+.pub-src:hover{color:var(--ink);text-decoration-color:currentColor}
+
+/* ---------- a connection problem (sign-in expired, not connected, another channel): said once, at the top, until fixed ---------- */
+.pub-conn{align-items:flex-start}
+.pub-conn-b{display:grid;gap:var(--sp-2);min-width:0}
+.pub-conn-b p{margin:0;overflow-wrap:anywhere}
+.pub-conn-b strong{color:var(--ink)}
+.pub-conn-l{margin:0;padding-left:1.2em;display:grid;gap:2px}
+
+/* ---------- automation summary ---------- */
+.pub-auto{display:grid;gap:var(--sp-3);justify-items:start}
+.pub-auto p{color:var(--ink-2);font-size:var(--fs-sm);max-width:76ch}
+.pub-auto p strong{color:var(--ink)}
+.pub-auto-top{display:flex;align-items:center;gap:var(--sp-3)}
+.pub-auto-k{font-weight:600;color:var(--ink)!important}
+.pub-auto-l{margin:0;padding-left:var(--sp-5);display:grid;gap:var(--sp-1);font-size:var(--fs-sm)}
+
+/* ---------- the list: one row per video, one line per platform ---------- */
+.pub-group h2{display:flex;align-items:baseline}
+.pub-rows{list-style:none;margin:0;padding:0;display:grid;border:1px solid var(--line);border-radius:var(--r-lg);background:var(--s1);overflow:hidden}
+.pub-row{display:grid;grid-template-columns:76px minmax(0,1fr);gap:var(--sp-4);padding:var(--sp-4);border-top:1px solid var(--line);align-items:start}
+.pub-row:first-child{border-top:0}
+.pub-row-cover{display:block;border-radius:var(--r-sm)}
+.pub-row-cover .thumb{width:76px;border-radius:var(--r-sm)}
+.pub-row-cover div.thumb span{font-size:9px}
+.pub-row-main{min-width:0;display:grid;grid-template-columns:minmax(0,1fr);gap:var(--sp-1)}
+.pub-row-t{font-size:var(--fs-md);font-family:var(--body);font-weight:600;line-height:1.35}
+.pub-row-t a{color:var(--ink);text-decoration:none;display:inline-block;min-height:24px;padding-block:2px}
+.pub-row-t a:hover{text-decoration:underline;text-underline-offset:3px}
+.pub-row-s{font-size:var(--fs-sm);color:var(--ink-3);margin:0;overflow-wrap:anywhere}
+.pub-row-own{font-size:var(--fs-sm);color:var(--ink-2);margin:0;display:flex;flex-wrap:wrap;gap:var(--sp-1) var(--sp-2);align-items:center}
+.pub-row-own a{font-weight:600;display:inline-flex;align-items:center;min-height:24px}
+.pub-lines{list-style:none;margin:var(--sp-2) 0 0;padding:0;display:grid;gap:var(--sp-2)}
+.pub-line{display:grid;grid-template-columns:132px auto minmax(0,1fr) auto;grid-template-areas:"p st meta go" ". need need go" ". stale stale go" ". old old go" ". left left go";align-items:center;gap:var(--sp-1) var(--sp-3);
+  padding:var(--sp-2) var(--sp-3);border-radius:var(--r-md);background:var(--s2);border:1px solid var(--line)}
+.pub-line-p{grid-area:p;font-weight:600;font-size:var(--fs-sm)}
+.pub-line-st{grid-area:st}
+.pub-line-meta{grid-area:meta;font-size:var(--fs-sm);color:var(--ink-3);min-width:0;overflow-wrap:anywhere}
+.pub-line-need{grid-area:need;font-size:var(--fs-sm);color:var(--ink-2);overflow-wrap:anywhere}
+/* every earlier version on its own line, all in the one "old" area (R32: two of them drew on top of each other) */
+.pub-line-old{grid-area:old;display:grid;gap:2px;font-size:var(--fs-xs);color:var(--ink-3);min-width:0}
+.pub-line-old>span{display:block;overflow-wrap:anywhere}
+/* copies YouTube could not process that are still in YouTube Studio: their own area, so they never draw over "old" */
+.pub-line-left{grid-area:left;font-size:var(--fs-sm);color:var(--ink-2);padding-left:var(--sp-3);border-left:3px solid var(--amber)}
+.pub-line-stale{grid-area:stale;display:grid;gap:var(--sp-2);min-width:0}
+/* a copy that is not the version he approves now: words first, its one action beside them */
+.pub-stale{display:flex;flex-wrap:wrap;align-items:center;gap:var(--sp-1) var(--sp-3);font-size:var(--fs-sm);color:var(--ink-2);line-height:1.45}
+.pub-stale>span{flex:1 1 260px;min-width:0;overflow-wrap:anywhere}
+.pub-stale strong{color:var(--ink);font-weight:600}
+.pub-stale-c{padding:var(--sp-2) var(--sp-3);border-radius:var(--r-md);border:1px solid var(--line-2);border-left:3px solid var(--amber);background:var(--s1)}
+.pub-stale-c>svg{width:16px;height:16px;color:var(--amber);flex:none;align-self:flex-start;margin-top:2px}
+.pub-copies-b{display:grid;gap:var(--sp-2);min-width:0}
+.pub-copies-b p{margin:0}
+.pub-copies .pub-stale{padding-top:var(--sp-2);border-top:1px solid var(--line)}
+/* a button that reads as a link (it opens something on this screen, so it is not a link to another address) */
+.pub-linkbtn{appearance:none;background:none;border:0;padding:0;min-height:24px;font:inherit;font-weight:600;color:var(--ink);text-decoration:underline;text-underline-offset:3px;cursor:pointer}
+.pub-linkbtn:hover{text-decoration-color:var(--red)}
+/* R37: a link styled this way is a standalone control too: at least 24px tall (an inline link ignores min-height) */
+a.pub-linkbtn{display:inline-flex;align-items:center}
+.pub .own-go,.pub .xs>a[href^="#/settings"]{display:inline-flex;align-items:center;min-height:24px}
+.pub-linkbtn:focus-visible{box-shadow:var(--focus);border-radius:4px}
+.pub-line-go{grid-area:go;justify-self:end}
+/* R39: Automation is ONE block at the top of the list: its state and counts on one row, the whole card under "Show details"
+ * (R37/R38 had a summary line at the top and the card again further down). Closed, it is one row on a desktop; on a phone the
+ * name and state sit on the first row with the button, the counts under them (no half-empty row). */
+.pub-list .pub-auto{padding:var(--sp-3) var(--sp-4);gap:0}
+.pub-list .pub-auto.is-open{gap:var(--sp-3);padding:var(--sp-4) var(--sp-5)}
+.pub-auto-top{flex-wrap:wrap;gap:var(--sp-2) var(--sp-3);width:100%}
+.pub .card .pub-auto-top h2{font-size:var(--fs-md);font-family:var(--body);font-weight:600}
+.pub-auto-bits{color:var(--ink-2)}
+.pub-auto-tog{margin-left:auto;min-height:32px;font-size:var(--fs-sm)}
+.pub-auto-b{display:grid;gap:var(--sp-3);justify-items:start}
+.pub-auto-b[hidden]{display:none}
+@media (max-width:760px){
+  .pub-auto-top{display:grid;grid-template-columns:auto auto minmax(0,1fr);align-items:center}
+  .pub-auto-tog{grid-column:3;justify-self:end;min-height:44px}
+  .pub-auto-bits{grid-column:1/-1;grid-row:2}
+  .pub-row{grid-template-columns:56px minmax(0,1fr);gap:var(--sp-3);padding:var(--sp-3)}
+  .pub-row-cover .thumb{width:56px}
+  .pub-lines{grid-column:1/-1}
+  .pub-line{grid-template-columns:minmax(0,1fr);grid-template-areas:"p" "st" "meta" "need" "stale" "old" "left" "go"}
+  /* the status sits under the platform's name; a long one ("Kept private, release cancelled (demo)") wraps inside its chip
+   * instead of pushing the row off the screen */
+  .pub-line-st{justify-self:start;min-width:0;max-width:100%}
+  .pub-line-st .chip{white-space:normal;height:auto;min-height:24px;padding-top:2px;padding-bottom:2px;line-height:1.3}
+  .pub-line-go{justify-self:stretch;min-height:44px}
+}
+
+/* ---------- the review screen ---------- */
+.pub-head{display:grid;gap:var(--sp-3)}
+.pub-head h1{overflow-wrap:anywhere}
+.pub-head h1:focus-visible{box-shadow:var(--focus)}
+.pub-back{justify-self:start;display:inline-flex;align-items:center;gap:var(--sp-2);min-height:32px;font-size:var(--fs-sm);font-weight:600;color:var(--ink-2);text-decoration:none}
+.pub-back:hover{color:var(--ink)}
+.pub-tabs{display:flex;gap:var(--sp-2);flex-wrap:wrap}
+.pub-tab{display:inline-flex;align-items:center;gap:var(--sp-2);min-height:44px;padding:var(--sp-1) var(--sp-2) var(--sp-1) var(--sp-4);border-radius:var(--r-pill);border:1px solid var(--line-2);
+  background:var(--s1);color:var(--ink-2);text-decoration:none;font-weight:600;font-size:var(--fs-sm);transition:border-color var(--t-fast) var(--ease),background-color var(--t-fast) var(--ease)}
+.pub-tab:hover{border-color:var(--line-hi);color:var(--ink)}
+.pub-tab[aria-current=page]{border-color:var(--red);color:var(--ink);background:var(--s2)}
+.pub-tab-o{font-size:var(--fs-xs);font-weight:500;color:var(--ink-3);max-width:28ch;line-height:1.3}
+.pub-tab[aria-current=page] .pub-tab-n::after{content:" (open)";position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0)}
+
+.pub-grid{display:grid;grid-template-columns:minmax(0,1fr) 336px;gap:var(--sp-6);align-items:start}
+.pub-main{display:grid;grid-template-columns:minmax(0,1fr);gap:var(--sp-4);min-width:0}
+.pub-sec{display:grid;gap:var(--sp-3);min-width:0}
+.pub-sec:focus-visible{box-shadow:var(--focus)}
+.pub-sec h2:focus-visible,.pub-sec h3:focus-visible{box-shadow:var(--focus)}
+
+/* the approved take */
+.pub-take-b{display:grid;grid-template-columns:132px minmax(0,1fr);gap:var(--sp-5);align-items:start}
+.pub-cover{margin:0;display:grid;gap:var(--sp-2)}
+.pub-cover .thumb{width:132px}
+.pub-watch{color:var(--ink-2);margin:0}
+.pub-own{border:1px solid var(--line);border-radius:var(--r-md);padding:var(--sp-3) var(--sp-4);background:var(--s1)}
+.pub-own-h{font-size:var(--fs-sm);font-family:var(--body);font-weight:600;margin:0}
+.pub-own .own-title{margin-top:var(--sp-2)}
+.pub-needs-l{margin:var(--sp-2) 0 0;padding-left:var(--sp-5);display:grid;gap:var(--sp-2)}
+.pub-needs-l li{overflow-wrap:anywhere}
+.pub-acc{display:flex;flex-wrap:wrap;align-items:center;gap:var(--sp-2);margin:0}
+.pub-acc strong{font-size:var(--fs-md)}
+
+/* fields */
+.pub-field{display:grid;gap:var(--sp-2);border:0;margin:0;padding:0;min-width:0}
+/* a field or item taken to the top of the screen ("Fix N items", "Answer") keeps its heading clear of the top bar */
+/* R39: a section or group taken there shows its heading too; on a phone the top bar wraps taller than the page's scroll padding
+ * (publishing.js topOf measures it for its own buttons; this covers the browser's own scrolling, e.g. Tab) */
+.pub-field,.pub-item,.pub-sec,.pub-igroup{scroll-margin-top:var(--sp-6)}
+@media (max-width:760px){.pub-field,.pub-item,.pub-sec,.pub-igroup{scroll-margin-top:calc(var(--sp-8) + var(--sp-4))}}
+.pub-field+.pub-field{margin-top:var(--sp-4);padding-top:var(--sp-4);border-top:1px solid var(--line)}
+.pub-field legend,.pub-lab label,.pub-field>label:not(.pub-check):not(.pub-choice),.pub-lab-p{font-family:var(--display);font-weight:700;font-size:var(--fs-lg);line-height:1.25;color:var(--ink);padding:0;margin:0 0 var(--sp-1)}
+.pub-field>label:not(.pub-check):not(.pub-choice){font-size:var(--fs-md)}
+.pub-lab{display:flex;justify-content:space-between;align-items:baseline;gap:var(--sp-3);flex-wrap:wrap}
+.pub-count-c{font-size:var(--fs-xs);color:var(--ink-3);font-variant-numeric:tabular-nums;min-width:12ch;text-align:right}
+.pub-in{width:100%;min-height:44px;padding:var(--sp-2) var(--sp-3);border-radius:var(--r-md);border:1px solid var(--line-2);background:var(--s0);color:var(--ink);font-size:var(--fs-md);line-height:1.45}
+textarea.pub-in{resize:vertical;min-height:96px}
+.pub-in:hover{border-color:var(--line-hi)}
+.pub-in:focus-visible{border-color:var(--ink-2)}
+.pub-in[disabled]{opacity:.55;cursor:not-allowed}
+.pub-in[readonly]{background:var(--s1)}
+.pub-in-time{max-width:280px;color-scheme:inherit}
+select.pub-in{appearance:auto;max-width:420px}
+.pub-choices{display:flex;flex-wrap:wrap;gap:var(--sp-2)}
+.pub-choices-col{display:grid;gap:var(--sp-2)}
+.pub-choice,.pub-check{display:flex;gap:var(--sp-3);align-items:flex-start;padding:var(--sp-3) var(--sp-4);border:1px solid var(--line-2);border-radius:var(--r-md);background:var(--s1);
+  cursor:pointer;min-height:44px;transition:border-color var(--t-fast) var(--ease),background-color var(--t-fast) var(--ease)}
+.pub-choice:hover,.pub-check:hover{border-color:var(--line-hi)}
+.pub-choice input,.pub-check input{accent-color:var(--red-btn);width:18px;height:18px;margin:2px 0 0;flex:none;cursor:inherit}
+.pub-choice input:focus-visible,.pub-check input:focus-visible{box-shadow:none;outline:2px solid var(--ink);outline-offset:2px;border-radius:50%}
+.pub-check input:focus-visible{border-radius:4px}
+.pub-choice:has(input:checked){border-color:var(--red);background:var(--red-soft)}
+.pub-check:has(input:checked){border-color:var(--line-hi);background:var(--s2)}
+.pub-choice.is-off,.pub-check:has(input:disabled){cursor:not-allowed;opacity:.72}
+.pub-choice.is-off strong,.pub-check:has(input:disabled) strong{color:var(--ink-2)}
+.pub-choice strong,.pub-check strong{font-weight:600;color:var(--ink)}
+.pub-choice-s{display:block;font-size:var(--fs-sm);color:var(--ink-3);font-weight:400;margin-top:2px;line-height:1.45}
+.pub-choice-n{display:block;font-size:var(--fs-sm);color:var(--amber);margin-top:var(--sp-1);line-height:1.45}
+.pub-choice-wide{width:100%}
+.pub-check+.pub-check{margin-top:var(--sp-2)}
+.pub-sub{display:grid;gap:var(--sp-2);padding-left:var(--sp-5);border-left:2px solid var(--line-2)}
+.pub-sub[hidden]{display:none}
+/* a one-line hint under a choice (his answer elsewhere that bears on it) */
+.pub-hint{margin:0;display:flex;gap:var(--sp-2);align-items:flex-start;font-size:var(--fs-sm);color:var(--ink-2);line-height:1.45}
+.pub-hint>svg{width:16px;height:16px;flex:none;margin-top:2px;color:var(--blue-i)}
+.pub-unanswered{margin:0;font-size:var(--fs-sm);color:var(--ink-2);display:flex;flex-wrap:wrap;gap:var(--sp-2);align-items:center}
+.pub-fixed{margin:0;display:flex;flex-wrap:wrap;gap:var(--sp-2);align-items:center;color:var(--ink-2);font-size:var(--fs-sm)}
+.pub-field-items{list-style:none;margin:0;padding:0;display:grid;gap:var(--sp-1);font-size:var(--fs-sm);color:var(--ink-2)}
+.pub-field-items li{display:grid;gap:var(--sp-2);justify-items:start}
+.pub-field-items li>span:first-child{line-height:1.5}
+/* "Not answered yet" sits beside the question, so answering it moves nothing below */
+.pub-field legend .chip,.pub-field>label .chip{vertical-align:middle;margin-left:var(--sp-2);font-family:var(--body);font-weight:600}
+
+/* covers and the TikTok frame */
+.pub-cover-row{display:grid;grid-template-columns:auto minmax(0,1fr);gap:var(--sp-4);align-items:start}
+.pub-cover-big{width:128px;display:block}
+.pub-frame{margin:0;display:grid;gap:var(--sp-2);max-width:220px}
+.pub-frame .thumb{width:128px}
+input[type=range]#pub-f-frame{width:100%;accent-color:var(--red-btn);min-height:32px}
+
+/* TikTok preview: a phone-shaped frame drawn by Tubeline, no platform marks */
+.pub-prev{display:grid;grid-template-columns:auto minmax(0,1fr);gap:var(--sp-4);align-items:start}
+.pub-prev-phone{position:relative;width:156px;aspect-ratio:9/16;border-radius:var(--r-lg);overflow:hidden;background:#000;border:1px solid var(--line-2);box-shadow:var(--shadow-1)}
+.pub-prev-phone>svg{position:absolute;inset:0;width:100%;height:100%}
+/* R40: the account name and caption sit under the frame, never over it: drawn over the frame they covered the take's own
+ * burned-in words, and the drawing is not TikTok's screen or its scale */
+.pub-prev-fig{margin:0;display:grid;gap:var(--sp-2);width:156px}
+.pub-prev-text{display:grid;gap:2px;color:var(--ink);font-size:var(--fs-xs);line-height:1.4;min-width:0}
+.pub-prev-text strong{font-size:var(--fs-sm)}
+.pub-prev-text span{display:-webkit-box;-webkit-line-clamp:3;-webkit-box-orient:vertical;overflow:hidden;overflow-wrap:anywhere}
+.pub-prev-text .pub-prev-note{display:block;color:var(--ink-2);-webkit-line-clamp:unset;overflow:visible}
+/* step 4 of posting from the phone: the field's own label, smaller than the step's heading */
+.pub-field>label.pub-ttlink-lab{font-family:var(--body);font-size:var(--fs-sm);font-weight:600;color:var(--ink-2);margin:var(--sp-1) 0 2px}
+.pub-prev-l{margin:0;padding-left:var(--sp-5);display:grid;gap:var(--sp-1);color:var(--ink-2)}
+
+/* Before you send */
+.pub-checks-h{display:flex;justify-content:space-between;align-items:baseline;gap:var(--sp-3);flex-wrap:wrap}
+.pub-checks-n{font-size:var(--fs-sm);font-weight:600;color:var(--ink-2);margin:0;font-variant-numeric:tabular-nums}
+.pub-igroup{display:grid;gap:var(--sp-2)}
+.pub-igroup+.pub-igroup{margin-top:var(--sp-3)}
+.pub-igroup h3{font-size:var(--fs-md);font-family:var(--body);font-weight:600;display:flex;align-items:baseline}
+.pub-items{list-style:none;margin:0;padding:0;display:grid;gap:var(--sp-2)}
+.pub-item{display:grid;gap:var(--sp-2);padding:var(--sp-3) var(--sp-4);border-radius:var(--r-md);border:1px solid var(--line);border-left:3px solid var(--line-2);background:var(--s1);min-width:0}
+.pub-item:focus-visible{box-shadow:var(--focus)}
+.pub-item[data-sev=needs]{border-left-color:var(--amber)}
+.pub-item[data-sev=look]{border-left-color:var(--blue-i)}
+.pub-item[data-sev=fine]{border-left-color:var(--green)}
+.pub-item-h{display:flex;flex-wrap:wrap;gap:var(--sp-2);align-items:center}
+.pub-item-k{font-size:var(--fs-xs);font-weight:600;color:var(--ink-3)}
+.pub-item-m{margin:0;color:var(--ink);overflow-wrap:anywhere;line-height:1.5}
+.pub-item-f{margin:0;font-size:var(--fs-sm);color:var(--ink-2);line-height:1.5}
+.pub-item-r{margin:0;font-size:var(--fs-sm);color:var(--ink-2)}
+.pub-item-a{display:flex;flex-wrap:wrap;gap:var(--sp-2)}
+
+/* status after sending */
+.pub-status-top{display:flex;flex-wrap:wrap;gap:var(--sp-3);align-items:center;justify-content:space-between}
+.pub-steps{list-style:none;margin:0;padding:0;display:grid;gap:var(--sp-2)}
+.pub-step{display:grid;grid-template-columns:28px minmax(0,1fr) auto;align-items:center;gap:var(--sp-1) var(--sp-3);padding:var(--sp-3);border-radius:var(--r-md);background:var(--s1);border:1px solid var(--line);min-height:56px}
+.pub-step-ic{width:28px;height:28px;border-radius:50%;display:grid;place-items:center;background:var(--s2);color:var(--ink-3)}
+.pub-step-ic svg{width:16px;height:16px}
+.pub-step-t{font-weight:600;min-width:0;overflow-wrap:anywhere}
+.pub-step-w{font-size:var(--fs-xs);font-weight:600;color:var(--ink-3);white-space:nowrap}
+.pub-step[data-s=done] .pub-step-ic{background:var(--green-soft);color:var(--green)}
+.pub-step[data-s=done] .pub-step-w{color:var(--green)}
+.pub-step[data-s=now]{border-color:var(--line-2);background:var(--s2)}
+.pub-step[data-s=now] .pub-step-ic{background:var(--blue-soft);color:var(--blue-i)}
+.pub-step[data-s=now] .pub-step-w{color:var(--blue-i)}
+.pub-step[data-s=yours]{border-color:var(--line-2);background:var(--s2)}
+.pub-step[data-s=yours] .pub-step-ic{background:var(--amber-soft);color:var(--amber)}
+.pub-step[data-s=yours] .pub-step-w{color:var(--amber)}
+.pub-step[data-s=failed] .pub-step-ic,.pub-step[data-s=missed] .pub-step-ic{background:var(--red-soft);color:var(--red)}
+.pub-step[data-s=failed] .pub-step-w,.pub-step[data-s=missed] .pub-step-w{color:var(--red)}
+.pub-step[data-s=checking] .pub-step-ic{background:var(--amber-soft);color:var(--amber)}
+.pub-step[data-s=checking] .pub-step-w{color:var(--amber)}
+.pub-step[data-s=wait] .pub-step-t,.pub-step[data-s=skip] .pub-step-t{color:var(--ink-2);font-weight:500}
+/* the bar's row is always there for the upload step, so nothing below moves when it fills */
+.pub-step-bar{grid-column:2/-1;display:flex;align-items:center;gap:var(--sp-2)}
+.pub-step-bar .prog{flex:1}
+.pub-step-pct{font-size:var(--fs-xs);color:var(--ink-3);min-width:4ch;text-align:right;font-variant-numeric:tabular-nums}
+.pub-step-n{grid-column:2/-1;font-size:var(--fs-sm);color:var(--ink-3)}
+/* every attempt of one take and version, in order (a retry, a dropped connection, a copy YouTube could not process) */
+.pub-tries-l{margin:var(--sp-1) 0 0;padding-left:var(--sp-5);display:grid;gap:var(--sp-1);color:var(--ink-2)}
+.pub-left{color:var(--ink-2);padding-left:var(--sp-3);border-left:3px solid var(--amber);margin:0}
+.pub-declare a{color:var(--ink);font-weight:600;text-decoration:underline;text-underline-offset:3px}
+.pub-checked{margin:0;font-size:var(--fs-sm);color:var(--ink-3);font-variant-numeric:tabular-nums;min-height:1.5em}
+.pub-nolink{margin:0;display:flex;gap:var(--sp-2);align-items:center;font-size:var(--fs-sm);color:var(--ink-2)}
+.pub-nolink svg{width:16px;height:16px;color:var(--blue-i);flex:none}
+.pub-mono{font-family:var(--mono);font-size:var(--fs-xs);overflow-wrap:anywhere}
+.pub-log{border-top:1px solid var(--line);padding-top:var(--sp-3)}
+.pub-log summary,.pub-try summary,.pub-hist summary,.pub-desc-d summary{cursor:pointer;min-height:32px;display:flex;align-items:center;gap:var(--sp-2);flex-wrap:wrap;font-size:var(--fs-sm);font-weight:600;color:var(--ink-2)}
+.pub-log summary:hover,.pub-try summary:hover,.pub-hist summary:hover{color:var(--ink)}
+.pub-log-l{list-style:none;margin:var(--sp-2) 0 0;padding:0;display:grid;gap:var(--sp-2)}
+.pub-log-l li{display:grid;grid-template-columns:150px minmax(0,1fr);gap:var(--sp-3);font-size:var(--fs-sm)}
+.pub-log-t{color:var(--ink-3);font-variant-numeric:tabular-nums}
+.pub-log-x{color:var(--ink-2);overflow-wrap:anywhere}
+.pub-log-x .chip{height:20px;padding:0 8px;margin-right:var(--sp-1)}
+.pub-pre{white-space:pre-wrap;overflow-wrap:anywhere;color:var(--ink-2);margin:var(--sp-2) 0 0}
+.pub-fine-l{margin:0;padding-left:var(--sp-5);display:grid;gap:var(--sp-1);color:var(--ink-2)}
+.pub-phone .kv{max-width:560px}
+.pub-err{margin:0;font-size:var(--fs-sm);color:var(--red);font-weight:600}
+.pub-err[hidden]{display:none}
+/* the posted link's hint and its error in one place, as tall as the taller of the two: the error coming or going never moves the
+ * button under it (R36) */
+.pub-ttlink-msg{display:grid}
+.pub-ttlink-msg>*{grid-area:1/1;margin:0}
+.pub-ttlink-msg .pub-err{font-size:var(--fs-xs);line-height:1.5;visibility:hidden}
+.pub-ttlink-msg.has-err .pub-err{visibility:visible}
+.pub-ttlink-msg.has-err #pub-ttlink-n{visibility:hidden}
+
+/* demo problems and history */
+.pub-try,.pub-hist{display:block}
+.pub-try>*+*,.pub-hist>*+*{margin-top:var(--sp-3)}
+.pub-try-l{list-style:none;margin:0;padding:0;display:grid;gap:var(--sp-2)}
+.pub-try-l li{display:flex;flex-wrap:wrap;gap:var(--sp-2) var(--sp-3);align-items:center}
+/* a long problem name wraps inside its button instead of widening the page on a phone */
+.pub-try-l .btn{white-space:normal;text-align:left;line-height:1.3;max-width:100%;padding-top:var(--sp-1);padding-bottom:var(--sp-1)}
+.pub-hist-l{list-style:none;margin:0;padding:0;display:grid;gap:var(--sp-3)}
+.pub-hist-l li{display:grid;gap:var(--sp-1);padding:var(--sp-3);border:1px solid var(--line);border-radius:var(--r-md);background:var(--s1);justify-items:start}
+.pub-hist-h{display:flex;flex-wrap:wrap;gap:var(--sp-2);align-items:center}
+/* R37: the simulated problem that is on, named outside the box, with Put it back beside it */
+.pub-try-on{display:flex;flex-wrap:wrap;align-items:center;gap:var(--sp-2) var(--sp-3);border-left:3px solid var(--amber)}
+.pub-try-on p{margin:0;flex:1 1 32ch}
+.pub-try-on+.pub-try{margin-top:var(--sp-3)}
+/* R37: put the take's own words back, under the box */
+.pub-restore{margin:0;display:flex;flex-wrap:wrap;align-items:center;gap:var(--sp-1) var(--sp-2)}
+.pub-restore .btn{min-height:32px}
+
+/* ---------- the send panel ---------- */
+.pub-act{position:sticky;top:calc(var(--top-h) + var(--sp-4));z-index:6;min-width:0}
+.pub-act[hidden]{display:none}
+.pub-act-in{display:grid;gap:var(--sp-3);padding:var(--sp-5);border-radius:var(--r-lg);border:1px solid var(--line-2);background:var(--s1);box-shadow:var(--shadow-2);
+  -webkit-backdrop-filter:blur(var(--blur)) saturate(var(--sat));backdrop-filter:blur(var(--blur)) saturate(var(--sat))}
+.pub-act-st{display:flex;flex-wrap:wrap;gap:var(--sp-2);align-items:center;justify-content:space-between}
+.pub-act-p{font-family:var(--display);font-weight:700;font-size:var(--fs-lg)}
+.pub-act-n{margin:0;font-size:var(--fs-sm);font-variant-numeric:tabular-nums}
+.pub-act-n a{color:var(--ink-2);font-weight:600;display:inline-flex;align-items:center;min-height:24px}
+.pub-act-c{margin:0;font-size:var(--fs-sm);color:var(--ink-2)}
+.pub-act-why{margin:0;font-size:var(--fs-sm);color:var(--amber);line-height:1.45}
+/* R38: a time he chose that has passed is flagged beside it; automation's one reason for this upload, in the panel too */
+.pub-act-gone{color:var(--amber);font-weight:600}
+.pub-act-auto{margin:0;font-size:var(--fs-sm);color:var(--ink-2);line-height:1.45;padding-left:var(--sp-3);border-left:3px solid var(--line-2)}
+.pub-act-auto strong{color:var(--ink)}
+.pub-act-bar{display:block}
+.pub-act-btns{display:grid;gap:var(--sp-2);justify-items:stretch}
+.pub-go{width:100%;white-space:normal;text-align:center;line-height:1.2}
+.pub-remove{justify-self:start}
+.pub-preflight{margin:0;font-size:var(--fs-sm);color:var(--ink-2);line-height:1.5;padding:var(--sp-3);border-radius:var(--r-md);background:var(--s2);border:1px solid var(--line)}
+.pub-declare{margin:0;font-size:var(--fs-sm);color:var(--ink);line-height:1.45}
+.pub-flow-only{display:none}
+
+/* the confirm and reason dialogs: the heading and the buttons stay in view, the body between them scrolls (R32: at 1440x900 the
+ * confirm button sat below the fold, and on a phone the dialog opened scrolled to its buttons, hiding the summary) */
+.pub-dlg[open]{display:flex;flex-direction:column;overflow:hidden;width:min(600px,calc(100vw - 32px))}
+.pub-dlg form{display:flex;flex-direction:column;flex:1 1 auto;min-height:0;padding:0;gap:0}
+.pub-dlg form>h2{padding:var(--sp-6) var(--sp-6) var(--sp-3);flex:none}
+.pub-dlg .dlg-body{flex:1 1 auto;min-height:0;overflow-y:auto;overscroll-behavior:contain;padding:var(--sp-1) var(--sp-6) var(--sp-4)}
+.pub-dlg .dlg-actions{flex:none;padding:var(--sp-4) var(--sp-6);border-top:1px solid var(--line);background:var(--solid-1)}
+.pub-dlg .dlg-body:focus-visible{box-shadow:var(--focus)}
+.pub-dlg-copies{margin:0 0 var(--sp-2)}
+.pub-dlg-copies p{margin:0}
+.pub-dlg-copies p+p{margin-top:var(--sp-2)}
+.pub-time-said{display:grid;gap:var(--sp-2)}
+.pub-time-said:empty{display:none}
+.pub-time-said p{margin:0}
+.pub-dlg-kv{margin:0 0 var(--sp-3)}
+.pub-dlg-l{color:var(--ink);margin:0 0 var(--sp-2)}
+.dlg .pub-dlg-own{margin-top:var(--sp-3);padding:var(--sp-3);border-radius:var(--r-md);background:var(--s2);border:1px solid var(--line);font-size:var(--fs-sm)}
+.dlg .pub-dlg-own ul{margin:var(--sp-1) 0 0;padding-left:var(--sp-5);display:grid;gap:var(--sp-1)}
+.dlg .dlg-body>p+p{margin-top:var(--sp-2)}
+.pub-dlg .dlg-body{display:grid;gap:var(--sp-2);align-content:start}
+.pub-dlg-lab{font-weight:600;color:var(--ink)}
+/* R38: what goes with the upload, as a short list under the effect, and the small print last */
+.pub-dlg-more{margin:0 0 var(--sp-2);padding-left:var(--sp-5);display:grid;gap:var(--sp-1);font-size:var(--fs-sm);color:var(--ink-2);line-height:1.45}
+.pub-dlg-fine{margin:0;line-height:1.45}
+/* what a TikTok post does not carry, left out of its "on your word" list (R39) */
+.pub-dlg-off{margin:var(--sp-2) 0 0;font-size:var(--fs-sm);color:var(--ink-2);line-height:1.45}
+.pub-dlg-armed{padding:var(--sp-2) var(--sp-3);border-left:3px solid var(--amber);background:var(--s2);border-radius:var(--r-sm)}
+/* a body taller than its box: it can take the focus (publishing.js scrollable), and its last lines fade until read to the end,
+ * so "there is more below" is visible, not only scrollable */
+.pub-dlg .dlg-body.is-over:not(.is-end){-webkit-mask-image:linear-gradient(to bottom,#000 calc(100% - 40px),transparent);mask-image:linear-gradient(to bottom,#000 calc(100% - 40px),transparent)}
+.pub-dlg .dlg-body.is-over:focus-visible{outline:2px solid var(--ink);outline-offset:-2px;box-shadow:none}
+
+/* ---------- one column: the send panel is a bar at the bottom of the screen ---------- */
+@media (max-width:1179px){
+  .pub-grid{grid-template-columns:minmax(0,1fr);gap:var(--sp-4)}
+  .pub-act{position:sticky;top:auto;bottom:var(--sp-3);order:2}
+  .pub-act-in{padding:var(--sp-3) var(--sp-4);gap:var(--sp-2);grid-template-columns:minmax(0,1fr) auto;align-items:center}
+  .pub-act-in>*{grid-column:1/-1}
+  .pub-act-st{grid-column:1}
+  .pub-act-n{grid-column:2;justify-self:end;text-align:right}
+  .pub-act-c{display:none}
+  .pub-side-only{display:none}
+  .pub-flow-only{display:grid;gap:var(--sp-2);justify-items:start}
+  .pub-go{min-height:48px}
+  .pub-act-btns{grid-template-columns:minmax(0,1fr) auto;align-items:center}
+  /* a sent upload with nothing to press: the bar is not stuck over the status it repeats (R36); nor over the step it points to
+   * while that step is on screen (R39, publishing.js watchHere) */
+  .pub-act:has(.pub-act-quiet),.pub-act.is-here{position:static}
+}
+@media (max-width:1023px){
+  .pub-act{bottom:calc(var(--tab-h) + env(safe-area-inset-bottom, 0px) + var(--sp-2))}
+}
+@media (max-width:600px){
+  .pub-dlg form>h2{padding:var(--sp-4) var(--sp-4) var(--sp-2);font-size:var(--fs-lg)}
+  .pub-dlg .dlg-body{padding:var(--sp-1) var(--sp-4) var(--sp-3)}
+  .pub-dlg .dlg-actions{padding:var(--sp-3) var(--sp-4)}
+  .pub-take-b{grid-template-columns:minmax(0,1fr)}
+  .pub-cover{grid-template-columns:88px minmax(0,1fr);align-items:end}
+  .pub-cover .thumb{width:88px}
+  .pub-cover-row,.pub-prev{grid-template-columns:minmax(0,1fr)}
+  .pub-cover-big,.pub-frame .thumb{width:112px}
+  .pub-prev-fig,.pub-prev-phone{width:140px}
+  .pub-log-l li{grid-template-columns:minmax(0,1fr);gap:0}
+  .pub-act-in{padding:var(--sp-2) var(--sp-3)}
+  .pub-act-p{font-size:var(--fs-md)}
+  .pub-act-n{font-size:var(--fs-xs)}
+  .pub-declare{font-size:var(--fs-xs)}
+  .pub-tab{flex:1 1 0;flex-direction:column;align-items:flex-start;justify-content:center;gap:var(--sp-1);min-width:0;border-radius:var(--r-md);padding:var(--sp-2) var(--sp-3)}
+  .pub-tab .chip{max-width:100%;white-space:normal;text-align:left}
+  /* the tabs above already show each platform's status: the bar keeps the counts and the one action */
+  .pub-act-in .pub-act-st{display:none}
+  .pub-act-n{grid-column:1/-1;justify-self:start;text-align:left}
+  /* R40 (review: the bar and the tab bar under it covered a fifth of a phone screen): a sent job's one button and its "See the
+   * status" link share a row, so the bar is one button tall */
+  .pub-act-in:has(.pub-act-btns + .pub-act-n) .pub-act-btns{grid-column:1}
+  .pub-act-in .pub-act-btns + .pub-act-n{grid-column:2;justify-self:end;align-self:center;text-align:right}
+  .pub-in-time{max-width:none}
+}
+@media (prefers-reduced-motion:reduce){.pub-tab,.pub-choice,.pub-check{transition:none}}
+@media (prefers-reduced-transparency:reduce),(prefers-contrast:more){.pub-act-in{-webkit-backdrop-filter:none;backdrop-filter:none;background:var(--solid-1)}}

@@ -37,6 +37,9 @@ const pd = (name) => (typeof PD[name] === 'function' ? PD[name] : null);
 /* R30: what goes out on the owner's word, read by the very function Publishing and Overview read it with (shell.js ownWords), so
  * the approve dialog lists the same items, in the same words and the same count */
 import * as SH from '../shell.js';
+/* R36: what is on YouTube and TikTok (platformRecord) and what automation does (automationPlanFor): the engine's one answer */
+import * as PUB from '../publish-demo.js';
+import * as TITLES from '../titles.js';
 
 /* ---------- css: index.html links css/studio.css; add it once if a page forgot ---------- */
 (function ensureCss() {
@@ -197,9 +200,12 @@ function descHtml(text) {
 /** The take version a cost line or log entry belongs to: the newest version that existed when it was written. */
 const verAt = (t, at) => t.history.reduce((n, h) => (h.at <= at && h.version > n ? h.version : n), 1);
 /** Estimated cost of steps made again after a change (every line after the first for the same step and service). */
+/* R31: a cost line's exact amount (production-demo.js exactAmount): totals add exact amounts and round once, so Take A's three
+ * narrations (698, 701 and 698 characters × $0.08 per 1,000) are $0.17, not three rounded $0.06 */
+const exactAmt = (c) => { try { const x = pd('exactAmount')?.(c); if (Number.isFinite(x)) return x; } catch { /* the stored amount */ } return Number(c?.amount) || 0; };
 function remakeCost(t) {
   const seen = new Set(); let n = 0;
-  for (const c of t.costs) { if (!c.estimate) continue; const k = c.stage + '|' + c.provider; if (seen.has(k)) n += c.amount; else seen.add(k); }
+  for (const c of t.costs) { if (!c.estimate) continue; const k = c.stage + '|' + c.provider; if (seen.has(k)) n += exactAmt(c); else seen.add(k); }
   return n;
 }
 /** What changes since the estimate would add if made for real, take by take: the engine's changeCosts when it has it, else the
@@ -207,8 +213,10 @@ function remakeCost(t) {
  *  words names each take it counts ("changes since: $0.30 more: Take A $0.12, Take B $0.18"). */
 function changesSince(v) {
   try { const c = pd('changeCosts')?.(v); if (c && Array.isArray(c.byTake)) return { total: Number(c.total) || 0, byTake: c.byTake, words: c.words || '' }; } catch (e) { console.warn('changeCosts', e); }
-  const byTake = v.variants.map(t => ({ label: t.label, amount: Math.round(remakeCost(t) * 100) / 100 })).filter(x => x.amount > 0), total = byTake.reduce((n, x) => n + x.amount, 0);
-  const words = !total ? '' : byTake.length === 1 ? `changes since: ${money(total)} more, all for Take ${byTake[0].label}` : `changes since: ${money(total)} more: ${byTake.map(x => `Take ${x.label} ${money(x.amount)}`).join(', ')}`;
+  const exact = v.variants.map(t => ({ label: t.label, n: remakeCost(t) })).filter(x => Math.round(x.n * 100) > 0);
+  const byTake = exact.map(x => ({ label: x.label, amount: Math.round(x.n * 100) / 100, exact: x.n })), total = Math.round(exact.reduce((n, x) => n + x.n, 0) * 100) / 100;
+  const off = Math.round(byTake.reduce((n, x) => n + x.amount, 0) * 100) / 100 !== total;   // R31: as changeCosts says it
+  const words = !total ? '' : byTake.length === 1 ? `changes since: ${money(total)} more, all for Take ${byTake[0].label}` : `changes since: ${money(total)} more: ${byTake.map((x, i) => `Take ${x.label} ${off ? `$${(Math.round(exact[i].n * 1000) / 1000).toFixed(3)}` : money(x.amount)}`).join(', ')}${off ? ', added before rounding to the cent' : ''}`;
   return { total, byTake, words };
 }
 const openBlocks = (t) => t.findings.filter(f => f.severity === SEVERITY.BLOCK && !f.resolved && f.version === t.version);
@@ -312,8 +320,27 @@ function watchedOf(doc, t) {
     const v0 = Number(r.ver) || (Number(r.cut) || 0), seenIn = sec && v0 > 0 && v0 < t.version ? v0 : 0;
     return { sec, total: n, all: sec >= n - 1, from: from < 0 || sec >= n - 1 ? 0 : from, earlier: 0, seenIn, since: seenIn ? changedSince(t, seenIn) : '' };
   }
-  const was = r && ones(r.bits) ? Number(r.ver) || Number(r.cut) || 0 : 0;
-  return { sec: 0, total, all: false, from: 0, earlier: was > 0 && was < (t?.version || 0) ? was : 0, seenIn: 0, since: '' };
+  const was = r && ones(r.bits) ? Number(r.ver) || Number(r.cut) || 0 : 0, early = was > 0 && was < (t?.version || 0);
+  /* R31: how much of that older cut was played: "watched" only when it was played to its end */
+  return { sec: 0, total, all: false, from: 0, earlier: early ? was : 0, earlierSec: early ? ones(r.bits) : 0, earlierAll: early && ones(r.bits) >= r.bits.length - 1, seenIn: 0, since: '' };
+}
+/* R31: feedback given before watching says so on the saved entry ("given before watching", or "given after playing 0:09 of
+ * 0:49"). The feedback record has no field for it, so Studio keeps it with the workspace beside the watch record (ui.studioFbWatch,
+ * through store.ACTIONS.setUi): {feedbackId: {sec, total}}, set when the feedback is saved. Editing it after watching the whole cut
+ * of that version clears it: the feedback then speaks for a take you watched. */
+const FB_WATCH = 'studioFbWatch';
+function noteFbWatch(fid, old, t, w) {
+  if (!fid || !CTX?.store) return;
+  const all = CTX.store.get().ui?.[FB_WATCH] || {}, had = all[fid];
+  if (old) { if (had && w.all && old.version === t.version) { const { [fid]: _, ...rest } = all; CTX.store.ACTIONS.setUi({ [FB_WATCH]: rest }); } return; }
+  if (w.all) return;
+  const keep = Object.entries(all).filter(([k]) => k !== fid).slice(-80);
+  CTX.store.ACTIONS.setUi({ [FB_WATCH]: { ...Object.fromEntries(keep), [fid]: { sec: w.sec || 0, total: Math.round(takeSeconds(t)) } } });
+}
+/** The words for a saved entry given before its cut was watched to the end, or ''. */
+function fbWatchWords(doc, f) {
+  const r = doc?.ui?.[FB_WATCH]?.[f.id]; if (!r) return '';
+  return Number(r.sec) > 0 ? `given after playing ${formatTime(Number(r.sec))} of ${formatTime(Number(r.total) || 0)}` : 'given before watching';
 }
 /** Keep what the player says was played (merged with what was kept before for the same cut). Only when something new played. */
 function noteWatch(w) {
@@ -346,40 +373,55 @@ function carryWatched(v) {
 }
 let carryQueued = false;
 function carryLater(v) { if (carryQueued) return; carryQueued = true; queueMicrotask(() => { carryQueued = false; try { carryWatched(CTX?.store.get().videos.find(x => x.id === v.id)); } catch (e) { console.warn('the watch record could not be carried to the new version', e); } }); }
-/** The sentence for a cut watched in an earlier version and kept since: "You watched this same cut in version 1: version 2
- *  changed only the description, not the picture or the sound." '' otherwise. */
-function keptCutWords(w, t) {
-  if (!w.seenIn) return '';
+/** What changed since the version a kept cut was first played in, after a colon: "version 2 changed only the description, not
+ *  the video's pictures or sound", or, when nothing on record says (changes put back), that the cut is the same as then. */
+function keptSinceWords(w, t) {
   const vs = t.version - w.seenIn === 1 ? `version ${t.version}` : `versions ${w.seenIn + 1} to ${t.version}`;
   /* the same stamp after changes that were put back (new scene words, then the old ones again): the cut is the same, but "changed
    * only the description" would not be true */
-  if (!keptSince(t, w.seenIn) || !w.since) return `You watched this same cut in version ${w.seenIn}: the scenes' words, pictures and voice are the same now as then.`;
-  return `You watched this same cut in version ${w.seenIn}: ${vs} changed only ${w.since}, not the picture or the sound.`;
+  if (!keptSince(t, w.seenIn) || !w.since) return 'the scenes\' words, pictures and voice are the same now as then';
+  return `${vs} changed only ${w.since}, not the video's pictures or sound`;
 }
-/** The watch state in words, for the Approve area and the dialog. */
+/** The sentence for a cut watched to its end in an earlier version and kept since: "You watched this same cut in version 1:
+ *  version 2 changed only the description, not the video's pictures or sound." '' otherwise (R31: "watched" only for a cut played
+ *  to its end; a cut played in part is said by playedLine). */
+function keptCutWords(w, t) {
+  if (!w.seenIn || !w.all) return '';
+  return `You watched this same cut in version ${w.seenIn}: ${keptSinceWords(w, t)}.`;
+}
+/** R31: a cut played in part, never called "watched": "You played 0:09 of version 3, which runs 0:49." When the same cut was
+ *  first played in an earlier version: "You played 0:09 of this cut, which runs 0:49, starting in version 2: version 3 changed
+ *  only the description, not the video's pictures or sound." len: false leaves out how long it runs (said after it). */
+function playedLine(w, t, { len = true } = {}) {
+  const runs = len ? `, which runs ${runLen(t).cut}` : '';
+  if (!w.seenIn) return `You played ${formatTime(w.sec)} of version ${t.version}${runs}.`;
+  return `You played ${formatTime(w.sec)} of this cut${runs}, starting in version ${w.seenIn}: ${keptSinceWords(w, t)}.`;
+}
+/** The watch state in words, for the Approve area and the dialog. "Watched" only for a cut played to its end (R31). */
 function watchWords(w, t) {
   /* the player's clock runs the planned cut; when the narration estimate is longer (a slower voice), both are said (R26) */
   const L = runLen(t), est = L.est ? ` With the narration at ${L.rate}× it runs about ${formatTime(L.eff)} (Tubeline estimate).` : '';
   const kc = keptCutWords(w, t), kept = kc ? ` ${kc}` : '';
   if (w.all) return (L.est ? `You have watched all of the ${L.cut} cut.${est}` : `You have watched all of it (${L.cut}).`) + kept;
-  if (w.sec) return `You have watched ${formatTime(w.sec)} of ${L.est ? `the ${L.cut} cut` : `its ${L.cut}`}.${est}${kept}`;
+  if (w.sec) return `${playedLine(w, t)}${est}`;
   return `You have not watched this take yet.${w.earlier ? ` ${earlierWords(w, t)}` : ''}`;
 }
 /** A cut watched before that is not this one: the cut was made again since (new scene words, voice or pronunciation). */
-const earlierWords = (w, t) => `You watched an earlier cut (version ${w.earlier}); Take ${t.label}'s cut was made again since, so this one has not been played.`;
+const earlierWords = (w, t) => `${w.earlierAll ? `You watched an earlier cut (version ${w.earlier}) to its end` : `You played ${formatTime(w.earlierSec || 0)} of an earlier cut (version ${w.earlier})`}; Take ${t.label}'s cut was made again since, so this one has not been played.`;
 /** Whether the narration was heard on this device, in one sentence for Approve, worded as the final checks' "This device" note
  *  words it (the same VOICE state). R26: after watching with narration muted, the dialog said "You have watched all of it" and
  *  nothing about the voice, while the device note said the voice had not been checked. '' when the voice played here. */
 function voiceHeard(t, w) {
   if (t.voice?.provider === 'elevenlabs') return '';
   const k = VOICE.muted && !['none', 'silent'].includes(VOICE.state) ? 'muted' : VOICE.state;
-  const watched = w.sec > 0;
+  /* R31: "watched" only for a cut played to its end; part of it was "played" */
+  const watched = w.sec > 0, verb = w.all ? 'watched' : 'played';
   if (k === 'ok') return '';
   if (k === 'muted') return VOICE.state === 'ok'
     ? 'Narration is muted in the player now, so it plays with captions only; the voice did play on this device before.'
-    : `Narration is muted in the player, so this device's voice has not been checked${watched ? `: you watched Take ${t.label} without hearing its narration` : ''}. Turn the sound on to hear it before approving.`;
-  if (k === 'none') return `This device has no browser voice, so ${watched ? `you watched Take ${t.label} with captions only` : `Take ${t.label} plays here with captions only`}: its narration has not been heard. Real takes use an ElevenLabs voice file.`;
-  if (k === 'silent') return `The browser voice could not play on this device, so ${watched ? `you watched Take ${t.label} with captions only` : `Take ${t.label} plays here with captions only`}: its narration has not been heard. Real takes use an ElevenLabs voice file.`;
+    : `Narration is muted in the player, so this device's voice has not been checked${watched ? `: you ${verb} Take ${t.label} without hearing its narration` : ''}. Turn the sound on to hear it before approving.`;
+  if (k === 'none') return `This device has no browser voice, so ${watched ? `you ${verb} Take ${t.label} with captions only` : `Take ${t.label} plays here with captions only`}: its narration has not been heard. Real takes use an ElevenLabs voice file.`;
+  if (k === 'silent') return `The browser voice could not play on this device, so ${watched ? `you ${verb} Take ${t.label} with captions only` : `Take ${t.label} plays here with captions only`}: its narration has not been heard. Real takes use an ElevenLabs voice file.`;
   if (k === 'blocked') return 'The browser held back its voice, so the narration has not been heard on this device yet. Press Test the voice above the player, or Play.';
   return `Take ${t.label}'s narration (${VOICE.name ? `the voice “${VOICE.name}”` : 'this device\'s voice'}) has not been heard on this device yet. Press Test the voice above the player, or play the take with the sound on.`;
 }
@@ -458,10 +500,14 @@ const GROUPS = [
   ['queued', 'Queued for production', 'Writing their scripts needs RICHARD\'s AI, which is not switched on. Nothing is made or spent.'],
   ['draft', 'Drafts', 'Ideas you saved. Continue them in Research, or make three takes of the example project.'],
   ['idea', 'Ideas', 'Saved ideas not yet drafted.'],
-  ['approved', 'Approved', 'A take is approved. Nothing is uploaded: sending it is part of Publishing (coming next).'],
-  ['scheduled', 'Scheduled', 'Demo records with a planned release time, soonest first.'],
-  ['published', 'Published', 'Demo records shown as published, not real uploads. Newest first.']
+  ['approved', 'Approved', 'A take is approved. Each place you post has its own review and send on Publishing.'],
+  ['scheduled', 'Scheduled', 'With a planned release time, soonest first.'],
+  ['published', 'Published', 'Newest first.']
 ];
+/* R34: what a scheduled or published row really is, said on the row itself: one of the made-up example records (no takes in
+ * Tubeline), or a video you made here and sent through the demo, where nothing is really uploaded. The group line used to call
+ * them all "demo records", so your own Moon upload read as made up. '' outside the demo. */
+const demoRowWords = (v) => !v.demo ? '' : (v.variants || []).length ? 'demo: nothing really uploaded' : 'demo record, made up for the demo (not a real upload)';
 /* R21: the same order as Publishing: scheduled soonest first, published newest first (it listed Nov 25 before Dec 2) */
 const ORDER_IN = { scheduled: (a, b) => new Date(a.scheduledFor || 8e15) - new Date(b.scheduledFor || 8e15), published: (a, b) => new Date(b.publishedAt || 0) - new Date(a.publishedAt || 0) };
 /** Each take in the same words as its own page: "Take A: ready, 2 checks need you · Take B: being made, 4 of 9 steps". */
@@ -483,15 +529,18 @@ function rowThumb(v) {
 function listHtml(doc) {
   const vids = doc.videos;
   const sub = (v) => {
-    if (v.stage === 'scheduled') return uploadHold(doc) ? `Planned for ${when(v.scheduledFor, doc)} · on hold: ${uploadHold(doc).toLowerCase()}` : `Planned for ${when(v.scheduledFor, doc)}`;
-    if (v.stage === 'published') return `Published ${when(v.publishedAt, doc)}`;
+    const dw = demoRowWords(v) ? ` · ${demoRowWords(v)}` : '';
+    if (v.stage === 'scheduled') return uploadHold(doc) ? `Planned for ${when(v.scheduledFor, doc)}${dw} · on hold: ${uploadHold(doc).toLowerCase()}` : `Planned for ${when(v.scheduledFor, doc)}${dw}`;
+    if (v.stage === 'published') return `Published ${when(v.publishedAt, doc)}${dw}`;
     if (isQueued(v)) return `Asked for three takes ${ago(v.productionRequestedAt)} · waits for RICHARD's AI`;
     if (isOpenDraft(v)) return `Draft${seedFor(v) ? ' · example project: you can make its three takes now' : ', not sent to production yet'}`;
     if (!v.variants.length) return 'No takes yet';
     return takesLine(v);
   };
   const groups = GROUPS.map(([k, l, d]) => ({ k, l, d, items: vids.filter(v => videoBucket(v) === k).sort(ORDER_IN[k] || (() => 0)) })).filter(g => g.items.length);
-  const producing = vids.some(v => v.seed && v.variants.length && v.variants.some(t => pending(t).length));
+  /* R34: only while a step is really still to run: a take stopped at a step (it waits for Retry) or waiting on you is not "being
+   * made", so an approved video with Take C stopped no longer says takes are being made */
+  const producing = vids.some(v => v.seed && v.variants.length && v.variants.some(t => pending(t).length && !STAGES.some(s => [JOB.FAILED, JOB.NEEDS_YOU].includes(t.stages[s].status))));
   const row = (v) => {
     const [w, k] = vChip(v);
     if (isOpenDraft(v) && seedFor(v)) return html`<div class="row st-row" data-k="row-${v.id}">${R(rowThumb(v))}
@@ -514,6 +563,16 @@ function listHtml(doc) {
 let pendingSay = '';   // said (to screen readers) once the next Studio page is open
 let S = null;          // this page's state: selected take, open panels, typed drafts. Kept per video while the page lives.
 let player = null, playerSig = '', last = {}, root = null, CTX = null, voices = [];
+/* R34: Studio's own dialogs (approve, take back approval, keep private, delete feedback, the big cover). Their buttons act on
+ * this page, so leaving Studio or the video with one open closes it with its first, safe choice (ui.dialog runs that on close,
+ * as on Escape): it used to stay over the next page, and its button then reached for a page that was gone (a console error). */
+const openDlgs = new Set();
+function stDialog(opts) { const d = dialog(opts); openDlgs.add(d); d.addEventListener('close', () => openDlgs.delete(d)); return d; }
+function closeDlgs() { for (const d of [...openDlgs]) { openDlgs.delete(d); if (d.open) d.close(); else d.remove(); } }
+/** Whether the page a dialog was opened on is still the one on screen (r0: the page's root then; a new visit has a new root). */
+const samePage = (r0) => !!r0 && r0 === root && r0.isConnected && !!S;
+/** Focus a control of this page a moment later (after a dialog closes), only if this same page is still there. */
+const focusLater = (sel) => { const r0 = root; setTimeout(() => { if (samePage(r0)) r0.querySelector(sel)?.focus({ preventScroll: true }); }, 0); };
 
 /** Which take a video opens on: the one the link names, else the approved take (the one its card in the list shows), else the
  *  "watch first" pick when it can be played, else the first take ready to watch, else Take A. */
@@ -528,7 +587,10 @@ const blankFb = () => ({ editing: '', thumb: '', tags: [], note: '' });
 function setFlash(t, text, { remake = false } = {}) {
   S.flash = text ? { takeId: t.id, version: t.version, text, remake } : null;
   /* a plain confirmation ("Feedback updated.") goes after a few seconds; it is also said to screen readers when it appears */
-  if (text && !remake) { const f = S.flash; setTimeout(() => { if (S?.flash === f) { S.flash = null; if (root?.isConnected) paintDetail(); } }, FLASH_MS); }
+  /* R39: when it goes, its words stay where they were, quietened (no green band), until the next message or another take: removing
+   * them moved Approve and everything under it up by a line while the owner was reaching for it */
+  if (text && !remake) { const f = S.flash; setTimeout(() => { if (S?.flash !== f) return; S.flash = { ...f, past: true };
+    const n = root?.isConnected && root.querySelector('[data-k="st-flash"]'); if (n) n.classList.add('is-past'); else if (root?.isConnected) paintDetail(); }, FLASH_MS); }
   return text;
 }
 const FLASH_MS = 8000;
@@ -562,14 +624,16 @@ function noticeHtml(doc, v) {
    * "$0.30 more" is never read as Take A's. R24: the split is the engine's own (production-demo.js changeCosts, the same numbers
    * estimateSummary gives), and it names exactly the takes it counts: "across all three takes (Take A, Take B)" listed two. */
   const all = v.variants.length === 3 ? 'all three takes' : `all ${v.variants.length} takes`;
-  const cc = changesSince(v), extra = cc.total, perWords = cc.byTake.map(x => `Take ${x.label} ${money(x.amount)}`);
+  /* R31: when the takes' rounded parts do not add up to the total (rounded once), each part is shown to a tenth of a cent */
+  const cc = changesSince(v), extra = cc.total, off = Math.round(cc.byTake.reduce((n, x) => n + x.amount, 0) * 100) / 100 !== extra;
+  const perWords = cc.byTake.map(x => `Take ${x.label} ${off && Number.isFinite(x.exact) ? `$${(Math.round(x.exact * 1000) / 1000).toFixed(3)}` : money(x.amount)}`);
   const extraShort = extra ? ` · ${cc.words}` : '';
   return html`<div class="st-notice">
     ${R(ex ? html`<p class="note">${R(ICONS.info)}<span><strong>Example project.</strong> Example scripts written for the demo, checked against the sources listed. Narration is your browser's voice (not ElevenLabs), pictures are drawn by Tubeline, and there is no music. Takes are made only while this page is open; nothing runs while it is closed. Nothing is charged.</span></p>` : '')}
     ${R(est ? html`<details class="st-det" data-open="estimate" ${R(S.open.has('estimate') ? 'open' : '')}><summary><span>Estimate shown before starting, for ${all}</span><span class="faint small">${est.minutesDemo ? `about ${est.minutesDemo} minutes of demo time · ` : ''}up to ${money(sum.total)} if made for real (Tubeline estimate)${extraShort} · charged $0.00</span></summary>
       <div class="st-det-in"><p class="small">This is the estimate for the whole video, ${all} together, not only the take on screen.</p><p class="small"><strong>Time:</strong> ${sum.timeWords}</p>${R(costLines(est.lines, ex))}
         <p class="small"><strong>Total for real takes:</strong> ${sum.totalWords}</p><p class="small"><strong>Against your budget:</strong> ${sum.budgetWords} <a href="#/settings/answer/budget">Your budget answers</a></p>
-        <p class="xs faint">${est.note}</p>${R(extra ? html`<p class="small">Since then, your changes to ${list(cc.byTake.map(x => 'Take ' + x.label))} made some steps again. Made for real, that would add about <strong>${money(extra)}</strong>${perWords.length > 1 ? `: ${list(perWords)}` : ''} (Tubeline estimate; ${perWords.length > 1 ? "each take's Costs shows its own share" : `see Costs under Take ${cc.byTake[0].label}`}). Charged: $0.00.</p>` : '')}</div></details>` : '')}
+        <p class="xs faint">${est.note}</p>${R(extra ? html`<p class="small">Since then, your changes to ${list(cc.byTake.map(x => 'Take ' + x.label))} made some steps again. Made for real, that would add about <strong>${money(extra)}</strong>${perWords.length > 1 ? `: ${list(perWords)}${off ? ', added before rounding to the cent' : ''}` : ''} (Tubeline estimate; ${perWords.length > 1 ? "each take's Costs shows its own share" : `see Costs under Take ${cc.byTake[0].label}`}). Charged: $0.00.</p>` : '')}</div></details>` : '')}
   </div>`;
 }
 /** Where the takes stand, in one or two plain sentences (approved, ready, ready but with checks that need you). */
@@ -636,16 +700,107 @@ function cmpCard(doc, v, t) {
     ${R(sel ? html`<p class="xs faint st-cmp-on">In the player now</p>` : html`<button type="button" class="btn btn-ghost btn-sm" data-take="${t.id}" data-k="cmp-go-${t.id}" data-toplayer>Watch Take ${t.label}</button>`)}
   </div>`;
 }
+const cap = (x) => String(x || '').charAt(0).toUpperCase() + String(x || '').slice(1);
+/** R39: where the approved take t stands on each place, in parts placeLines is made of (shell.js jobsOut short words, from the
+ *  engine's one record, and jobStateWords), said with the take and version named and one colon at most: placeLines' own
+ *  "version 2: uploaded as Private (demo); take A, version 1: uploaded as Private, release cancelled by you" stacked them.
+ *  {outs, tv ("take B, version 2"), now(p) (the approved version there), olds(p) (["take A, version 1, uploaded as Private, …"])} */
+function placeWords(doc, v, t) {
+  const outs = shf('jobsOut')?.(doc, v) || [], tv = `take ${t.label}, version ${t.version}`;
+  const now = (x) => outs.find(o => o.p === x && o.cur)?.short || shf('jobStateWords')?.(doc, v, x) || '';
+  const oldName = (o) => lc(shf('jobVersionWords')?.(v, o.j) || '');
+  const olds = (x) => outs.filter(o => o.p === x && !o.cur && oldName(o)).map(o => `${oldName(o)}, ${o.short}`);
+  return { outs, tv, now, olds };
+}
+/* R38: what needs him on Publishing for the approved take, said in the final checks at a glance beside it (set by nextHtml).
+ * R39: and what is still his to review and send there with nothing counted yet ("YouTube Shorts, not reviewed yet"): the glance
+ * said "All clear" beside "Review and send on YouTube Shorts · not reviewed yet", though that review was still to answer */
+let nextPubNeed = '', nextPubTodo = '';
 function nextHtml(doc, v, t) {
+  nextPubNeed = ''; nextPubTodo = '';
   const s = takeState(t, v), others = v.variants.filter(x => x.id !== t.id && takeState(x, v).ready);
   const ap = v.variants.find(x => x.id === v.approvedVariantId);
   let h, p, btn = '';
   if (s.approved && s.blocks) { h = `Take ${t.label} is approved, but ${s.blocks === 1 ? 'a final check needs' : s.blocks + ' final checks need'} you`; p = `Its final checks ran again after you approved it, and ${s.blocks === 1 ? 'one now needs' : s.blocks + ' now need'} you. Keep the approval only if the take still fits: mark ${s.blocks === 1 ? 'the check' : 'each check'} as fine with a reason, or take back the approval.`; btn = seeCheck(t, 'next-check'); }
-  else if (s.approved) { h = `Take ${t.label} is approved (version ${t.version})`; p = 'Nothing is uploaded yet. The Publishing page lists it; sending it is part of Publishing (coming next). The full-quality vertical file is made on your PC once real production is switched on.'; btn = html`<a class="btn btn-ghost" href="#/publishing" data-k="next-pub">Open Publishing</a>`; }
+  else if (s.approved) { h = `Take ${t.label} is approved (version ${t.version})`;
+    /* R37: where each place stands and what automation does with YouTube are the engine's one answer (publish-demo.js
+     * approvedPlaces: platformRecord and automationPlanFor), the decision the approve area, Overview and the Automation cards show.
+     * Being sent is "Still to do", never "Already done"; while automation takes the YouTube upload, nothing here says "nothing is
+     * sent until you do"; the places he sends himself are named once. Place words: shell.js placeLines (Publishing's words). */
+    const tg = shf('sendTargets')?.(doc, v) || shf('videoTarget')?.(doc, v)?.platforms || PLATFORMS, pl = PUB.approvedPlaces(doc, v.id, tg);
+    /* R39: each place said with the take and version named, one colon at most ("Already done: take B, version 2 on YouTube Shorts,
+     * uploaded as Private (demo)"), and any earlier upload there in a sentence of its own ("Also for YouTube Shorts: take A,
+     * version 1, uploaded as Private, release cancelled by you"; "for", as one made ready for his phone is not on TikTok). The
+     * words are placeLines' own parts (shell.js jobsOut short
+     * words, from the engine's one record, and jobStateWords): it read "YouTube Shorts: version 2: uploaded as Private (demo);
+     * take A, version 1: …", colon on colon. */
+    const { outs, tv, now: nowW, olds } = placeWords(doc, v, t);
+    const said = (ps, at = 'on') => ps.map((x, i) => `${i ? '' : `${tv} `}${at} ${PLATFORM_NAMES[x]}${nowW(x) ? `, ${nowW(x)}` : ''}`).join('; '), names = (ps) => list(ps.map(x => PLATFORM_NAMES[x]));
+    const alsoThere = (ps) => [...new Set(ps)].map(x => olds(x).length ? `Also for ${PLATFORM_NAMES[x]}: ${olds(x).join('; ')}.` : '').filter(Boolean).join(' ');
+    const alsoBit = (ps) => { const a = alsoThere(ps); return a ? ` ${a}` : ''; };
+    /* made ready for his phone: nothing was sent, so it is said as waiting for him, never under "Already done" (R39) */
+    const phoneSaid = (ps) => ps.map(x => { const o = outs.find(y => y.p === x && y.cur);
+      return o?.j?.status === 'phone' ? `${cap(tv)} for ${PLATFORM_NAMES[x]} is ${o.short}.` : `${cap(tv)} for ${PLATFORM_NAMES[x]}: ${nowW(x)}.`; }).join(' ');
+    /* R38: a place where this version was sent and failed (or where its time passed) is neither "done" nor "not sent": it is said as
+     * what happened, with its own button, never "it is not sent anywhere until you do" (shell.js approvedPlaceStates, from the
+     * engine's one record). Automation's own failed upload keeps the plan's sentence (auto_failed). */
+    const st = shf('approvedPlaceStates')?.(doc, v) || [], stOf = (x) => st.find(y => y.p === x);
+    const failed = pl.todo.filter(x => ['failed', 'missed'].includes(stOf(x)?.state)), todo = pl.todo.filter(x => !failed.includes(x));
+    const plan = pl.plan, autoW = pl.autoYT && !failed.includes('youtube') ? plan.next : '', mineTodo = todo.filter(x => !(x === 'youtube' && pl.autoYT));
+    const failW = failed.map(x => x === 'youtube' && plan?.code === 'auto_failed' ? plan.words : shf('placeProblemWords')?.(stOf(x)) || '').filter(Boolean).join(' ');
+    /* R39: why automation leaves the YouTube Shorts upload to him (shell.js autoSkipWords: the plan's own words, the reason Publishing,
+     * Overview and the Automation cards give), said wherever this summary says it waits for him */
+    const skipW = mineTodo.includes('youtube') ? shf('autoSkipWords')?.(doc, v) || '' : '';
+    const waitW = mineTodo.length ? ` ${names(mineTodo)} ${mineTodo.length === 1 ? 'waits' : 'wait'} for you: nothing is sent there until you confirm it on Publishing.` : '';
+    /* R38: whenever automation waits for him in its YouTube Shorts review (the plan's own "waiting for you"), the FIRST button opens
+     * that review, with what needs him counted (the one count, needsYou); the places he sends himself come after it */
+    const ytWaits = !!autoW && PUB.PLAN_WAITS.includes(plan.code) && todo.includes('youtube');
+    const ytN = ytWaits ? (plan.items?.length || stOf('youtube')?.needs || 0) : 0;
+    const ytLabel = !ytWaits ? '' : ytN ? `Review and send on YouTube Shorts · ${PUB.needWords(ytN, 'item')}` : plan.code === 'no_window' ? 'See it on YouTube Shorts' : 'Review and send on YouTube Shorts';
+    let nb = 0;
+    const sendBtn = (x, label) => html`<a class="btn btn-ghost" href="#/publishing/${v.id}?p=${x}" data-k="${nb++ ? `next-pub-${x}` : 'next-pub'}">${label}</a>`;
+    const btnsFor = (generic = '') => {
+      const out = failed.map(x => sendBtn(x, `See what ${stOf(x).state === 'missed' ? 'was missed' : 'failed'} on ${PLATFORM_NAMES[x]}`));
+      if (ytWaits) out.push(sendBtn('youtube', ytLabel));
+      if (generic && !out.length && mineTodo.length) out.push(sendBtn(mineTodo[0], generic));
+      else for (const x of mineTodo) out.push(sendBtn(x, `Review and send on ${PLATFORM_NAMES[x]}`));
+      return out.length > 1 ? html`<div class="st-next-btns">${R(out.join(''))}</div>` : out[0] || '';
+    };
+    /* R38: what Studio's final checks say beside this is about the take; what needs him on Publishing is said there too */
+    const needOf = (x) => x.p === 'youtube' && ytN ? ytN : x.needs, pubNeed = st.filter(x => needOf(x) > 0 || ['failed', 'missed'].includes(x.state));
+    const needW = list(pubNeed.map(x => needOf(x) > 0 ? `the ${x.name} review has ${needOf(x) === 1 ? '1 item that needs' : `${needOf(x)} items that need`} you` : `the ${x.name} upload ${x.state === 'missed' ? 'was missed' : 'failed'}`));
+    nextPubNeed = pubNeed.length ? `${needW.charAt(0).toUpperCase()}${needW.slice(1)}.` : '';
+    /* ...and one made ready for his phone: nothing was sent, it waits for him to post it (and mark it as posted on Publishing) */
+    const pubTodo = st.filter(x => !pubNeed.includes(x) && (x.state === 'todo' || (x.p === 'youtube' && ytWaits) || x.entry?.status === 'phone') && x.words);
+    nextPubTodo = pubTodo.length ? `${pubTodo.map(x => `${x.name}, ${x.words}`).join('; ')}.` : '';
+    const early = earlierOf(doc, v);
+    if (!pl.done.length && !pl.going.length && !failed.length) {
+      /* R32: an earlier version (or another take) already out is named: "nothing is sent" was said while version 2 was scheduled */
+      p = autoW ? `Next: ${autoW}${waitW}`
+        : early.length ? `Next: review version ${t.version} for each place you post and confirm it on Publishing; it is not sent anywhere until you do.${skipW ? ` ${skipW}` : ''} ${PUB.outHead(early)}: ${early.map(x => `${x.name} ${x.words}`).join('; ')}. ${early.length === 1 ? 'That one stays' : 'Those stay'} as ${early.length === 1 ? 'it is' : 'they are'}${early.some(x => x.j.status === 'scheduled') ? ' unless you keep it private' : ''} (see Approve below).`
+        : `Next: review it for each place you post and confirm the upload on Publishing. Nothing is sent until you do.${skipW ? ` ${skipW}` : ''} The full-quality vertical file is made on your PC once real production is switched on.`;
+      btn = btnsFor(autoW ? '' : 'Review and send') || sendBtn(tg[0] || 'youtube', 'See it on Publishing');
+    } else if (!pl.todo.length && !pl.going.length) {
+      /* R39: a place made ready for his phone is not posted: nothing was sent there, and it waits for him (approvedPlaces.phone) */
+      const posted = pl.done.filter(x => !(pl.phone || []).includes(x));
+      if ((pl.phone || []).length) { h = `Take ${t.label} is approved (version ${t.version}): ready for you to post from your phone`; p = `${phoneSaid(pl.phone)} ${PUB.PHONE_NEXT}${posted.length ? ` Already done: ${said(posted)}.` : ''}${alsoBit(pl.done)}`; btn = sendBtn(pl.phone[0], 'See it on Publishing'); }
+      else { h = `Take ${t.label} is approved (version ${t.version}): nothing left to send`; p = `${cap(said(pl.done))}. Nothing more to send for this version: Publishing lists each place with its status.${alsoBit(pl.done)}`; btn = sendBtn(pl.done[0], 'See it on Publishing'); }
+    } else {
+      /* R34: once this version went out somewhere, say where it stands and what is left. R38: one that was sent and failed is said
+       * as that, and the uploads of an earlier version on a place not named above are listed once */
+      const rest = [...pl.going, ...todo], earlyRest = pl.done.length ? [] : early.filter(x => !rest.includes(x.p));
+      /* the places he sends himself are named in "Still to do" already: the reminder after it does not name them again */
+      const waitShort = mineTodo.length ? `Nothing is sent to ${names(mineTodo)} until you confirm it on Publishing.` : '';
+      const phoneP = pl.phone || [], postedP = pl.done.filter(x => !phoneP.includes(x));
+      p = [failW, rest.length ? `Still to do: ${said(rest, 'for')}.` : '', autoW, skipW, waitShort, postedP.length ? `Already done: ${said(postedP)}.` : '', phoneP.length ? `${phoneSaid(phoneP)} ${PUB.PHONE_NEXT}` : '',
+        alsoThere([...rest, ...postedP, ...phoneP]), earlyRest.length ? `${PUB.outHead(earlyRest)}: ${earlyRest.map(x => `${x.name} ${x.words}`).join('; ')} (see Approve below).` : ''].filter(Boolean).join(' ');
+      btn = btnsFor() || sendBtn((pl.going[0] || pl.todo[0]), 'See it on Publishing');
+    } }
   else if (s.failed) { h = `Take ${t.label} stopped at ${STAGE_WORDS[s.failed]}`; p = 'Retry runs only that step again. The other takes carry on.'; btn = html`<button type="button" class="btn btn-primary" data-retry="${s.failed}" data-k="next-retry">Retry ${STAGE_WORDS[s.failed].toLowerCase()}</button>`; }
   else if (s.needs) { h = `${STAGE_WORDS[s.needs]} needs you`; p = 'This step is waiting for you. See the steps below.'; btn = html`<button type="button" class="btn btn-primary" data-goto="stages" data-k="next-steps">See the steps</button>`; }
   else if (s.ready && s.blocks) { h = `Ready to watch, but ${plural(s.blocks, 'final check needs', 'final checks need')} you before you can approve`; p = 'Watch it, then fix the check or mark it as fine with a reason.'; btn = html`<button type="button" class="btn btn-primary" data-goto="checks" data-k="next-checks">See final checks</button>`; }
-  else if (s.ready) { h = `Ready to watch · ${runLen(t).short}`; p = ap ? `Take ${ap.label} is approved. Approving this take instead replaces it.` : 'Watch it, then give it thumbs up or down, ask for changes, or approve it.'; btn = html`<button type="button" class="btn btn-primary" data-goto="review" data-k="next-review">Review and approve</button>`; }
+  else if (s.ready) { h = `Ready to watch · ${runLen(t).short}`; const out = outFor(doc, v, t);
+    p = ap ? `Take ${ap.label} is approved. Approving this take instead replaces it as the one to send next${out.length ? '; what is already out stays as it is (see Approve below)' : ''}.` : out.length ? `Watch it, then approve it or ask for changes. ${PUB.outHead(out)}: ${out.map(x => `${x.name} ${x.words}`).join('; ')}.` : 'Watch it, then give it thumbs up or down, ask for changes, or approve it.'; btn = html`<button type="button" class="btn btn-primary" data-goto="review" data-k="next-review">Review and approve</button>`; }
   else if (s.waiting) {
     /* R30: the same words as the video's chip ("3 takes: 3 waiting to start"): it said "Being made: Script" before any step ran */
     const i = v.variants.findIndex(x => x.id === t.id), prev = i > 0 ? v.variants[i - 1] : null;
@@ -659,7 +814,7 @@ function nextHtml(doc, v, t) {
     if (others.length) btn = html`<button type="button" class="btn btn-primary" data-take="${others[0].id}" data-toplayer data-k="next-watch">Watch Take ${others[0].label}</button>`;
   }
   else { h = 'Waiting to start'; p = 'It starts a step after the take before it, while this page is open.'; }
-  const glance = s.ready || s.approved ? glanceHtml(doc, v, t, /data-goto="checks"/.test(btn)) : '';
+  const glance = s.ready || s.approved ? glanceHtml(doc, v, t, /data-goto="checks"/.test(btn), s.approved ? nextPubNeed : '', s.approved ? nextPubTodo : '') : '';
   return html`<div class="st-next st-next-${s.kind}" data-focus tabindex="-1"><div><strong class="st-next-h">${h}</strong><p class="small muted">${p}</p></div>${R(btn)}</div>${R(glance)}`;
 }
 /** R25: the final checks at a glance, under the next action (beside the take cards on a computer): what needs you and what to
@@ -667,7 +822,7 @@ function nextHtml(doc, v, t) {
  *  starts far down the page (about 3,000 to 4,400 px), so this saves the scroll. Only for a take whose checks ran for the version
  *  shown; '' otherwise (the next action then says what is being made). */
 const GLANCE_MAX = 4;
-function glanceHtml(doc, v, t, nextHasChecks) {
+function glanceHtml(doc, v, t, nextHasChecks, pubNeed = '', pubTodo = '') {
   const pf = t.stages.preflight; if (!(pf.status === JOB.DONE && pf.version === t.version) || !t.findings.length) return '';
   const all = t.findings.slice().sort((a, b) => (a.resolved - b.resolved) || ['block', 'warn', 'info'].indexOf(a.severity) - ['block', 'warn', 'info'].indexOf(b.severity));
   const lines = new Map(all.map(f => [f.id, lineOf(v, t, f)]).filter(([, x]) => x)), names = findingNames(t, all, lines, ownClaims(v, t));
@@ -676,12 +831,20 @@ function glanceHtml(doc, v, t, nextHasChecks) {
   const head = html`<div class="st-glance-h"><h3 class="small" id="st-glance-h">Final checks for Take ${t.label} <span class="xs faint">· version ${t.version}</span></h3>${R(seeAll)}</div>`;
   /* R30: what you marked as fine, kept or vouched for is said here too: "All clear" alone hid 7 checks let through on your word */
   const onWord = c.done ? html`<p class="small" data-k="gl-done">${R(chip(`${c.done} dealt with on your word`, 'warn'))} ${c.done === 1 ? 'A check was' : `${c.done} checks were`} marked as fine, kept or vouched for by you, each with your reason. <button type="button" class="btn btn-quiet btn-sm" data-goto="checks" data-openpassed data-k="gl-done-go">See ${c.done === 1 ? 'it' : 'them'}</button></p>` : '';
-  if (!open.length && !c.measured) return html`<section class="st-glance" aria-labelledby="st-glance-h" data-k="glance">${R(head)}<p class="small muted">${R(chip('All clear', 'ok'))} Nothing needs you and nothing asks you to look.</p>${R(onWord)}</section>`;
+  /* R38: while a Publishing review of the approved take needs him (or its upload failed), this card never says "All clear" beside
+   * it: what needs him there is said first, and the take's own checks are named as such */
+  /* R39: what is still his to review and send on Publishing, with nothing counted there yet, is said too, and then the take's
+   * own checks are named as such, never "All clear" */
+  const pub = (pubNeed ? html`<p class="small" data-k="gl-pub">${R(chip('Needs you on Publishing', 'warn'))} ${pubNeed}</p>` : '')
+    + (pubTodo ? html`<p class="small" data-k="gl-pubtodo">${R(chip('Still to do on Publishing', 'warn'))} ${pubTodo}</p>` : '');
+  if (!open.length && !c.measured) return html`<section class="st-glance" aria-labelledby="st-glance-h" data-k="glance">${R(head)}${R(pub)}${R(pub
+    ? html`<p class="small muted">The take's own final checks: nothing needs you and nothing asks you to look.</p>`
+    : html`<p class="small muted">${R(chip('All clear', 'ok'))} Nothing needs you and nothing asks you to look.</p>`)}${R(onWord)}</section>`;
   const shown = open.slice(0, GLANCE_MAX), more = open.length - shown.length;
   const item = (f) => { const [w, k] = SEV[f.severity], nm = names.get(f.id)?.full || CHECK_NAMES[f.check] || 'final check';
     return html`<li>${R(chip(w, k))}<button type="button" class="st-glance-go" data-gofinding="${f.id}" data-gotake="${t.id}" data-k="gl-${f.id}" aria-label="${`${w}: ${nm}. Go to the check`}">${nm}</button></li>`; };
-  return html`<section class="st-glance" aria-labelledby="st-glance-h" data-k="glance">${R(head)}
-    <div class="chips">${R(chip(plural(c.block, 'needs you', 'need you'), c.block ? 'bad' : 'ok'))}${R(chip(`${c.warn} to look at`, c.warn ? 'warn' : 'idle'))}${R(c.done ? chip(`${c.done} dealt with on your word`, 'warn') : '')}</div>
+  return html`<section class="st-glance" aria-labelledby="st-glance-h" data-k="glance">${R(head)}${R(pub)}
+    <div class="chips">${R(pub ? html`<span class="xs faint">The take's own final checks:</span>` : '')}${R(chip(plural(c.block, 'needs you', 'need you'), c.block ? 'bad' : 'ok'))}${R(chip(`${c.warn} to look at`, c.warn ? 'warn' : 'idle'))}${R(c.done ? chip(`${c.done} dealt with on your word`, 'warn') : '')}</div>
     <ul class="st-glance-list">${R(shown.map(item).join(''))}${R(m?.count ? html`<li>${R(chip('Look at this', 'warn'))}<button type="button" class="st-glance-go" data-goto="pics" data-k="gl-pics" aria-label="${`Look at this: ${plural(m.count, 'problem', 'problems')} measured on the pictures. Go to them`}">${plural(m.count, 'problem', 'problems')} measured on the pictures</button></li>` : '')}</ul>
     ${R(more ? html`<p class="xs faint">And ${more} more in the final checks.</p>` : '')}</section>`;
 }
@@ -735,7 +898,7 @@ function packageHtml(doc, v, t) {
       </div></div></section>`;
 }
 function bigThumb(t) {
-  dialog({ title: `Cover for Take ${t.label}`, body: html`<div class="st-bigthumb">${R(thumbnailSvg(t))}</div><p class="xs faint">Drawn by Tubeline for the demo, vertical (9:16). Cover text: “${t.thumbnail.text}”</p>`, actions: [{ label: 'Close', primary: true }] });
+  stDialog({ title: `Cover for Take ${t.label}`, body: html`<div class="st-bigthumb">${R(thumbnailSvg(t))}</div><p class="xs faint">Drawn by Tubeline for the demo, vertical (9:16). Cover text: “${t.thumbnail.text}”</p>`, actions: [{ label: 'Close', primary: true }] });
 }
 
 /* ---- review: feedback, request changes, approve ---- */
@@ -775,7 +938,111 @@ function approveNote(t) {
 }
 function reviewSig(doc, v, t) {
   const fb = doc.feedback.filter(f => f.videoId === v.id && f.variantId === t.id), w = watchedOf(doc, t);
-  return JSON.stringify([w.sec, w.total, w.all, w.earlier, w.seenIn, w.since, S.rcOpen && 1, t.id, t.version, takeReady(t), playable(t), v.approvedVariantId, v.approvedAt, openBlocks(t).length, t.findings.filter(f => !f.resolved).map(f => f.id + f.severity), fb, fb.map(f => requestState(f, t)?.state), S.fb.editing, S.fb.thumb, S.fb.tags, S.rcOpen, S.rc?.scene, S.approveTry === t.id, flashFor(t), S.fbErr, voices.length, t.voice, pending(t).join(), STAGES.map(x => t.stages[x].status).join()]);
+  return JSON.stringify([w.sec, w.total, w.all, w.from, w.earlier, w.seenIn, w.since, fb.map(f => doc.ui?.[FB_WATCH]?.[f.id] || 0), S.rcOpen && 1, t.id, t.version, takeReady(t), playable(t), v.approvedVariantId, v.approvedAt, openBlocks(t).length, t.findings.filter(f => !f.resolved).map(f => f.id + f.severity), fb, fb.map(f => requestState(f, t)?.state), S.fb.editing, S.fb.thumb, S.fb.tags, S.rcOpen, S.rc?.scene, S.approveTry === t.id, flashFor(t), S.fbErr, voices.length, t.voice, pending(t).join(), STAGES.map(x => t.stages[x].status).join(),
+    /* Wave 4: the approved area's send links and automation line follow Publishing and Settings */
+    v.approvedVariantId ? sendLinksHtml(doc, v) : '', shf('afterApprovalWords')?.(doc, v, t.id) || '',
+    /* R32: uploads already out (they change by themselves: a release, a send, his phone) */
+    v.approvedVariantId === t.id ? '' : earlierHtml(doc, v, t, 'approving')]);
+}
+/* ---- Wave 4, approved-take area: "Review and send" for each place the video goes, and what automation will do ----
+ * Read through shell.js (the same words Overview and Publishing use), by namespace with a guard, so an older shell.js never
+ * stops Studio loading. */
+const shf = (name) => (typeof SH[name] === 'function' ? SH[name] : null);
+/* R32: uploads of an earlier version (or another take) already out or waiting (shell.js earlierOut, the words Overview uses) */
+const earlierOf = (doc, v) => shf('earlierOut')?.(doc, v) || [];
+/** Before approving take t: every upload of this video already out or waiting (the approved take's too: once t is approved they
+ *  are all earlier ones), named from t's side: "Version 2" (t's own), "Take A, version 1" (another take). */
+const outFor = (doc, v, t) => (shf('jobsOut')?.(doc, v) || []).filter(x => x.j.variantId).map(x => {
+  const o = (v.variants || []).find(y => y.id === x.j.variantId); return { ...x, name: x.j.variantId === t.id ? `Version ${x.j.version}` : `Take ${o?.label || '?'}, version ${x.j.version}` }; });
+/** The earlier uploads under the approve area: each named, with what approving (or the approval here) does not change, and
+ *  "Keep it private" on a YouTube release still to come. '' when there are none. */
+/** R37: an "Already out" row (publish-demo.js alreadyOutWords) with its place in front: two rows both read "Version 1 (“…”): …",
+ *  one on YouTube Shorts and one on TikTok, with nothing saying which was which. "On YouTube Shorts, version 1 …" once it is
+ *  there; "For TikTok, …" while it is still being sent or waits for his phone (nothing is there yet). */
+const onPlace = (e, words) => `${e.onPlatform ? 'On' : 'For'} ${e.place || PLATFORM_NAMES[e.platform] || e.platform}, ${lc(noTikTokTitle(e, words))}`;
+/** R37: the name of the "Keep … private" button under Approve for one earlier upload (a platformRecord entry): "Keep take A,
+ *  version 1 private". R38: always with the take's letter, the take's own versions too (it said "Keep version 1 private", while
+ *  Approve, its dialog and the feedback all say "Take A, version 1"). The approve dialog, the change warnings and the Keep it
+ *  private dialog it opens name it the same way. */
+const keepLabel = (e) => `Keep ${lc(e.name)} private`;
+const quoteList = (xs) => list(xs.map(x => `“${x}”`)).replace(/ and “/, ' or “');
+/** R37: in the approve dialog, where to keep a scheduled YouTube release private: the button by its name under Approve (behind the
+ *  dialog), or Publishing. It used to say "(in Approve, or on Publishing)", which did not say what to press. '' when none. */
+function keepWhere(rows) {
+  const sch = rows.map(r => r.entry).filter(e => e.platform === 'youtube' && e.status === 'scheduled'); if (!sch.length) return '';
+  return ` To stop ${sch.length === 1 ? 'the scheduled one' : 'a scheduled one'} going public, press Not now, then ${quoteList(sch.map(keepLabel))} under Approve on this page; or keep it private on Publishing.`;
+}
+/** R37: approving takes nothing down, on any platform it is on: each platform's own place to remove one is named (YouTube Studio for
+ *  a YouTube upload, scheduled, private or public; the TikTok app for a TikTok post). It used to name only the TikTok app when only
+ *  the TikTok post was public, though a YouTube upload was out too. '' when nothing is on a platform. */
+function takeDownWhere(rows) {
+  const es = rows.map(r => r.entry).filter(e => e.onPlatform || e.going); if (!es.length) return '';
+  const ps = PLATFORMS.filter(p => es.some(e => e.platform === p)), one = es.length === 1;
+  const where = ps.length > 1 ? 'in YouTube Studio for YouTube Shorts, or in the TikTok app for TikTok' : ps[0] === 'tiktok' ? 'in the TikTok app' : 'in YouTube Studio';
+  return ` Approving does not take ${one ? 'it' : 'any of them'} down: Tubeline does not delete uploads. To remove ${one ? 'it' : 'one'}, delete it yourself ${where}.`;
+}
+/** R39: a YouTube upload's title in brackets after its name; '' for TikTok, where a post has a caption and no title (it read
+ *  "On TikTok, version 2 (“What If the Moon Disappeared Tonight?”)"). */
+const ytTitle = (j) => (j?.platform || 'youtube') === 'youtube' && j?.title ? ` (“${j.title}”)` : '';
+/** R39: an "Already out" row of a TikTok post without the title the engine's words put after its name (publish-demo.js
+ *  alreadyOutWords quotes the job's title for every platform): just the take and version, then where it stands. */
+function noTikTokTitle(e, words) {
+  const t = e?.job?.title; if (e?.platform !== 'tiktok' || !t) return words;
+  const at = words.indexOf(' (“'), end = at < 0 ? -1 : words.indexOf('”): ', at);
+  return at > 0 && end > at && !words.slice(0, at).includes(':') ? words.slice(0, at) + words.slice(end + 2) : words;
+}
+function earlierHtml(doc, v, t, how) {
+  /* R36: every version already out, the approved one included, from the engine's one record (publish-demo.js alreadyOutWords):
+   * a version already there is said to be there (with how many copies), never "sending it puts another copy there" */
+  const ao = PUB.alreadyOutWords(doc, v.id, t.id, t.version, how); if (!ao.rows.length) return '';
+  const rows = ao.rows.map(({ entry: e, words }) => html`<li data-k="appr-early-${e.jobId}"><span>${onPlace(e, words)}</span>${R(e.platform === 'youtube' && e.status === 'scheduled' ? html` <button type="button" class="btn btn-quiet btn-sm" data-keepjob="${e.jobId}" data-k="appr-keep-${e.jobId}">${keepLabel(e)}<span class="sr-only">: ${e.job.title || v.title}</span></button>` : '')}</li>`);
+  return html`<div class="st-early small" data-k="appr-early"><p><strong>${ao.head}:</strong></p><ul class="st-early-list">${rows.map(R)}</ul>${R(ao.tail ? html`<p class="xs faint">${ao.tail}</p>` : '')}</div>`;
+}
+/* R37: automation's own YouTube upload, from the engine's one decision (automationPlanFor: auto_sending, auto_failed, auto_sent), so
+ * a failed one is never "sent" here while Publishing and the Automation cards say it did not arrive */
+function autoSentW(doc, v, j) {
+  const pl = PUB.automationPlanFor(doc, v.id);
+  if (pl.code === 'auto_failed' && pl.jobId === j.id) return `${pl.words} `;
+  return ['uploading', 'processing', 'uncertain'].includes(j.status) ? 'Tubeline (automation) is sending the YouTube Shorts upload now, as you allowed in Settings. '
+    : ['failed', 'missed'].includes(j.status) ? '' : 'Tubeline (automation) sent the YouTube Shorts upload, as you allowed in Settings. ';
+}
+/** R37, demo: where to try automation again after this example went out, as Settings, Automation offers it (store.copyExample
+ *  makes at most 3 practice copies): a copy not made yet (no takes) is opened, never a fourth one suggested; with all 3 made and
+ *  each one already made, nothing is suggested (Settings says how to start over). '' outside the demo or the example. */
+function practiceLink(doc, v) {
+  /* R38: never on a practice copy itself (it said "make a practice copy to watch automation" on the copy, beside the paused
+   * pickup promise), and only while automation runs and leaves the example to him for a reason a fresh copy does not have */
+  if (doc.mode !== 'demo' || !v.seed || v.copyOf) return '';
+  const code = PUB.automationPlanFor(doc, v.id).code, run = PUB.automationStatus(doc).state;
+  if (run !== 'on' || !['has_job', 'you_sent', 'owner_chose', 'before_on'].includes(code)) return '';
+  const src = (doc.videos || []).find(x => x.seed && !x.copyOf); if (!src) return '';
+  const copies = (doc.videos || []).filter(x => x.copyOf === src.id), open = copies.find(x => x.id !== v.id && !(x.variants || []).length);
+  if (open) return html` <a href="#/studio/${open.id}" data-k="appr-practice">To watch automation pick a video up, open “${open.title}”, a practice copy with no takes yet (demo)</a>`;
+  return copies.length < 3 ? ' <a href="#/settings/automation" data-k="appr-practice">To watch automation pick a video up, make a practice copy of the example in Settings, Automation (demo)</a>' : '';
+}
+function sendLinksHtml(doc, v) {
+  const tg = shf('sendTargets')?.(doc, v) || shf('videoTarget')?.(doc, v)?.platforms || PLATFORMS, words = shf('jobStateWords'), jf = shf('jobFor'), cur = shf('jobIsCurrent');
+  const sentNow = (p) => { const j = jf?.(doc, v, p); return !!j && !!cur?.(v, j) && ['uploading', 'processing', 'scheduled', 'live', 'private_done', 'phone', 'uncertain', 'failed', 'missed'].includes(j.status); };
+  /* R32: each place says where the approved version stands and, after it, any earlier version there (R39: placeWords, the parts of
+   * shell.js placeLines, with the take and version named: "Take B, version 2: not reviewed yet. Also here: take A, version 1, …") */
+  const early = earlierOf(doc, v), t0 = (v.variants || []).find(x => x.id === v.approvedVariantId), pw = t0 ? placeWords(doc, v, t0) : null;
+  const rowWords = (p) => { const o = pw.olds(p); return `${cap(pw.tv)}: ${pw.now(p)}.${o.length ? ` Also here: ${o.join('; ')}.` : ''}`; };
+  const rows = tg.map(p => { const name = PLATFORM_NAMES[p], sent = sentNow(p), pl = pw && early.some(x => x.p === p);
+    return html`<li><a class="btn btn-ghost btn-sm" href="#/publishing/${v.id}?p=${p}" data-k="appr-send-${p}">${sent ? `See ${name} on Publishing` : `Review and send on ${name}`}</a><span class="xs faint">${pl ? rowWords(p) : words ? words(doc, v, p) : ''}</span></li>`; });
+  const anySent = tg.some(sentNow);
+  /* what automation does next with the YouTube upload (shell.js autoNext: the same sentence Overview and Settings say) */
+  const auto = tg.includes('youtube') && !sentNow('youtube') ? shf('autoNext')?.(doc, v) : null;
+  /* R37: TikTok is not added here: the "Next" card above says once that it waits for him (and only while it is still to send),
+   * and its own row in this list says where it stands. It said "TikTok waits for you." twice, and also once TikTok was done. */
+  const autoLine = auto ? html`<p class="xs st-apauto${auto.waits ? ' is-wait' : ''}" data-k="appr-auto">${auto.words}</p>` : '';
+  /* R32: why automation leaves it to him (approved before it was turned on, or a YouTube upload of it was set up before) */
+  const skip = !auto && tg.includes('youtube') && !sentNow('youtube') ? shf('autoSkipWords')?.(doc, v) || '' : '';
+  /* R34: in the demo, a practice copy is how to see automation pick a video up after this one went out (Settings, Automation) */
+  const skipLine = skip ? html`<p class="xs st-apauto" data-k="appr-auto">${skip}${R(practiceLink(doc, v))}</p>` : '';
+  const what = early.length && t0 ? `Version ${t0.version} is not sent anywhere yet` : 'Nothing is sent yet';
+  const none = auto ? `${what}: each place you post has its own review. Apart from what automation (which you turned on) does with the YouTube Shorts upload, every upload asks you to confirm it first.` : `${what}: each place you post has its own review, and every upload asks you to confirm it first.`;
+  return html`<ul class="st-send" aria-label="Review and send">${rows.map(R)}</ul>${R(autoLine)}${R(skipLine)}${R(t0 ? earlierHtml(doc, v, t0, 'approved') : '')}
+    <p class="xs faint">${anySent ? `${sentNow('youtube') && jf?.(doc, v, 'youtube')?.auto ? autoSentW(doc, v, jf(doc, v, 'youtube')) : ''}What was sent is listed on Publishing with its status.` : none} Any change to this take takes the approval back, so the version you approved is the one that goes out.${t0 && stillScheduledWords(doc, v, t0) ? ' A change does not stop an upload already scheduled: it goes public at its time unless you keep it private (above).' : ''}</p>`;
 }
 function reviewHtml(doc, v, t) {
   const s = takeState(t, v), fbs = doc.feedback.filter(f => f.videoId === v.id && f.variantId === t.id).sort((a, b) => (b.editedAt || b.createdAt).localeCompare(a.editedAt || a.createdAt));
@@ -812,16 +1079,17 @@ function reviewHtml(doc, v, t) {
     const body = parts ? [parts.note && html`<p class="small st-pre">${parts.note}</p>`, changed && html`<p class="xs st-fb-tags">Changed: ${changed}</p>`,
       rs.state === 'open' && html`<p class="xs faint">RICHARD's AI is not switched on, so a written request is not acted on in the demo. Close it when it no longer applies.</p>`].filter(Boolean).join('')
       : [f.tags.length && html`<p class="xs st-fb-tags">${inOrder(f.tags).join(' · ')}</p>`, f.note && html`<p class="small st-pre">${f.note}</p>`].filter(Boolean).join('');
-    return html`<li class="st-fb" data-k="fb-${f.id}"><div class="st-fb-top"><span class="chips">${R(f.thumb ? chip(f.thumb === 'up' ? 'Thumbs up' : 'Thumbs down', f.thumb === 'up' ? 'ok' : 'bad') : '')}${R(f.requestChanges && !f.thumb ? chip('Change request', 'idle') : '')}${R(rchip)}<span class="xs faint">on version ${f.version} · ${ago(f.createdAt)}${f.editedAt ? ` · edited ${ago(f.editedAt)}` : ''}</span></span>
+    return html`<li class="st-fb" data-k="fb-${f.id}"><div class="st-fb-top"><span class="chips">${R(f.thumb ? chip(f.thumb === 'up' ? 'Thumbs up' : 'Thumbs down', f.thumb === 'up' ? 'ok' : 'bad') : '')}${R(f.requestChanges && !f.thumb ? chip('Change request', 'idle') : '')}${R(rchip)}<span class="xs faint">on version ${f.version} · ${ago(f.createdAt)}${!f.requestChanges && fbWatchWords(doc, f) ? ` · ${fbWatchWords(doc, f)}` : ''}${f.editedAt ? ` · edited ${ago(f.editedAt)}` : ''}</span></span>
       <span class="st-fb-act">${R(canClose ? html`<button type="button" class="btn btn-quiet btn-sm" data-fbclose="${f.id}" data-k="fbclose-${f.id}" aria-label="${'Close ' + named + ', ' + on}">Close request</button>` : '')}${R(!f.requestChanges ? html`<button type="button" class="btn btn-quiet btn-sm" data-fbedit="${f.id}" data-k="fbedit-${f.id}" aria-label="${'Edit feedback: ' + named + ', ' + on}">Edit</button>` : '')}<button type="button" class="btn btn-quiet btn-sm" data-fbdel="${f.id}" data-k="fbdel-${f.id}" aria-label="${'Delete ' + (f.requestChanges ? '' : 'feedback: ') + named + ', ' + on}">Delete</button></span></div>
       ${R(body)}</li>`;
   };
   return html`<section class="st-card st-review" aria-labelledby="st-review-h" data-anchor="review"><div class="st-card-h"><h3 id="st-review-h" tabindex="-1" data-focus>Review Take ${t.label}</h3><span class="xs faint">version ${t.version}</span></div>
-    ${R(flashFor(t) ? html`<p class="st-flash small">${flashFor(t)}</p>` : '')}
+    ${R(flashFor(t) ? html`<p class="st-flash small${S.flash?.past ? ' is-past' : ''}" data-k="st-flash">${flashFor(t)}</p>` : '')}
     <div class="st-block">
       <h4>Your feedback ${R(editing ? html`<span class="xs faint">· editing feedback from ${ago(editing.createdAt)} (version ${editing.version})</span>` : '')}</h4>
       <p class="xs faint">Feedback teaches RICHARD what you like and steers the “watch first” pick. It is not approval. <a href="#/settings/learning">What RICHARD learned</a></p>
       ${R(canRate && !editing && !w.sec ? html`<p class="small st-watchhint" data-k="fb-unwatched"><span><strong>You have not watched this take yet.</strong> Your thumbs, tags and note teach RICHARD what you like, so they are best given after watching it.${w.earlier ? ` ${earlierWords(w, t)}` : ''}</span> <button type="button" class="btn btn-quiet btn-sm" data-seek="0" data-k="fb-watch">Watch Take ${t.label}</button></p>` : '')}
+      ${R(canRate && !editing && w.sec && !w.all ? html`<p class="small st-watchhint" data-k="fb-part"><span><strong>${playedLine(w, t)}</strong> Your thumbs, tags and note teach RICHARD what you like, so they are best given after watching all of it.</span> <button type="button" class="btn btn-quiet btn-sm" data-seek="${w.from}" data-k="fb-watchrest">Watch the rest</button></p>` : '')}
       ${R(canRate ? html`<div class="row-flex st-thumbs">${R(thumbBtn('up', 'Thumbs up'))}${R(thumbBtn('down', 'Thumbs down'))}</div>
       ${TAG_GROUPS.map(([name, hint, tags], gi) => R(html`<div class="st-tagrow"><span class="st-tagrow-h" id="st-tg-${gi}"><strong class="small">${name}</strong> <span class="xs faint">${hint}</span></span>
         <div class="st-tags" role="group" aria-labelledby="st-tg-${gi}">${tags.map(g => R(html`<button type="button" class="st-tag" data-tag="${g}" data-k="tag-${g}" aria-pressed="${F.tags.includes(g) ? 'true' : 'false'}">${g}</button>`))}</div></div>`))}
@@ -841,14 +1109,16 @@ function reviewHtml(doc, v, t) {
       ${R(s.approved ? html`<p class="small"><span class="chip chip-ok"><i aria-hidden="true"></i>Approved</span> Version ${t.version}, ${when(v.approvedAt, doc)}.</p>
           ${R(s.blocks ? html`<p class="small st-apwarn"><strong>Approved, but ${plural(s.blocks, 'final check needs', 'final checks need')} you.</strong> The checks ran again after you approved it. ${R(seeCheck(t, 'appr-check'))}</p>` : '')}
           ${R(reqNote)}
-          <p class="xs faint">Nothing is uploaded yet, and no visibility is chosen yet: sending it is part of Publishing (coming next). Any change to this take takes the approval back, so the version you approved is the one that goes out.</p>
+          ${R(sendLinksHtml(doc, v))}
           <div><button type="button" class="btn btn-ghost" data-unapprove data-k="unapprove">Take back approval</button></div>`
-        : html`${R(approvedOther ? html`<p class="small">Take ${approvedOther.label} is approved now. Approving this take replaces it.</p>` : '')}
+        : html`${R(approvedOther ? html`<p class="small">Take ${approvedOther.label} is approved now. Approving this take replaces it as the one to send next.</p>` : '')}
+          ${R(earlierHtml(doc, v, t, 'approving'))}
           ${R(!refuse ? reqNote : '')}
           ${R(!refuse ? html`<p class="small ${w.all ? 'faint' : 'st-apnote'}" data-k="appr-watch" id="st-appr-watch">${watchWords(w, t)}${R(!w.all ? html` <button type="button" class="btn btn-quiet btn-sm" data-seek="${w.from}" data-k="appr-watchbtn">${w.sec ? 'Watch the rest' : 'Watch it'}</button>` : '')}</p>` : '')}
           <div class="row-flex"><button type="button" class="btn btn-primary${refuse ? ' is-off' : ''}" data-approve data-k="approve" aria-describedby="st-appr-why${R(refuse ? '' : ' st-appr-watch')}"${R(refuse ? ' aria-disabled="true"' : '')}>Approve this take</button></div>
           <p class="small ${refuse && S.approveTry === t.id ? 'st-refused' : 'faint'}" id="st-appr-why">${refuse ? 'Not yet: ' + lc(refuse) : 'Approving is separate from thumbs up, and asks you to confirm. The full-quality vertical file is made on your PC once real production is switched on.'}${R(refuse && s.blocks && !s.failed && s.ready ? html` <button type="button" class="btn btn-quiet btn-sm" data-goto="checks" data-k="appr-checks">See final checks</button>` : '')}</p>
-          ${R(!refuse && looks ? html`<p class="small st-apnote">${looks} <button type="button" class="btn btn-quiet btn-sm" data-goto="checks" data-k="appr-looks">See final checks</button></p>` : '')}`)}
+          ${R(!refuse && looks ? html`<p class="small st-apnote">${looks} <button type="button" class="btn btn-quiet btn-sm" data-goto="checks" data-k="appr-looks">See final checks</button></p>` : '')}
+          ${R(shf('afterApprovalWords')?.(doc, v, t.id) ? html`<p class="small st-apauto" data-k="appr-auto">${shf('afterApprovalWords')(doc, v, t.id)}</p>` : '')}`)}
     </div></section>`;
 }
 /** What deleting one piece of feedback does, said before it is done (R25). A change request is never counted in What RICHARD
@@ -888,28 +1158,60 @@ function rcPick(t) {
   const i = f ? t.scenes.findIndex(s => s.id === f.sceneId) : -1;
   return i >= 0 ? { i, why: 'check', name: CHECK_NAMES[f.check] || 'final check', sev: f.severity } : { i: 0, why: '' };
 }
+/* R31: the form opens on "Choose a scene", never on a scene by itself: a critic nearly changed the scene the player had stopped
+ * on. The scene the player is at (or the one a check points at) is still marked in the list ("where you paused"), and named in
+ * the line under it, so it is one choice away. */
 function rcInit(t) {
   const pk = rcPick(t), sc = t.scenes[pk.i] || t.scenes[0];
-  return { note: '', scene: sc?.id || '', sceneText: sc?.text || '', drafts: {}, pick: { ...pk, scene: sc?.id || '' }, voice: t.voice.name, rate: t.voice.rate, pWord: '', pSay: '', title: t.title, description: t.description, thumb: t.thumbnail.text };
+  return { note: '', scene: '', sceneText: '', drafts: {}, pick: { ...pk, scene: sc?.id || '' }, voice: t.voice.name, rate: t.voice.rate, pWord: '', pSay: '', title: t.title, description: t.description, thumb: t.thumbnail.text };
+}
+/** Where the marked scene is, in a few words: "where you paused at 0:10", "the hook check needs you there". */
+function rcWhere(pk) {
+  return pk.why === 'check' ? `the ${pk.name} check ${pk.sev === 'block' ? 'that needs you' : 'to look at'} is about it`
+    : pk.why === 'ended' ? `the take played to its end (${formatTime(pk.at)}) there`
+    : `the player is ${pk.why === 'playing' ? 'playing it now' : 'paused there'}, at ${formatTime(pk.at)}`;
 }
 /** The line under the scene list: which scene is shown and why. */
 function rcPickWords(t, r) {
   const i = t.scenes.findIndex(s => s.id === r.scene), n = i + 1, pk = r.pick || {};
-  if (i < 0) return '';
-  if (pk.scene !== r.scene || !pk.why) return `Scene ${n} is shown. To change another scene's words, pick it above; words you typed for a scene are kept.`;
-  const where = pk.why === 'check' ? `the ${pk.name} check ${pk.sev === 'block' ? 'that needs you' : 'to look at'} is about it`
-    : pk.why === 'ended' ? `it is the last scene and the take played to its end (${formatTime(pk.at)}) in the player`
-    : `the player is ${pk.why === 'playing' ? 'playing it now' : 'paused there'}, at ${formatTime(pk.at)}`;
-  return `Scene ${n} is shown because ${where}. To change another scene's words, pick it above.`;
+  if (i < 0) { const j = t.scenes.findIndex(s => s.id === pk.scene);
+    return `Choose the scene whose words you want to change.${j >= 0 && pk.why ? ` Scene ${j + 1} is marked in the list: ${rcWhere(pk)}.` : ''}`; }
+  return `Scene ${n} is shown${pk.scene === r.scene && pk.why ? ` (${rcWhere(pk)})` : ''}. To change another scene's words, pick it above; words you typed for a scene are kept.`;
 }
+/** R31: a scene's words in the scene list: as version N of the take has them now, or the new words you typed for it in this form
+ *  ("your new words: ..."); its first words, cut between words. */
+const rcLabelWords = (text) => { const ws = String(text || '').trim().split(/\s+/).filter(Boolean); return ws.length > 7 ? ws.slice(0, 6).join(' ') + '…' : ws.join(' '); };
 /** The scenes whose words were changed in the open form, in scene order: [{sc, n, text}] */
 function rcScenes(t) {
   const r = S.rc; if (!r) return [];
   return t.scenes.map((sc, i) => ({ sc, n: i + 1, text: r.drafts?.[sc.id] ?? (sc.id === r.scene ? r.sceneText : sc.text) })).filter(x => x.text.trim() !== x.sc.text);
 }
-/** Said before a change is made to the approved take: changing it takes the approval back. */
-const approvalLine = (v, t, id, what = 'Making these changes') => v.approvedVariantId === t.id
-  ? html`<p class="small st-apwarn" id="${id}"><strong>Take ${t.label} is approved.</strong> ${what} takes the approval back, so the version that goes out is one you approved: you approve the new version once it is made.</p>` : '';
+/** R37: this video's uploads still scheduled to go public on YouTube (the engine's one record, publish-demo.js platformRecord),
+ *  named from take t's side, in one sentence: a change to the approved take, or taking its approval back, does not stop them.
+ *  "Version 1 stays scheduled on YouTube Shorts and still goes public at Tue 9 Dec, 5:00 pm unless you keep it private: “Keep
+ *  take A, version 1 private” under Approve, or on Publishing." (Already out and Publishing say the same.) '' when there are none. */
+function stillScheduledWords(doc, v, t) {
+  let es = [];
+  try { es = PUB.platformRecord(doc, v.id).entries.filter(e => e.takeId && e.platform === 'youtube' && e.status === 'scheduled' && Date.parse(e.publishAt) > Date.now()); }
+  catch (e) { console.warn('the scheduled uploads could not be read', e); return ''; }
+  if (!es.length) return '';
+  const nm = (e) => e.takeId === t.id ? `version ${e.version}` : lc(e.name), one = es.length === 1, names = list(es.map(nm));
+  const at = one ? `at ${when(es[0].publishAt, doc)}` : `at their times (${es.map(e => `${nm(e)}: ${when(e.publishAt, doc)}`).join('; ')})`;
+  return `${names.charAt(0).toUpperCase() + names.slice(1)} ${one ? 'stays' : 'stay'} scheduled on YouTube Shorts and still ${one ? 'goes' : 'go'} public ${at} unless you keep ${one ? 'it' : 'them'} private: ${quoteList(es.map(keepLabel))} under Approve, or on Publishing.`;
+}
+/** R37: after a change took the approval back (t2: the take as changed): said with what it did not stop, as the warning before it
+ *  said ("Version 1 stays scheduled on YouTube Shorts …"). */
+function backWords(videoId, t2) {
+  const doc = CTX.store.get(), v = doc.videos.find(x => x.id === videoId), sch = v ? stillScheduledWords(doc, v, t2) : '';
+  return ` Its approval was taken back: approve the new version once it is made.${sch ? ` ${sch}` : ''}`;
+}
+/** Said before a change is made to the approved take: changing it takes the approval back. R37: an upload of it already scheduled
+ *  on YouTube is not stopped by that, and the warning says so (it only said the approval was taken back). */
+const approvalLine = (v, t, id, what = 'Making these changes') => {
+  if (v.approvedVariantId !== t.id) return '';
+  const sch = stillScheduledWords(CTX.store.get(), v, t);
+  return html`<p class="small st-apwarn" id="${id}"><strong>Take ${t.label} is approved.</strong> ${sch ? `${what} takes the approval back (you approve the new version once it is made), but it does not stop an upload already scheduled. ${sch}` : `${what} takes the approval back, so the version that goes out is one you approved: you approve the new version once it is made.`}</p>`;
+};
 /** R28: "Put scene N's old words back": the example script's words for that scene, the ones checked against its sources, back in
  *  the box (nothing is made until you press the form's button). One name wherever it is offered (a final check's "Change scene
  *  N's words" box, and Request changes), the same words the final checks and RICHARD use ("put scene 7's old words back"). */
@@ -927,10 +1229,10 @@ function rcHtml(doc, v, t) {
     ${R(field('st-rc-note', 'What should change? <span class="faint">(saved with your feedback)</span>', html`<textarea class="input st-ta" id="st-rc-note" rows="2" maxlength="1000" data-bind="rc.note" data-k="rc-note" placeholder="For example: the opening is slow">${r.note}</textarea>`))}
     <p class="xs faint">RICHARD's AI is not switched on, so a written request does not change the take by itself in the demo. Make the change below and it is made again now.</p>
     <fieldset class="st-fs"><legend>Scene words</legend>
-      ${R(field('st-rc-scene', 'Scene to change', html`<select class="input" id="st-rc-scene" data-bind="rc.scene" data-k="rc-scene" aria-describedby="st-rc-pick">${t.scenes.map((x, i) => R(html`<option value="${x.id}" ${R(x.id === r.scene ? 'selected' : '')}>Scene ${i + 1} · ${formatTime(starts[i])}${x.id === r.pick?.scene && r.pick?.why ? (r.pick.why === 'check' ? ` · the ${r.pick.name} check` : r.pick.why === 'playing' ? ' · playing now' : r.pick.why === 'ended' ? ' · where the take ended' : ' · where you paused') : ''}${editedIds.has(x.id) ? ' · changed' : ''} · ${x.text.split(/\s+/).slice(0, 6).join(' ')}…</option>`))}</select>`))}
+      ${R(field('st-rc-scene', 'Scene to change', html`<select class="input" id="st-rc-scene" data-bind="rc.scene" data-k="rc-scene" aria-describedby="st-rc-pick"><option value="" ${R(!sc ? 'selected' : '')}>Choose a scene</option>${t.scenes.map((x, i) => R(html`<option value="${x.id}" ${R(x.id === r.scene ? 'selected' : '')}>Scene ${i + 1} · ${formatTime(starts[i])}${x.id === r.pick?.scene && r.pick?.why ? (r.pick.why === 'check' ? ` · the ${r.pick.name} check` : r.pick.why === 'playing' ? ' · playing now' : r.pick.why === 'ended' ? ' · where the take ended' : ' · where you paused') : ''}${editedIds.has(x.id) ? ` · your new words: ${rcLabelWords(edited.find(y => y.sc.id === x.id).text)}` : ` · ${rcLabelWords(x.text)}`}</option>`))}</select>`))}
       <p class="xs st-rc-pick" id="st-rc-pick" data-k="rc-pick">${rcPickWords(t, r)}</p>
       ${R(others.length ? html`<p class="xs st-drafts" data-k="rc-drafts">Your new words for ${others.length === 1 ? 'scene' : 'scenes'} ${list(others.map(x => String(x.n)))} are kept while you look at another scene, and are made with the rest when you press Make these changes.</p>` : '')}
-      ${R(field('st-rc-text', html`Words for this scene <span class="faint">(now ${sc?.dur || 0} seconds, which fits ${fitRange(sc?.dur)}; it is re-timed to your words)</span>`, html`<textarea class="input st-ta" id="st-rc-text" rows="3" maxlength="900" data-bind="rc.sceneText" data-k="rc-text" aria-describedby="st-fit-rc">${r.sceneText}</textarea>`))}${R(fitHtml('rc', r.sceneText, t, sc))}${R((() => { const was = sc && seedTakeOf(v, t)?.scenes?.find(x => x.id === sc.id)?.text; return was && was !== sc.text ? oldWordsHtml('rc', t.scenes.indexOf(sc) + 1, was) : ''; })())}${R(remakes('scene'))}</fieldset>
+      ${R(sc ? html`${R(field('st-rc-text', html`Words for this scene <span class="faint">(now ${sc.dur || 0} seconds, which fits ${fitRange(sc.dur)}; it is re-timed to your words)</span>`, html`<textarea class="input st-ta" id="st-rc-text" rows="3" maxlength="900" data-bind="rc.sceneText" data-k="rc-text" aria-describedby="st-fit-rc">${r.sceneText}</textarea>`))}${R(fitHtml('rc', r.sceneText, t, sc))}${R((() => { const was = seedTakeOf(v, t)?.scenes?.find(x => x.id === sc.id)?.text; return was && was !== sc.text ? oldWordsHtml('rc', t.scenes.indexOf(sc) + 1, was) : ''; })())}` : '')}${R(remakes('scene'))}</fieldset>
     <fieldset class="st-fs"><legend>Voice and speed</legend>
       <div class="st-2">${R(field('st-rc-voice', 'Browser voice for the demo', html`<select class="input" id="st-rc-voice" data-bind="rc.voice" data-k="rc-voice"><option value="">This device's default</option>${R(vlist.length ? '<optgroup label="Natural English voices">' : '')}${vlist.map(x => R(html`<option value="${x.name}" ${R(x.name === r.voice ? 'selected' : '')}>${x.name} (${x.lang})</option>`))}${R(vlist.length ? '</optgroup>' : '')}${R(r.voice && !vlist.some(x => x.name === r.voice) ? html`<option value="${r.voice}" selected>${r.voice} (not on this device)</option>` : '')}</select>`))}
       ${R(field('st-rc-rate', 'Narration speed', html`<select class="input" id="st-rc-rate" data-bind="rc.rate" data-k="rc-rate" aria-describedby="st-rate-note">${rates.map(([x, l]) => R(html`<option value="${x}" ${R(Number(r.rate) === x ? 'selected' : '')}>${l}</option>`))}</select>`))}</div>
@@ -959,9 +1261,15 @@ const OWN_STATE = { checked: 'Checked by you', fine: 'Marked as fine by you', so
  *  Tubeline wrote), or [] when they cannot be read. */
 function ownLinesOf(v, t) { try { return pd('ownLines')?.(t, v) || []; } catch (e) { console.warn('the lines you wrote could not be read', e); return []; } }
 const escRe = (x) => String(x).replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-/** A field's text, escaped, with each line you wrote marked (a screen reader hears "Your words:" before each). */
-function markLines(text, lines) {
+/** A field's text, escaped, with each line you wrote marked (a screen reader hears "Your words:" before each). R31: quote: the
+ *  text goes in quotation marks; when all of it is yours the label comes before the opening quote (Your words: “…”), never inside
+ *  it (“Your words: …”). */
+const allMine = (text, lines) => { const s = String(text || ''); return !!s.trim() && (lines.some(l => normLine(l) === normLine(s)) || (lines.length > 1 && normLine(lines.join(' ')) === normLine(s))); };
+/* the label for words that are all yours, said and shown before the opening quote */
+const MINE_LABEL = '<span class="xs st-mine-k st-mine-lead">Your words:</span> ';
+function markLines(text, lines, { quote = false } = {}) {
   const s = String(text || ''), hits = [];
+  if (quote) return allMine(s, lines) ? `${MINE_LABEL}<mark class="st-mine">“${esc(s)}”</mark>` : `“${markLines(s, lines)}”`;
   for (const sen of lines) {
     const ws = String(sen || '').trim().split(/\s+/).filter(Boolean); if (!ws.length) continue;
     const re = new RegExp(ws.map(escRe).join('\\s+'), 'g'); let m;
@@ -986,7 +1294,9 @@ function waivedChecks(v, t, own) {
   const fs = t.findings.filter(f => f.resolved && f.version === t.version && !ownIds.has(f.id));
   if (!fs.length) return [];
   const lines = new Map(fs.map(f => [f.id, lineOf(v, t, f)]).filter(([, x]) => x)), names = findingNames(t, fs, lines, ownClaims(v, t));
-  return fs.map(f => { const [who, why] = decisionOf(f.resolution); const nm = names.get(f.id)?.about || CHECK_NAMES[f.check] || 'final check';
+  return fs.map(f => { const [who, why0] = decisionOf(f.resolution); const nm = names.get(f.id)?.about || CHECK_NAMES[f.check] || 'final check';
+    /* R31: every decision says the version it was given on, carried or not */
+    const given = Number(/\(kept from version (\d+)/.exec(f.resolution || '')?.[1]) || f.version, why = why0 ? `${why0.replace(/\s*\(kept from version \d+[^)]*\)\s*$/, '')} (given on version ${given})` : '';
     const name = nm.charAt(0).toUpperCase() + nm.slice(1), msg = tidy(f.message), lead = msg.indexOf(':');
     // "Length (Length: 49 seconds...)" said the name twice: drop the message's own "Name:" lead when it repeats the name.
     const said = lead > 0 && lead < 40 && msg.slice(0, lead).toLowerCase() === name.toLowerCase() ? msg.slice(lead + 1).trim() : msg;
@@ -1000,14 +1310,18 @@ function waivedChecks(v, t, own) {
 function approveWords(v, t) {
   const own = ownLinesOf(v, t), cover = String(t.thumbnail?.text || '').trim(), n = String(t.description || '').length;
   const mine = (k) => own.filter(o => o.field === k).map(o => o.sentence);
-  const state = (o) => { const r = ['checked', 'fine'].includes(o.state) ? decisionOf(o.resolution)[1].replace(/\s*\(kept from version \d+[^)]*\)\s*$/, '') : ''; return `${OWN_STATE[o.state] || OWN_STATE.open}${r ? `: ${r}` : '.'}`; };
+  const state = (o) => { const r = ['checked', 'fine'].includes(o.state) ? decisionOf(o.resolution)[1].replace(/\s*\(kept from version \d+[^)]*\)\s*$/, '') : '';
+    const n = Number(/\(kept from version (\d+)/.exec(o.resolution || '')?.[1]) || t.version;
+    return `${OWN_STATE[o.state] || OWN_STATE.open}${r ? `: ${r} (given on version ${n})` : '.'}`; };
   const vouched = own.filter(o => o.state !== 'open').length, N = own.length;
   const ownH = N ? html`<p class="st-dlg-warn" data-k="dlg-own"><strong>${N === 1 ? '1 line here was written by you' : `${N} lines here were written by you`}, and Tubeline did not check ${N === 1 ? 'it' : 'them'}.</strong> Tubeline does not check facts you write, so ${N === 1 ? 'it rests' : 'they rest'} on your word. ${N === 1 ? 'What you decided on it' : vouched === N ? 'What you decided on each' : 'Where each stands'}:</p>
-    <ol class="st-appr-own">${own.map(o => R(html`<li><span class="small">“${o.sentence}”</span> <span class="xs faint">(${o.the})</span><span class="xs st-appr-st">${state(o)}</span></li>`))}</ol>` : '';
+    <ol class="st-appr-own">${own.map(o => R(html`<li><span class="small">${R(MINE_LABEL)}“${o.sentence}”</span> <span class="xs faint">(${o.the})</span><span class="xs st-appr-st">${state(o)}</span></li>`))}</ol>` : '';
   const waived = waivedChecks(v, t, own), W = waived.length;
   const waivedH = W ? html`<p class="st-dlg-warn" data-k="dlg-waived"><strong>${W === 1 ? '1 final check was marked as fine by you' : `${W} final checks were marked as fine by you`}.</strong> ${W === 1 ? 'It no longer stops' : 'They no longer stop'} approval because you gave a reason. Here ${W === 1 ? 'it is' : 'they are'}, with ${W === 1 ? 'your reason' : 'each reason'}:</p>
     <ol class="st-appr-own">${waived.map(x => R(html`<li data-k="dlg-waived-${x.f.id}"><span class="small"><strong>${x.name}</strong></span> <span class="xs faint">(${x.said})</span><span class="xs st-appr-st">${x.who}${x.why ? `: ${x.why}` : '.'}</span></li>`))}</ol>` : '';
-  const yours = (k) => mine(k).length ? R(html` <span class="xs st-mine-k">${k === 'description' ? `(${plural(mine(k).length, 'line', 'lines')} of it yours, marked)` : '(your words)'}</span>`) : '';
+  /* R31: a field that is all yours reads "Your words: “…”" (markLines); one with some of your lines says how many are marked */
+  const whole = { title: t.title, cover };
+  const yours = (k) => !mine(k).length || (k in whole && allMine(whole[k], mine(k))) ? '' : R(html` <span class="xs st-mine-k">(${plural(mine(k).length, 'line', 'lines')} of it yours, marked)</span>`);
   /* R30: everything that goes out on your word, read by the same function Publishing and Overview use once the take is approved
    * (shell.js ownWords): every line you wrote, every scene whose spoken words you changed (whether or not its words needed a
    * re-check), and every other check you marked as fine or kept, each with your reason, in the same words and the same count. The
@@ -1018,10 +1332,10 @@ function approveWords(v, t) {
   const onWordH = !ow ? html`${R(ownH)}${R(waivedH)}` : ow.N ? html`<p class="st-dlg-warn" data-k="dlg-onword"><strong>${plural(ow.N, 'thing', 'things')} on your word.</strong> ${ow.lead} Publishing lists the same ${ow.N === 1 ? 'item' : `${ow.N} items`} once you approve.</p>
     <ol class="st-appr-own" data-k="dlg-onword-list">${ow.lines.map((l, i) => R(html`<li data-k="dlg-ow-${i}"><span class="small">${l.main}</span>${R(l.note ? html`<span class="xs st-appr-st">${l.note}</span>` : '')}</li>`))}</ol>` : '';
   /* the words spoken in the scenes you changed go out too: in full, with the title, cover and description */
-  const spoken = scenes.map(x => R(html`<div data-k="dlg-scene-${x.n}"><dt>Spoken in scene ${x.n}</dt><dd>“<mark class="st-mine"><span class="sr-only">Your words: </span>${x.sen}</mark>” <span class="xs st-mine-k">(your words)</span></dd></div>`));
+  const spoken = scenes.map(x => R(html`<div data-k="dlg-scene-${x.n}"><dt>Spoken in scene ${x.n}</dt><dd>${R(MINE_LABEL)}<mark class="st-mine">“${x.sen}”</mark></dd></div>`));
   return html`<section class="st-appr" aria-labelledby="st-appr-h" data-k="dlg-words"><h3 class="st-dlg-h" id="st-appr-h">The words you are approving, version ${t.version}</h3>
-    <dl class="st-appr-dl"><div><dt>Title</dt><dd>${t.title ? R(`“${markLines(t.title, mine('title'))}”`) : 'No title yet'}${yours('title')}</dd></div><div><dt>Cover text</dt><dd>${cover ? R(`“${markLines(cover, mine('cover'))}”`) : 'No cover text'}${yours('cover')}</dd></div>
-      <div><dt>Description</dt><dd><span class="xs faint">All of it, ${n.toLocaleString()} characters with its Sources list and hashtags${N ? '. Your words are marked' : ''}.</span>${yours('description')}
+    <dl class="st-appr-dl"><div><dt>Title</dt><dd>${t.title ? R(markLines(t.title, mine('title'), { quote: true })) : 'No title yet'}${yours('title')}</dd></div><div><dt>Cover text</dt><dd>${cover ? R(markLines(cover, mine('cover'), { quote: true })) : 'No cover text'}${yours('cover')}</dd></div>
+      <div><dt>Description</dt><dd><span class="xs faint">All of it, ${n.toLocaleString()} characters with its Sources list and hashtags${mine('description').length ? '. Your words are marked' : ''}.</span>${yours('description')}
         <div class="st-appr-desc st-pre small" data-k="dlg-desc">${t.description ? R(markLines(t.description, mine('description'))) : 'No description yet'}</div></dd></div>${spoken}</dl>
     ${R(onWordH)}</section>`;
 }
@@ -1036,7 +1350,10 @@ function onWordOf(v, t) {
   catch (e) { console.warn('what goes out on your word could not be read', e); return null; }
   if (!o) return { N: 0, lead: '', lines: [], scenes: [] };
   if (!Array.isArray(o.lines)) return null;   // an older shell.js without the item list: the dialog keeps its own two lists
-  const watch = o.watch?.words || '', lines = (o.lines || []).filter(l => !(watch && l.main === watch));
+  /* R31: every decision says the version it was given on. A decision carried from an earlier version already says "(given on
+   * version 2)"; one given on this version said nothing, so the list read as if only some had a version. */
+  const given = (n) => String(n || '').replace(/(Your reason: “[^”]*”)\.(?=\s|$)/g, `$1 (given on version ${t.version}).`);
+  const watch = o.watch?.words || '', lines = (o.lines || []).filter(l => !(watch && l.main === watch)).map(l => ({ ...l, note: given(l.note) }));
   return { N: lines.length, lead: lines.length ? o.lead || '' : '', lines, scenes: o.scenes || [] };
 }
 /** Approve, asked first (R24): the take and version by name, whether you have watched it, what is still open, and what approving
@@ -1050,26 +1367,64 @@ function approveAsk(v, t) {
   const fixing = S.fix && S.fix.kind !== 'fine';
   const readNew = w.seenIn ? ` Read ${w.since ? 'the changed words' : 'the words'} below before you approve.` : '';
   const watchP = w.all ? html`<p data-k="dlg-watch">${watchWords(w, t)}${readNew}</p>`
-    : html`<p class="st-dlg-warn"><strong>${w.sec ? `You have watched ${formatTime(w.sec)} of ${L.est ? `the ${L.cut} cut` : `its ${L.cut}`}.` : 'You have not watched this take yet.'}</strong> ${w.earlier && !w.sec ? `${earlierWords(w, t)} ` : ''}${w.sec && w.seenIn ? `${keptCutWords(w, t)} ` : ''}Approving says this is the version to publish, so ${w.sec ? 'watch the rest' : 'watch it'} first if you can. It runs ${L.long}.</p>`;
+    : html`<p class="st-dlg-warn"><strong>${w.sec ? playedLine(w, t, { len: false }) : 'You have not watched this take yet.'}</strong> ${w.earlier && !w.sec ? `${earlierWords(w, t)} ` : ''}Approving says this is the version to publish, so ${w.sec ? 'watch the rest' : 'watch it'} first if you can. It runs ${L.long}.</p>`;
   /* R26: whether its narration was heard here, as the final checks' device note says it */
   const heard = voiceHeard(t, w);
+  /* Wave 4: what automation does once this take is approved (shell.js afterApprovalWords), '' when it does nothing */
+  /* R37: automation's words never mention TikTok (it always waits for him): said once here, after them */
+  const autoA = shf('afterApproval')?.(doc, v, t.id) || null, autoW = autoA?.words ? `${autoA.words}${(v.platforms || []).includes('tiktok') ? ' TikTok waits for you.' : ''}` : '', ao = PUB.alreadyOutWords(doc, v.id, t.id, ver, 'approving');
+  /* R35: what happens to the upload after approving is said in ONE sentence. With automation on, that is automation's own
+   * sentence (shell.js afterApproval: it covers YouTube Shorts and says TikTok waits for him); the dialog used to add "Approving
+   * itself uploads nothing" before it, which read as the opposite of "Tubeline uploads it to YouTube Shorts as Private". With
+   * automation off (no sentence from it), the dialog's own: nothing goes out until he confirms it on Publishing. */
+  const sendW = autoW ? '' : ' Nothing is uploaded: after approving, you review it for each place you post and confirm the upload on Publishing.';
+  const backW = autoA?.acts ? ' Taking the approval back later does not undo an upload automation has already made.' : '';
   const body = html`<div class="stack">${R(watchP)}${R(heard ? html`<p class="${w.all ? 'st-dlg-warn' : 'small'}" data-k="dlg-voice">${heard}</p>` : '')}
-    ${R(other ? html`<p>Take ${other.label} is approved now. Approving Take ${t.label} instead replaces it.</p>` : '')}
+    ${R(other ? html`<p>Take ${other.label} is approved now. Approving Take ${t.label} instead replaces it as the one to send next.</p>` : '')}
+    ${R(ao.rows.length ? html`<p class="st-dlg-warn" data-k="dlg-early"><strong>${ao.head}:</strong> ${ao.rows.map(r => onPlace(r.entry, r.words)).join(' ')} ${ao.tail}${keepWhere(ao.rows)}${takeDownWhere(ao.rows)}</p>` : '')}
     ${R(approveWords(v, t))}
     ${R(looks ? html`<p class="small">${looks}</p>` : '')}
     ${R(reqs ? html`<p class="small">${reqs === 1 ? 'Your written change request on this take is' : `${reqs} written change requests on this take are`} still open. Approving does not close ${reqs === 1 ? 'it' : 'them'}.</p>` : '')}
     ${R(S.rcOpen || fixing ? html`<p class="small">${S.rcOpen ? 'The Request changes form is open.' : 'A change in the final checks is open.'} Nothing typed there is made unless you press ${S.rcOpen ? 'Make these changes' : 'Make this change'}: approving approves version ${ver} as it is now.</p>` : '')}
-    <p class="small muted">Approving marks version ${ver} of Take ${t.label} as the one to publish. It is separate from thumbs up. Nothing is uploaded: the Publishing page lists approved takes, and sending them is part of Publishing (coming next). The full-quality vertical file is made on your PC once real production is switched on. You can take the approval back.</p></div>`;
+    <p class="small muted">Approving marks version ${ver} of Take ${t.label} as the one to publish. It is separate from thumbs up.${sendW} The full-quality vertical file is made on your PC once real production is switched on. You can take the approval back.</p>
+    ${R(autoW ? html`<p class="small" data-k="dlg-auto"><strong>${autoW}</strong>${backW}</p>` : '')}</div>`;
   const go = () => doApprove(v.id, t.id, ver), watch = () => { seekTo(w.sec ? w.from : 0); };
   const actions = w.all ? [{ label: 'Not now' }, { label: `Approve Take ${t.label}`, primary: true, run: go }]
     : [{ label: 'Not now' }, { label: 'Approve anyway', run: go }, { label: w.sec ? 'Watch the rest first' : 'Watch it first', primary: true, run: watch }];
-  const d = dialog({ title: `Approve Take ${t.label}, version ${ver}?`, body, actions });
+  const d = stDialog({ title: `Approve Take ${t.label}, version ${ver}?`, body, actions });
   d.classList.add('st-dlg', 'st-dlg-approve');
   /* R27: with the words listed it can run past the window: the text scrolls between the title and the pinned buttons, and the
    * keyboard can scroll it too (a labelled region in the Tab order) */
-  const bd = d.querySelector('.dlg-body'); if (bd) { bd.tabIndex = 0; bd.setAttribute('role', 'region'); bd.setAttribute('aria-label', `What approving Take ${t.label}, version ${ver} means`); }
+  const bd = d.querySelector('.dlg-body'); if (bd) { bd.tabIndex = 0; bd.setAttribute('role', 'region'); bd.setAttribute('aria-label', `What approving Take ${t.label}, version ${ver} means`);
+    /* R31: it opens at its first line, and a line under the heading shows once the text has moved up beneath it */
+    bd.scrollTop = 0; const edge = () => d.classList.toggle('is-scrolled', bd.scrollTop > 1); bd.addEventListener('scroll', edge, { passive: true }); edge(); }
   /* start at the title, so the dialog is read from the top and a second Enter never approves by itself */
   const h = d.querySelector('h2'); if (h) { h.tabIndex = -1; h.focus(); }
+}
+/** R37: what he had watched of the cut at the moment he approved it, written once in the activity list, right after the store's
+ *  own approval line ("Take A (version 1): approved without watching it (…)"). Overview's activity adds it to that line. It used
+ *  to be worked out again from what Studio keeps of the playing each time the list was drawn, so the line changed after it was
+ *  shown (it lost "without watching it" once he played the cut or approved again). Read with shell.js approvalWatch, the rule
+ *  Publishing uses; the approval is the one that stands now, so nothing played after it counts. */
+function logApprovalWatch(videoId, t0) {
+  try {
+    const d = CTX.store.get(), v = d.videos.find(x => x.id === videoId), t = v?.variants.find(x => x.id === v.approvedVariantId);
+    if (!t || t.id !== t0.id) return;
+    const w = shf('approvalWatch')?.(v, d); if (!w) return;
+    const said = w.unwatched ? 'without watching it (Tubeline has no record of this cut being played)'
+      : w.sec < w.n - 1 ? `after watching ${w.sec} s of its ${w.n} s cut` : `after watching all of its ${w.n} s cut`;
+    CTX.store.ACTIONS.logAudit('owner', 'studio.approval_watch', v.id, `Take ${t.label} (version ${t.version}): approved ${said}`, `#/studio/${v.id}?take=${t.id}`);
+  } catch (e) { console.warn('what you watched before approving could not be written down', e); }
+}
+/** R39: approving take B while take A was approved ends take A's approval. The store writes only "Approved take B (version 1)",
+ *  so the activity list had no entry saying take A, version 1 stopped being the approved take. Written once, right after the
+ *  approval, with its own action ('studio.approval_replaced', which the engine's approval reading, publish-demo.js
+ *  approvalEvents, does not count as an approval or a take-back: the approval itself already says what happened). */
+function logApprovalReplaced(videoId, was, wasVer, t) {
+  try {
+    const v = CTX.store.get().videos.find(x => x.id === videoId); if (!v || v.approvedVariantId !== t.id) return;
+    CTX.store.ACTIONS.logAudit('owner', 'studio.approval_replaced', v.id, `Replaced the approval of take ${was.label} (version ${wasVer}) of “${v.title}”: take ${t.label} (version ${t.version}) is the approved take now`, `#/studio/${v.id}?take=${was.id}`);
+  } catch (e) { console.warn('the approval replaced could not be written down', e); }
 }
 function doApprove(videoId, takeId, ver) {
   const doc = CTX.store.get(), v = doc.videos.find(x => x.id === videoId), t = v?.variants.find(x => x.id === takeId), A = CTX.store.ACTIONS;
@@ -1078,7 +1433,12 @@ function doApprove(videoId, takeId, ver) {
   if (t.version !== ver) { say(`Not approved: Take ${t.label} is now version ${t.version}. Look at it again before approving.`); paintDetail(); return; }
   /* R30: a cut watched in an earlier version and kept since is carried to this version first, so Publishing knows it was watched */
   try { carryWatched(v); } catch (e) { console.warn('the watch record could not be carried to the new version', e); }
-  const why = A.approveTake(v.id, t.id); S.approveTry = why ? t.id : ''; if (!why) S.flash = null; paintDetail(); focusClear(root.querySelector(why ? '[data-k="approve"]' : '[data-k="unapprove"]'));
+  /* R39: the take approved until now (another take): approving this one ends its approval, and the activity list says so */
+  const was = v.approvedVariantId && v.approvedVariantId !== t.id ? v.variants.find(x => x.id === v.approvedVariantId) : null, wasVer = was?.version;
+  const why = A.approveTake(v.id, t.id); S.approveTry = why ? t.id : ''; if (!why) S.flash = null;
+  if (!why) logApprovalWatch(v.id, t);
+  if (!why && was) logApprovalReplaced(v.id, was, wasVer, t);
+  paintDetail(); focusClear(root.querySelector(why ? '[data-k="approve"]' : '[data-k="unapprove"]'));
   const reqs = why ? 0 : doc.feedback.filter(f => f.videoId === v.id && f.variantId === t.id && ['open', 'newer'].includes(requestState(f, t)?.state)).length;
   say(why ? 'Not approved: ' + why : `Take ${t.label}, version ${t.version}, approved.${reqs ? ` ${reqs === 1 ? 'Your written change request is' : reqs + ' written change requests are'} still open.` : ''}`);
 }
@@ -1091,6 +1451,9 @@ const FINE_EXAMPLE = { hook: 'For example: the opening grabs without a question'
   description: 'For example: I will finish the description later', unsourced_claim: 'For example: this is a joke, not a claim', missing_claim: 'For example: this is common knowledge',
   number_no_claim: 'For example: that number is not a fact claim', claim_not_said: 'For example: the claim still fits the words', picture_mismatch: 'For example: the picture shows a different, correct figure',
   empty_scene: 'For example: a silent pause is on purpose', opinion: 'For example: it is clearly my opinion', narration_speed: 'For example: I watched it and the pace works' };
+/* R40: the title check's example fits what it found (titles.js, the one judge shared with Publishing): a title used word for word
+ * is reused on purpose; only a near match can be "different enough" */
+const fineExample = (f) => f.check === 'originality' ? (/\bword for word\b/.test(f.message || '') ? TITLES.SAME_PLACEHOLDER : TITLES.NEAR_PLACEHOLDER) : FINE_EXAMPLE[f.check] || 'For example: I checked it and it is right';
 const SEV = { block: ['Needs you', 'bad'], warn: ['Look at this', 'warn'], info: ['Note', 'idle'] };
 /* checks fixed by changing a scene's words (the finding names the scene) */
 const SCENE_FIX = ['hook', 'caption_speed', 'caption_safe', 'empty_scene', 'number_no_claim', 'missing_claim', 'claim_not_said', 'picture_mismatch'];
@@ -1433,7 +1796,7 @@ function findingHtml(doc, v, t, f, old, name = CHECK_NAMES[f.check] || 'final ch
   return html`<li class="st-f st-f-${f.resolved ? 'ok' : f.severity}${sel ? ' sel' : ''}" id="f-${f.id}" data-k="f-${f.id}" tabindex="-1">
     <div class="st-f-top">${R(chip(w, k))}${R(f.at != null ? html`<button type="button" class="btn btn-quiet btn-sm st-at" data-seek="${f.at}" data-k="seek-${f.id}" aria-label="${'Play from ' + formatTime(f.at) + ': ' + about}" aria-describedby="${mid}">Play from ${formatTime(f.at)}</button>` : '')}${R(f.claimId ? html`<button type="button" class="btn btn-quiet btn-sm" data-claim="${f.claimId}" data-k="claim-${f.id}" aria-label="${nm('Show the claim')}" aria-describedby="${mid}">Show the claim</button>` : '')}</div>
     ${R(line && !normLine(f.message).includes(normLine(line.sentence)) ? html`<p class="small st-f-line"><span class="faint">${line.label}:</span> “${line.sentence}”</p>` : '')}
-    <p class="small st-f-m" id="${mid}">${tidy(f.message)}</p>
+    <p class="small st-f-m" id="${mid}">${tidy(f.check === 'sources' ? (pd('sourcesNow')?.(f, t) ?? f.message) : f.message)}</p>
     ${R(f.resolved ? html`<p class="xs ${/^Checked by you:/.test(f.resolution || '') ? 'st-f-vouched' : 'faint'}">${f.resolution || 'Marked as dealt with'} · ${ago(f.resolvedAt)}</p>` : html`<p class="faint st-f-how">${tidy(how)}</p>`)}
     ${R(noClaimYet && !open ? html`<p class="xs faint">No source can be added here yet: the checks last ran on their own, after a change outside this take, so this line is not listed as a claim. It is listed the next time the take is made again, and then you can add its source.</p>` : '')}
     ${R(sa && !open ? staleRead(t, sa) : '')}
@@ -1453,7 +1816,7 @@ function fixForm(doc, v, t, f, mode, name = '', line = null) {
   const again = (k) => html`<span class="xs faint">Makes again: ${stageList(remakesFor(k))}</span>`;
   let body = '';
   const mid = `fm-${f.id}`;   // the check's own words describe the first field, so its name is short and its purpose is heard
-  if (kind === 'fine') body = field('st-fx-reason', 'Why is it fine? <span class="faint">(kept with the check)</span>', html`<input class="input" id="st-fx-reason" maxlength="200" data-bind="fix.reason" data-k="fx-reason" value="${x.reason}" placeholder="${FINE_EXAMPLE[f.check] || 'For example: I checked it and it is right'}" aria-describedby="${mid}">`);
+  if (kind === 'fine') body = field('st-fx-reason', 'Why is it fine? <span class="faint">(kept with the check)</span>', html`<input class="input" id="st-fx-reason" maxlength="200" data-bind="fix.reason" data-k="fx-reason" value="${x.reason}" placeholder="${fineExample(f)}" aria-describedby="${mid}">`);
   else if (kind === 'say') body = html`<div class="st-2">${R(field('st-fx-word', 'Word', html`<input class="input" id="st-fx-word" maxlength="40" data-bind="fix.word" data-k="fx-word" value="${x.word}" aria-describedby="${mid}">`))}${R(field('st-fx-say', 'Say it as', html`<input class="input" id="st-fx-say" maxlength="60" data-bind="fix.sayAs" data-k="fx-say" value="${x.sayAs}" placeholder="How it sounds">`))}</div>${R(again('pronunciation'))}`;
   else if (kind === 'source') body = html`<p class="xs">${line ? `${line.label}` : 'Claim'}: “${cl?.text || ''}”</p>${R(field('st-fx-url', 'Link to the source', html`<input class="input" id="st-fx-url" type="url" maxlength="300" data-bind="fix.url" data-k="fx-url" value="${x.url}" placeholder="https://" aria-describedby="${mid}">`))}<div class="st-2">${R(field('st-fx-title', 'Title of the page', html`<input class="input" id="st-fx-title" maxlength="200" data-bind="fix.title" data-k="fx-title" value="${x.title}">`))}${R(field('st-fx-pub', 'Published by', html`<input class="input" id="st-fx-pub" maxlength="120" data-bind="fix.publisher" data-k="fx-pub" value="${x.publisher}">`))}</div>
     ${R(x.prefilled ? html`<p class="xs faint">Filled in with the source the old words used. Keep it only if you have read it and it also says the new words; otherwise replace it.</p>` : '')}
@@ -1563,8 +1926,12 @@ function inspectHtml(doc, v, t) {
     ${R(looseOwn.length ? html`<h4 class="st-h4">Lines you wrote</h4><p class="xs faint">Tubeline does not check facts you write: each line below needs a source, new words, or your word that you checked it (see Final checks).</p>
       <ul class="st-claims st-own">${looseOwn.map(o => R(html`<li data-k="own-${o.findingId || o.claimId}"><span class="st-cl-n" aria-hidden="true">·</span><div class="stack" style="gap:4px"><p class="small">“${o.sentence}” <span class="xs faint">(${o.the})</span> ${R(ownChip(o))}</p>
         ${R(o.resolution ? html`<p class="xs st-f-vouched">${o.resolution}</p>` : o.findingId ? html`<button type="button" class="btn btn-quiet btn-sm" data-gofinding="${o.findingId}" data-gotake="${t.id}" data-k="own-go-${o.findingId}" aria-label="${'See the check for your line in ' + o.the}">See the check</button>` : '')}</div></li>`))}</ul>` : '')}`;
-  const est = t.costs.filter(c => c.estimate), chg = t.costs.filter(c => !c.estimate), again = remakeCost(t), estAll = est.reduce((n, c) => n + c.amount, 0);
-  const costs = html`<p class="small"><strong>${money(estAll)}</strong> Tubeline estimate if made for real, from list prices${again ? R(html`: ${money(estAll - again)} for the first making and ${money(again)} for steps made again after your changes`) : ''} · <strong>${money(chg.reduce((n, c) => n + c.amount, 0))}</strong> charged</p>
+  const est = t.costs.filter(c => c.estimate), chg = t.costs.filter(c => !c.estimate), again = remakeCost(t), estAll = est.reduce((n, c) => n + exactAmt(c), 0);
+  /* R31: the total adds exact amounts and rounds once, so two parts rounded on their own can miss it by a cent ($0.05 and $0.05
+   * under $0.11): then the parts are shown to a tenth of a cent, and said to be added before rounding */
+  const r2 = (n) => Math.round(n * 100) / 100, split = !!again && r2(r2(estAll - again) + r2(again)) !== r2(estAll);
+  const part = (n) => split ? `$${(Math.round(n * 1000) / 1000).toFixed(3)}` : money(n);
+  const costs = html`<p class="small"><strong>${money(estAll)}</strong> Tubeline estimate if made for real, from list prices${again ? R(html`: ${part(estAll - again)} for the first making and ${part(again)} for steps made again after your changes${split ? ', added before rounding to the cent' : ''}`) : ''} · <strong>${money(chg.reduce((n, c) => n + c.amount, 0))}</strong> charged</p>
     ${R(again ? html`<p class="xs faint">Each version is listed separately. Made for real, a step made again (such as narration) would be paid for again.</p>` : '')}
     ${R(t.costs.length ? html`<ul class="st-lines">${t.costs.slice().reverse().map(c => { const n = verAt(t, c.at); return R(html`<li><span class="st-line-top"><span><strong>${STAGE_WORDS[c.stage] || c.stage}</strong> · ${c.provider} <span class="chip chip-idle st-vchip">version ${n}</span></span><span class="num">${costText(c)}</span></span><span class="xs faint">${c.basis.replace("this take's script", `version ${n}'s script`)}</span></li>`); })}</ul>` : html`<p class="xs faint">No cost lines yet: they appear as steps finish.</p>`)}`;
   const errs = t.log.filter(l => l.kind === 'error').length;
@@ -1601,7 +1968,7 @@ function inspectHtml(doc, v, t) {
       ${R(p === metaAt ? html`<li data-k="prov-meta"><span class="st-line-top"><strong>Title, description and cover text</strong>${R(mineAll.length ? chip('Your words', 'warn') : '')}</span><span class="small">${metaRow.source}</span>${R(metaRow.licence ? html`<span class="xs faint">${metaRow.licence}</span>` : '')}</li>` : '')}`))}
       <li data-k="prov-cover"><span class="st-line-top"><strong>Cover</strong></span><span class="small">Picture drawn by Tubeline for the demo, vertical (9:16).</span><span class="xs faint">Tubeline's own drawing, made in your browser. ${made(t, 'metadata') && coverText ? (coverMine ? `The words on it, “${coverText}”, are yours.` : `The words on it, “${coverText}”, are from the example script.`) : 'Its words are written at the title and description step.'}</span></li><li><span class="st-line-top"><strong>Music</strong></span><span class="small">None in the demo.</span><span class="xs faint">${music}</span></li></ul>`;
   const who = (a) => ({ owner: 'you', richard: 'RICHARD', system: 'Tubeline' })[a] || a;
-  const rows = historyRows(doc, v, t), nVer = rows.filter(x => x.g).length, nEv = rows.length - nVer;
+  const rows = historyRows(doc, v, t), nVer = rows.filter(x => x.g).length;
   /* R26: approvals, approvals taken back, and lines you vouched for are rows of their own, at their time (the activity has them;
    * this list used to leave out that version 7 was approved and the approval taken back when version 8 was made) */
   const hist = html`<ol class="st-log">${rows.map(x => { if (x.e) return R(eventRow(x.e, doc, who));
@@ -1609,7 +1976,12 @@ function inspectHtml(doc, v, t) {
     return R(g.length === 1 ? html`<li><span class="xs faint num">v${h.version} · ${when(h.at, doc)}</span><span class="small">${humanWhat(h.what)} <span class="faint">· ${who(h.actor)}</span></span></li>`
       : html`<li data-k="hist-${a.version}"><span class="xs faint num">v${a.version} to v${h.version} · ${timeSpan(a.at, h.at, doc)}</span><span class="small"><strong>${g.length} changes in a row</strong> <span class="faint">· ${who(h.actor)} · each made its own version, with no approval in between</span>
         <ol class="st-hist-sub">${g.slice().reverse().map(y => R(html`<li><span class="xs faint num">v${y.version} · ${hourMin(y.at, doc)}</span> ${humanWhat(y.what)}</li>`))}</ol></span></li>`); })}</ol>`;
-  const histSub = [`version ${t.version}`, nVer < t.history.length && plural(nVer, 'row of changes', 'rows of changes'), nEv && plural(nEv, 'approval or check', 'approvals and checks')].filter(Boolean).join(' · ');
+  /* R31: the events counted by what they are ("1 approval · 1 approval taken back · 2 checks you dealt with"), never "2 approvals
+   * and checks" for one approval and its taking back */
+  const evN = (k) => rows.filter(x => x.e?.kind === k).length;
+  const histSub = [`version ${t.version}`, nVer < t.history.length && plural(nVer, 'row of changes', 'rows of changes'), evN('approve') && plural(evN('approve'), 'approval', 'approvals'),
+    evN('back') && plural(evN('back'), 'approval taken back', 'approvals taken back'), evN('moved') && plural(evN('moved'), 'approval moved', 'approvals moved'),
+    evN('vouch') && plural(evN('vouch'), 'check you dealt with', 'checks you dealt with')].filter(Boolean).join(' · ');
   return html`<h3 class="st-h3">Inspect Take ${t.label}</h3>
     ${R(det('script', 'Full script, claims and sources', !made(t, 'script') ? 'not written yet' : !checked ? `${t.scenes.length} scenes · ${t.claims.length} claims, not fact-checked yet` : `${t.scenes.length} scenes · ${claimsWords}${checkedNow ? '' : ` (version ${t.stages.facts.version}; checking again)`}`, script))}
     ${R(det('costs', 'Costs', 'estimates and $0.00 charged', costs))}
@@ -1640,11 +2012,14 @@ function takeEvents(doc, v, t) {
     if (e.action === 'studio.approve') {
       const n = Number(/\(version (\d+)\)/.exec(e.detail || '')?.[1]) || verAt(t, e.at);
       if (mine(e)) { out.push({ at: e.at, version: n, kind: 'approve', text: `Approved version ${n}`, who: e.actor }); approved = true; }
-      else if (approved) { const o = /take ([A-Z])\b/i.exec(e.detail || '')?.[1]; out.push({ at: e.at, version: verAt(t, e.at), kind: 'moved', text: `Approval moved to Take ${o || 'another take'}: approving it took Take ${t.label}'s approval away`, who: e.actor }); approved = false; }
+      else if (approved) { const o = /take ([A-Z])\b/i.exec(e.detail || '')?.[1]; out.push({ at: e.at, version: verAt(t, e.at), kind: 'moved', text: `to Take ${o || 'another take'}: approving it took Take ${t.label}'s approval away`, who: e.actor }); approved = false; }
     } else if (e.action === 'studio.unapprove' && (mine(e) || named(e))) {
       const m = /\(version (\d+)\) taken back: you changed it, so version (\d+)/.exec(e.detail || '');
-      out.push({ at: e.at, version: m ? Number(m[2]) : verAt(t, e.at), kind: 'back', who: e.actor,
-        text: m ? `Approval of version ${m[1]} taken back when version ${m[2]} was made: a change to an approved take takes its approval back` : 'Approval taken back' });
+      /* R31: the chip already says "Approval taken back": the words after it say which version and how, never the same three
+       * words again ("Approval taken back Approval taken back") */
+      const n0 = verAt(t, e.at);
+      out.push({ at: e.at, version: m ? Number(m[2]) : n0, kind: 'back', who: e.actor,
+        text: m ? `of version ${m[1]}, when version ${m[2]} was made: a change to an approved take takes its approval back` : `of version ${n0}, with Take back approval` });
       approved = false;
     }
   }
@@ -1674,10 +2049,20 @@ function takeEvents(doc, v, t) {
     // One stop between the quote and "Your reason", the same as the engine's rows ("“Not total ones.” Your reason: ...").
     out.push({ at: e.at, version: verAt(t, e.at), kind: 'vouch', who: e.actor, text: kind === 'Kept' ? `Kept: ${why.charAt(0).toUpperCase() + why.slice(1)}` : `${kind}: ${what}${/[.?!…]”$/.test(what) ? '' : '.'} Your reason: ${why}` });
   }
+  /* R36: what went to YouTube and TikTok for this take, per version, from the engine's one record (platformRecord): how many
+   * copies reached YouTube, any copy left behind, a release still to come, a post made from his phone */
+  try {
+    for (const r of PUB.platformRecord(doc, v.id).entries) {
+      if (r.takeId !== t.id || !(r.sends || r.onPlatform || r.going || r.phonePosted || r.status === 'phone')) continue;
+      const at = r.job.confirmedAt || r.job.sentAt || r.job.createdAt; if (!at) continue;
+      out.push({ at, version: r.version, kind: 'out', place: r.place, who: r.who === 'automation' ? 'Tubeline (automation)' : 'owner',
+        text: [`${r.statusWords}.`, r.copiesWords, ...r.leftovers.filter(x => x.words).map(x => x.words)].filter(Boolean).join(' ') });
+    }
+  } catch (e) { console.warn('what went out could not be read', e); }
   return out.sort((a, b) => (a.at < b.at ? -1 : a.at > b.at ? 1 : 0));
 }
 function eventRow(e, doc, who) {
-  const [w, k] = { approve: ['Approved', 'ok'], back: ['Approval taken back', 'warn'], moved: ['Approval moved', 'idle'], vouch: [e.text.startsWith('Marked') ? 'Marked as fine by you' : e.text.startsWith('Kept') ? 'Kept by you' : 'Checked by you', 'warn'] }[e.kind] || ['', 'idle'];
+  const [w, k] = { approve: ['Approved', 'ok'], back: ['Approval taken back', 'warn'], moved: ['Approval moved', 'idle'], out: [e.place || 'Sent', 'info'], vouch: [e.text.startsWith('Marked') ? 'Marked as fine by you' : e.text.startsWith('Kept') ? 'Kept by you' : 'Checked by you', 'warn'] }[e.kind] || ['', 'idle'];
   /* the chip says what happened; the words after it do not say it again (R27: "Approved Approved version 4") */
   const text = e.kind === 'vouch' ? e.text.replace(/^(Marked as fine|Checked by you|Kept): /, '') : e.kind === 'approve' ? e.text.replace(/^Approved /, '') : e.text;
   return html`<li class="st-hist-ev" data-k="ev-${e.kind}-${e.at}"><span class="xs faint num">v${e.version} · ${when(e.at, doc)}</span><span class="small">${R(chip(w, k))} ${text} <span class="faint">· ${who(e.who)}</span></span></li>`;
@@ -1997,6 +2382,7 @@ function bind(path, value) {
   if (a === 'fb') S.fb[b] = value;
   else if (a === 'rc' && S.rc) {
     if (b === 'scene') { const t = curTake(CTX.store.get().videos.find(x => x.id === S.vid)), sc = t?.scenes.find(x => x.id === value); S.rc.scene = value; S.rc.sceneText = S.rc.drafts[value] ?? sc?.text ?? ''; return; }
+    if (b === 'sceneText' && !S.rc.scene) return;   // no scene chosen yet: there is no box to type in
     S.rc[b] = value; if (b === 'sceneText') S.rc.drafts[S.rc.scene] = value;
   } else if (a === 'fix' && S.fix) S.fix[b] = value;
 }
@@ -2082,9 +2468,10 @@ function wire() {
       const F = S.fb; if (!F.thumb && !F.tags.length && !F.note.trim()) { S.fbErr = 'Choose thumbs up or down, a tag, or write a note first.'; paintDetail(); root.querySelector('[data-k="fb-save"]')?.focus({ preventScroll: true }); say(S.fbErr); return; }
       S.fbErr = '';
       const old = F.editing && doc.feedback.find(f => f.id === F.editing);
-      A.saveFeedback({ ...(old ? { id: old.id } : { videoId: v.id, variantId: t.id, version: t.version }), thumb: F.thumb, tags: inOrder(F.tags), note: F.note.trim() });
-      const unseen = !old && !watchedOf(doc, t).sec;
-      S.fb = blankFb(); say(setFlash(t, old ? 'Feedback updated.' : `Feedback saved for Take ${t.label}, version ${t.version}${unseen ? ', before you watched it' : ''}.`)); paintDetail();
+      const fid = A.saveFeedback({ ...(old ? { id: old.id } : { videoId: v.id, variantId: t.id, version: t.version }), thumb: F.thumb, tags: inOrder(F.tags), note: F.note.trim() });
+      const w0 = watchedOf(doc, t), unseen = !old && !w0.sec, part = !old && w0.sec && !w0.all;
+      noteFbWatch(fid, old, t, w0);
+      S.fb = blankFb(); say(setFlash(t, old ? 'Feedback updated.' : `Feedback saved for Take ${t.label}, version ${t.version}${unseen ? ', before you watched it' : part ? `, after playing ${formatTime(w0.sec)} of it` : ''}.`)); paintDetail();
       root.querySelector('[data-k="fb-save"]')?.focus(); return;
     }
     if ('fbcancel' in d) { S.fb = blankFb(); paintDetail(); root.querySelector('[data-k="fb-save"]')?.focus(); return; }
@@ -2092,8 +2479,8 @@ function wire() {
     if (d.fbclose) { A.saveFeedback({ id: d.fbclose, requestStatus: 'done' }); say(setFlash(t, 'Request closed.')); paintDetail(); root.querySelector('[data-region="review"] [data-focus]')?.focus({ preventScroll: true }); return; }
     if (d.fbdel) {
       const id = d.fbdel, tid = t.id, fd = doc.feedback.find(x => x.id === id); if (!fd) return;
-      const ask = deleteAsk(doc, fd, t);
-      dialog({ title: ask.title, body: ask.body, actions: [{ label: 'Keep it' }, { label: ask.go, primary: true, run: () => { A.deleteFeedback(id); if (S.takeId !== tid) return; if (S.fb.editing === id) S.fb = blankFb(); const t1 = curTake(CTX.store.get().videos.find(x => x.id === S.vid)); say(setFlash(t1, ask.done)); paintDetail(); (root.querySelector('[data-k="fb-save"]') || root.querySelector('[data-region="review"] [data-focus]'))?.focus(); } }] });
+      const ask = deleteAsk(doc, fd, t), r0 = root;
+      stDialog({ title: ask.title, body: ask.body, actions: [{ label: 'Keep it' }, { label: ask.go, primary: true, run: () => { A.deleteFeedback(id); if (!samePage(r0) || S.takeId !== tid) return; if (S.fb.editing === id) S.fb = blankFb(); const t1 = curTake(CTX.store.get().videos.find(x => x.id === S.vid)); say(setFlash(t1, ask.done)); paintDetail(); (root.querySelector('[data-k="fb-save"]') || root.querySelector('[data-region="review"] [data-focus]'))?.focus(); } }] });
       return;
     }
     if ('rcopen' in d || 'editmeta' in d || 'rcvoice' in d) {
@@ -2111,7 +2498,36 @@ function wire() {
       if (why) { S.approveTry = t.id; paintDetail(); focusClear(root.querySelector('[data-k="approve"]')); say('Not approved: ' + why); return; }
       approveAsk(v, t); return;
     }
-    if ('unapprove' in d) { A.unapproveTake(v.id); S.approveTry = ''; paintDetail(); focusClear(root.querySelector('[data-k="approve"]')); say(`Approval of Take ${t.label} taken back.`); return; }
+    if ('unapprove' in d) {
+      /* R32: asked first, with what it changes and what it does not: uploads already out stay as they are. Escape (the dialog's
+       * first action) keeps the approval. */
+      const ap = (v.variants || []).find(x => x.id === v.approvedVariantId) || t, out0 = shf('jobsOut')?.(doc, v)?.filter(x => x.j.variantId) || [];
+      /* R39: one readied for his phone goes back to review when the approval goes (the engine's own rule, unreadiedByChange):
+       * it is said as changed, never under "Not changed by taking it back" */
+      const early = out0.filter(x => !PUB.unreadiedByChange(x.j)), undone = out0.filter(x => PUB.unreadiedByChange(x.j));
+      const r0 = root, back = () => { const v1 = CTX.store.get().videos.find(x => x.id === v.id); if (!v1?.approvedVariantId) return; A.unapproveTake(v.id); if (!samePage(r0)) return; S.approveTry = ''; paintDetail(); focusClear(root.querySelector('[data-k="approve"]')); say(`Approval of Take ${ap.label} taken back.`); };
+      const outWords = early.length ? html`<p class="st-dlg-warn"><strong>Not changed by taking it back:</strong> ${early.map(x => `${x.cur ? `Version ${x.j.version}` : x.name}${ytTitle(x.j)} ${x.words}.${x.story ? ` ${x.story}` : ''}`).join(' ')}${early.filter(x => x.j.status === 'scheduled').map(x => ` So the YouTube Shorts upload of ${x.cur ? `version ${x.j.version}` : x.name.replace(/^\w/, c => c.toLowerCase())} still goes public at ${when(x.j.publishAt, doc)} unless you keep that upload private on Publishing.`).join('')}</p>` : '';
+      const undoneWords = undone.length ? html`<p class="st-dlg-warn" data-k="dlg-unready"><strong>Changed by taking it back:</strong> ${undone.map(x => `${x.cur ? `Version ${x.j.version}` : x.name}${ytTitle(x.j)} for ${PLATFORM_NAMES[x.p] || x.p} ${PUB.unreadyAhead(x.j)}`).join(' ')}</p>` : '';
+      const d0 = stDialog({ title: `Take back approval of Take ${ap.label}?`, body: html`<div class="stack"><p>Version ${ap.version} of Take ${ap.label} is then no longer the one to send. Nothing new is sent for this video until you approve a take again${shf('automationState')?.(doc)?.on ? ', and automation does not pick it up' : ''}.</p>
+        ${R(outWords)}${R(undoneWords)}<p class="small muted">A review on Publishing that is not sent yet waits for the take you approve next. You can approve this take again at any time.</p></div>`,
+        actions: [{ label: 'Keep the approval', run: () => focusLater('[data-k="unapprove"]') }, { label: 'Take back approval', primary: true, run: back }] });
+      d0.classList.add('st-dlg'); return;
+    }
+    if (d.keepjob) {
+      /* R32: keep an earlier version's YouTube release private from here, with the same dialog and the same guard as Publishing */
+      const j = doc.publishJobs.find(x => x.id === d.keepjob); if (!j) return;
+      /* R38: named as the button he pressed ("Keep take A, version 1 private"), with the take's letter, never just "Version 1" */
+      const PE = shf('publishEngine')?.(), kw = PE?.keepPrivateWords?.(j, doc), nm = shf('jobVersionWords')?.(v, j) || shf('earlierName')?.(v, j) || `Version ${j.version}`;
+      const when0 = j.publishAt ? when(j.publishAt, doc) : 'its release time';
+      const lines = kw?.lines?.length ? kw.lines : [`YouTube will not make it public at ${when0}. It stays Private: only you can see it, in YouTube Studio.${j.demo ? ' (Demo: nothing was uploaded.)' : ''}`];
+      const blocked = kw?.blocked || '';
+      const r0 = root, focusBack = () => focusLater(`[data-k="appr-keep-${CSS.escape(j.id)}"]`);
+      const d1 = stDialog({ title: `Keep ${lc(nm)} private?`, body: html`<div class="stack"><p>${nm}${j.title ? ` (“${j.title}”)` : ''} of “${v.title}” on YouTube Shorts.</p>${lines.map(l => R(html`<p>${l}</p>`))}</div>`,
+        actions: blocked ? [{ label: 'Close', run: focusBack }] : [{ label: 'Leave it scheduled', run: focusBack }, { label: kw?.confirm || 'Keep it private', primary: true, run: () => {
+          const why = A.cancelJob(j.id); CTX.toast(why || `${nm} stays private: its release is cancelled.`, { kind: why ? 'warn' : 'ok' }); if (!samePage(r0)) return; paintDetail(); say(why || `${nm} stays private.`);
+          focusClear(root.querySelector('[data-k="appr-early"]') ? root.querySelector('[data-k="appr-early"] button') || root.querySelector('[data-k="unapprove"]') || root.querySelector('[data-k="approve"]') : root.querySelector('[data-k="unapprove"]') || root.querySelector('[data-k="approve"]')); } }] });
+      d1.classList.add('st-dlg'); return;
+    }
     if (d.fix) {
       const f = t.findings.find(x => x.id === d.fix); if (!f) return; const sc = t.scenes.find(s => s.id === f.sceneId), cl = t.claims.find(c => c.id === f.claimId);
       const kind = fixKind(f, d.mode), line = kind === 'line' ? lineOf(v, t, f) : null; if (kind === 'line' && !line) return;
@@ -2191,7 +2607,7 @@ function wire() {
       const t2 = curTake(CTX.store.get().videos.find(x => x.id === S.vid));
       A.saveFeedback({ videoId: v.id, variantId: t.id, version: t2.version, requestChanges: true, note: [r.note.trim(), what.length ? `Changed: ${list(what)}.` : ''].filter(Boolean).join('\n') });
       S.rcOpen = false; S.rc = null;
-      const apBack = wasApproved && kinds.length && CTX.store.get().videos.find(x => x.id === S.vid)?.approvedVariantId !== t2.id ? ' Its approval was taken back: approve the new version once it is made.' : '';
+      const apBack = wasApproved && kinds.length && CTX.store.get().videos.find(x => x.id === S.vid)?.approvedVariantId !== t2.id ? backWords(v.id, t2) : '';
       say(setFlash(t2, kinds.length ? `Take ${label} is now version ${t2.version}. Being made again: ${stageList(remakesFor(kinds))}. Everything else is kept.${apBack}` : 'Request saved. Nothing in the take changed: RICHARD\'s AI is not switched on to act on a written request.', { remake: !!kinds.length }));
       paintDetail(); focusSeen(root.querySelector('[data-region="review"] [data-focus]'));
       return;
@@ -2254,7 +2670,7 @@ function wire() {
     /* R22: a change made from the final checks is kept with the take's feedback like one made under Request changes, so its
      * history lists every version you made (version 3's title fix used to show only in the activity log) */
     if (kind !== 'fine' && what) A.saveFeedback({ videoId: v.id, variantId: t.id, version: t2.version, requestChanges: true, note: `Changed: ${what}, from the final checks.` });
-    S.fix = null; const msg = kind === 'fine' ? '' : `Changed. Take ${t2.label} is now version ${t2.version}; the final checks run again when the steps that use it are made.${vouchNow ? ' Your new line is then marked “Checked by you” with your reason.' : kind === 'line' ? ' They ask about your new line too: add a source, or say you checked it.' : ''}${wasApproved && CTX.store.get().videos.find(y => y.id === S.vid)?.approvedVariantId !== t2.id ? ' Its approval was taken back: approve the new version once it is made.' : ''}`; setFlash(t2, msg, { remake: true });
+    S.fix = null; const msg = kind === 'fine' ? '' : `Changed. Take ${t2.label} is now version ${t2.version}; the final checks run again when the steps that use it are made.${vouchNow ? ' Your new line is then marked “Checked by you” with your reason.' : kind === 'line' ? ' They ask about your new line too: add a source, or say you checked it.' : ''}${wasApproved && CTX.store.get().videos.find(y => y.id === S.vid)?.approvedVariantId !== t2.id ? backWords(v.id, t2) : ''}`; setFlash(t2, msg, { remake: true });
     paintDetail(); focusSeen(root.querySelector('[data-region="checks"] [data-focus]'));
     say(x.mode === 'fine' ? 'Marked as fine. Your reason is kept with the check.' : msg);
   });
@@ -2297,7 +2713,7 @@ export default {
     if (pendingSay) { const m = pendingSay; pendingSay = ''; setTimeout(() => say(m), 400); }
     /* a link to a check jumps there. Otherwise the page opens with focus at its top, as every page does (the router focuses the
      * page): R22, it used to focus the selected take's card, so the first Tab skipped the skip link, the player and the scenes */
-    if (fq) setTimeout(() => { const n = root.querySelector(`#f-${CSS.escape(ctx.query.finding)}`); if (n) jumpTo(n, n, 'center'); }, 80);
+    if (fq) setTimeout(() => { const n = root?.querySelector(`#f-${CSS.escape(ctx.query.finding)}`); if (n) jumpTo(n, n, 'center'); }, 80);
     /* R28: a link to a take that stopped at a step (Overview's "Retry it in Studio") lands on the frame's Retry button, in view,
      * with focus on it: on a phone that button used to sit about 1.6 screens down, and focus went to the page */
     else if (v && ctx.query.take && ctx.query.take === S.takeId) setTimeout(() => {
@@ -2320,6 +2736,7 @@ export default {
     paintDetail();
   },
   destroy() {
+    closeDlgs();   // R34: a dialog of this page never stays over the next one (it closes with its first, safe choice)
     const w = player?.state?.()?.watched; if (w) queueMicrotask(() => noteWatch(w));
     player?.destroy(); player = null; root = null; ro?.disconnect(); ro = null; window.removeEventListener('resize', onWinResize);
     if ('speechSynthesis' in window) speechSynthesis.removeEventListener?.('voiceschanged', onVoices);

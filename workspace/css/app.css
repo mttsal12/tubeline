@@ -138,9 +138,12 @@ span.thumb.cover svg{display:block;width:100%;height:100%;border-radius:0}
  * While the next page loads, the old one is shut (inert) and hidden at once: visibility keeps its height, so the scroll place
  * the router saves stays right. A small solid note says which page is opening, where the toasts sit (at once on a first visit,
  * after 50 ms otherwise). No fade: in a tab that is not being drawn a fade would stay half-way (R23). */
-.main>[data-leaving]{visibility:hidden}
+/* R37: the page being left stays in sight, dimmed and shut, under the "Opening …" note. Hidden, the whole page area went blank
+ * (black in the dark look) while the next page's code loaded, and read as a crash. Opacity keeps its height as visibility did, so
+ * the scroll place the router saves stays right. Set at once, no fade (R23). */
+.main>[data-leaving]{opacity:.35;pointer-events:none}
 /* R29: the same page drawn again for a new address (a drawer, a part of Settings) stays in sight, shut, so it never blinks blank */
-.main>[data-leaving][data-same]{visibility:visible}
+.main>[data-leaving][data-same]{opacity:1}
 .main[data-opening]::before{content:attr(data-opening);position:fixed;z-index:85;top:calc(var(--top-h) + var(--sp-3));left:calc(var(--nav-w) + (100vw - var(--nav-w)) / 2);
   transform:translateX(-50%);padding:var(--sp-2) var(--sp-4);border-radius:var(--r-pill);background:var(--solid-2);color:var(--ink-2);font-size:var(--fs-sm);font-weight:600;
   box-shadow:var(--shadow-2);pointer-events:none;white-space:nowrap}
@@ -151,6 +154,9 @@ span.thumb.cover svg{display:block;width:100%;height:100%;border-radius:0}
  * set inline), whichever covers the fewest buttons and links. The same entrance everywhere: placeToasts() tries the spots in
  * turn, and a spot-specific animation would restart (the toast would fade in again) each time it does. */
 .toasts.toasts-low{top:auto;bottom:calc(var(--sp-4) + env(safe-area-inset-bottom, 0px))}
+/* R37: on wide screens the stack can also sit at the right-hand edge (top or bottom), when that covers less of the page's words
+ * and buttons than the centre: at the top centre it sat on the page's text (shell.js placeToasts weighs words too now) */
+.toasts.toasts-end{justify-items:end}
 
 /* ---------- gate (sign-in screen sits centred on the glow; builder B styles the inside) ---------- */
 #gate:not(:empty){min-height:100vh;min-height:100dvh;display:grid;place-items:center;padding:var(--sp-6) var(--sp-4)}
@@ -306,6 +312,9 @@ a.row:focus-visible{box-shadow:inset 0 0 0 2px var(--ink);border-radius:0}
 
 /* ---------- greeting band + next action ---------- */
 .hero{display:grid;grid-template-columns:minmax(0,1.6fr) minmax(0,1fr);gap:var(--sp-4)}
+/* R39: each column is as tall as its own content. The left column was stretched to the right one's height, so the greeting band
+ * grew to about 1,100px with its next step and button pushed below the fold */
+.hero>.stack{align-content:start}
 @media (max-width:1100px){.hero{grid-template-columns:minmax(0,1fr)}}
 .band{position:relative;overflow:hidden;border-radius:var(--r-xl);padding:var(--sp-6);color:#fff;display:grid;gap:var(--sp-5);align-content:space-between;min-height:220px;
   background:radial-gradient(120% 140% at 100% 0%,rgba(255,120,100,.35),transparent 55%),linear-gradient(135deg,#E0002D 0%,#B00024 55%,#7A0019 100%);
@@ -619,3 +628,139 @@ a.up-t:hover{text-decoration:underline}
  * their smoked glass colour and border but drop the blur: they only ever sit on the page's soft glow, where blurring changes
  * nothing visible, and a dozen freshly drawn blur layers per page made Chrome show a black or half-drawn frame between pages. */
 .card,.rows{-webkit-backdrop-filter:none;backdrop-filter:none}
+
+/* ---------- Wave 4: owner oversight outside Publishing ---------- */
+/* Overview: the next upload, one line for each place he posts */
+.ov-ups{list-style:none;margin:0;padding:0;display:grid;gap:var(--sp-4)}
+.ov-up{display:grid;gap:var(--sp-2);min-width:0}
+.ov-up+.ov-up{padding-top:var(--sp-4);border-top:1px solid var(--line)}
+.ov-up-p{display:flex;flex-wrap:wrap;gap:var(--sp-2);align-items:center;justify-content:space-between}
+.ov-up-p strong{font-size:var(--fs-sm)}
+.ov-up .chip{height:auto;min-height:24px;white-space:normal;padding-block:3px;line-height:1.25}
+.ov-up .kv{margin:0}
+.ov-up .up-main>.xs{line-height:1.45}
+/* R39: approved takes not sent yet, one line per take (four read as one dense paragraph) */
+.ov-up-takes{list-style:none;margin:0;padding:0;display:grid;gap:var(--sp-3)}
+.ov-up-takes>li{display:grid;gap:2px;min-width:0;padding-left:var(--sp-3);border-left:2px solid var(--line)}
+.ov-up-takes .ov-up-t{font:600 var(--fs-sm)/1.35 var(--body);color:var(--ink);overflow-wrap:anywhere}
+.ov-up-takes .small{line-height:1.45}
+.ov-up-takes a{justify-self:start}
+.up-mini .s strong{color:var(--ink)}
+/* Overview: automation at a glance */
+.ov-auto{gap:var(--sp-2)}
+.ov-auto p{margin:0;line-height:1.5}
+.ov-auto .sec-h{margin:0}
+
+/* Settings > Automation */
+.au-state .rs-conn-head .chip{flex:none}
+.au-grid{grid-template-columns:repeat(auto-fit,minmax(300px,1fr));align-items:start}
+.au-form{display:grid;gap:var(--sp-2);margin:var(--sp-4) 0}
+.au-form h3{margin:0}
+.au-form fieldset{border:0;margin:var(--sp-2) 0 0;padding:0;min-width:0}
+.au-form legend{padding:0}
+.au-field{display:grid;gap:2px}
+.au-val{margin:0;font-weight:600;color:var(--ink);display:flex;flex-wrap:wrap;gap:var(--sp-2);align-items:center;overflow-wrap:anywhere}
+.au-list{list-style:none;margin:var(--sp-2) 0;padding:0;display:grid;gap:var(--sp-2)}
+.au-list li{display:flex;gap:var(--sp-3);align-items:center;justify-content:space-between;padding:var(--sp-2) var(--sp-3);border:1px solid var(--line);border-radius:var(--r-md);background:var(--s1);line-height:1.45;overflow-wrap:anywhere}
+.au-list li>div{min-width:0}
+.au-list li .btn{flex:none}
+.au-by{display:block;margin:2px 0 0}
+.au-none{margin:var(--sp-1) 0}
+.au-add{display:flex;flex-wrap:wrap;gap:var(--sp-2);align-items:center}
+.au-add select{width:auto;flex:1 1 140px}
+.au-two{display:grid;grid-template-columns:1fr 1fr;gap:var(--sp-3)}
+.au-two>div{display:grid;gap:var(--sp-1);min-width:0}
+.au-check{display:flex;gap:var(--sp-3);align-items:flex-start;padding:var(--sp-2) 0;cursor:pointer}
+.au-check input{width:20px;height:20px;margin:2px 0 0;flex:none;accent-color:var(--red-btn)}
+.au-check>span{display:grid;gap:2px}
+.au-check .rs-small{margin:0}
+.au-locked{list-style:none;margin:0;padding:0;display:grid;gap:var(--sp-2)}
+.au-locked li{display:flex;flex-wrap:wrap;gap:var(--sp-2);align-items:center;justify-content:space-between;font-size:var(--fs-sm);color:var(--ink-2)}
+/* R34: the text wraps, the Locked chip never does ("Policy or rights items, and sign-in problems" pushed it to a line of its own) */
+.au-locked li{flex-wrap:nowrap}
+.au-locked li>span:first-child{flex:1 1 auto;min-width:0}
+.au-locked li .chip{flex:none}
+.au-never li::before{background:var(--ink-3)}
+.au-err ul{margin:var(--sp-2) 0 0;padding-left:var(--sp-5)}
+.au-sched{border-color:color-mix(in srgb,var(--amber) 45%,transparent)}
+.au-dlg-h{margin:var(--sp-3) 0 var(--sp-1);font:700 var(--fs-md)/1.3 var(--display)}
+.au-dlg-list{margin:0;padding-left:var(--sp-5);display:grid;gap:var(--sp-1);line-height:1.45}
+.au-dlg-label{display:block;margin:var(--sp-3) 0 var(--sp-1);font-weight:600;font-size:var(--fs-sm);color:var(--ink-2)}
+@media (max-width:600px){
+  .au-list li{flex-direction:column;align-items:stretch}
+  .au-two{grid-template-columns:1fr}
+}
+
+/* Studio: the approved take's "Review and send" links (one per place he posts) and what automation will do */
+.st-send{list-style:none;margin:var(--sp-2) 0;padding:0;display:grid;gap:var(--sp-2)}
+.st-send li{display:flex;flex-wrap:wrap;gap:var(--sp-2) var(--sp-3);align-items:center}
+.st-send .xs{overflow-wrap:anywhere}
+.st-apauto{margin:var(--sp-2) 0;padding:var(--sp-2) var(--sp-3);border-radius:var(--r-md);background:var(--blue-soft);color:var(--ink);line-height:1.45}
+/* Wave 4 fixes: what automation waits for (Studio's approved take, Overview, Settings) */
+.st-apauto.is-wait{background:var(--amber-soft)}
+/* R32: uploads of an earlier version (or another take) already out, under Studio's approve area, with Keep it private */
+.st-early{margin:var(--sp-2) 0;padding:var(--sp-2) var(--sp-3);border-radius:var(--r-md);background:var(--amber-soft);color:var(--ink);line-height:1.45;display:grid;gap:var(--sp-1)}
+.st-early p{margin:0}
+.st-early-list{list-style:none;margin:0;padding:0;display:grid;gap:var(--sp-1)}
+.st-early-list li{overflow-wrap:anywhere}
+.st-early-list .btn{margin-left:var(--sp-1)}
+/* Overview's Next upload: an upload of an earlier version says so under its title */
+.up-since{display:block;padding:var(--sp-2) var(--sp-3);border-radius:var(--r-md);background:var(--amber-soft);color:var(--ink);line-height:1.45;position:relative;z-index:1}
+.ov-auto-wait{list-style:none;margin:0;padding:0;display:grid;gap:var(--sp-2)}
+.ov-auto-wait li{padding:var(--sp-2) var(--sp-3);border-radius:var(--r-md);background:var(--amber-soft);line-height:1.45;overflow-wrap:anywhere}
+.ov-auto-wait li a{font-weight:600}
+.au-wait li{background:var(--amber-soft);border-color:color-mix(in srgb,var(--amber) 35%,transparent)}
+
+/* R34: "Your next step" on a phone: the headline and its first sentences, the rest one tap away (five sentences in a red box
+ * were hard to read there). Wider screens show the whole explanation, as before. */
+.band .why-more{color:rgba(255,255,255,.86);font-size:var(--fs-sm);max-width:56ch;margin-top:var(--sp-1)}
+.band .why-more>summary{cursor:pointer;font-weight:600;color:#fff;list-style:none;display:inline-flex;align-items:center;gap:6px;padding:4px 0;min-height:32px}
+.band .why-more>summary::-webkit-details-marker{display:none}
+.band .why-more>summary::after{content:"";width:7px;height:7px;border-right:2px solid currentColor;border-bottom:2px solid currentColor;transform:translateY(-2px) rotate(45deg)}
+.band .why-more[open]>summary::after{transform:translateY(2px) rotate(-135deg)}
+.band .why-more>summary:focus-visible{outline:2px solid #fff;outline-offset:2px;border-radius:4px}
+.band .why-more p{margin:var(--sp-1) 0 0;overflow-wrap:anywhere}
+.band .why-short,.band .why-more{display:none}
+@media (max-width:759px){
+  .band .why-full{display:none}
+  .band .why-short{display:block}
+  .band .why-more{display:block}
+}
+/* R34: Settings > Automation, the standing answers to YouTube's three questions and the practice copy */
+.rs-form.au-stand{display:grid;gap:var(--sp-2);margin:0}
+.au-stand .au-field label{margin:0}
+.au-up-front{margin:var(--sp-2) 0 0}
+/* R38: Studio's next step with more than one place to act on (a failed upload, automation's YouTube Shorts review that needs him,
+ * then TikTok): the buttons wrap side by side, the first one first; full width and stacked on a phone */
+.st-next-btns{display:flex;flex-wrap:wrap;gap:var(--sp-2);align-items:center}
+.st-side .st-next .st-next-btns{align-self:flex-start}
+.st-next-btns .btn{white-space:normal;height:auto;min-height:40px;text-align:left}
+@media (max-width:759px){
+  .st-next-btns{flex-direction:column;align-items:stretch}
+  .st-next-btns .btn{width:100%;min-height:44px;text-align:center}
+}
+/* R38: an Automation card row: its name (the link) on one line, its reason under it, so the two never read as one sentence */
+.au-list .au-why{display:block;margin-top:2px}
+/* R38: Settings, Automation: the demo pill keeps one place (the right end of the card's head) whatever the state; it followed
+ * the heading, so it moved as "Automation is on / paused / stopped / off" changed length */
+.au-state .rs-conn-head .chip-demo{margin-left:auto}
+/* R40: Settings' confirm dialogs (Turn automation on?, Pause, Resume, Stop asking you first?, Keep it private, Disconnect): the
+ * heading and the buttons stay in view and the body between them scrolls, so a long dialog opens at its heading, never scrolled
+ * down to its buttons. A body taller than its box takes the focus (settings.js confirmDialog) and fades at the foot until read. */
+.au-dlg[open]{display:flex;flex-direction:column;overflow:hidden;width:min(600px,calc(100vw - 32px))}
+.au-dlg form{display:flex;flex-direction:column;flex:1 1 auto;min-height:0;padding:0;gap:0}
+.au-dlg form>h2{flex:none;padding:var(--sp-6) var(--sp-6) var(--sp-3)}
+.au-dlg .dlg-body{flex:1 1 auto;min-height:0;overflow-y:auto;overscroll-behavior:contain;padding:var(--sp-1) var(--sp-6) var(--sp-4);line-height:1.5}
+.au-dlg .dlg-body>p{margin:0 0 var(--sp-2)}
+.au-dlg .dlg-body>.au-dlg-list{margin-bottom:var(--sp-2)}
+.au-dlg .dlg-actions{flex:none;padding:var(--sp-4) var(--sp-6);border-top:1px solid var(--line);background:var(--solid-1)}
+.au-dlg .dlg-body.is-over:not(.is-end){-webkit-mask-image:linear-gradient(to bottom,#000 calc(100% - 40px),transparent);mask-image:linear-gradient(to bottom,#000 calc(100% - 40px),transparent)}
+.au-dlg .dlg-body:focus{outline:none}
+.au-dlg .dlg-body:focus-visible{outline:2px solid var(--ink);outline-offset:-2px;border-radius:var(--r-sm)}
+@media (max-width:759px){
+  .au-dlg form>h2{padding:var(--sp-4) var(--sp-4) var(--sp-2)}
+  .au-dlg .dlg-body{padding:var(--sp-1) var(--sp-4) var(--sp-3)}
+  .au-dlg .dlg-actions{padding:var(--sp-3) var(--sp-4) calc(var(--sp-3) + env(safe-area-inset-bottom))}
+}
+/* R40: a sentence on Settings › Automation that points at another part of the same page ends with a small "Go to it" button */
+.au-here{margin-left:var(--sp-1);vertical-align:baseline}
