@@ -413,3 +413,18 @@
   .lv-try-l li{grid-template-columns:minmax(0,1fr)}
   .lv-try-l li>.btn{justify-self:start}
 }
+
+/* ---------- L4 (Wave 6): jump links under the page title, phones and tablets only (1023 px and narrower) ----------
+ * A plain row of text buttons, not sticky. Each moves focus to its section's heading (live.js 'jump'); the page scrolls there with
+ * no smooth scroll under reduced motion. The headings they reach keep clear of the top bar (app.css scroll-padding-top). */
+.lv-jump{display:none}
+.lv-jump ul{display:flex;flex-wrap:wrap;align-items:center;gap:0 var(--sp-1);margin:0;padding:0;list-style:none}
+.lv-jump li{display:flex;align-items:center;gap:var(--sp-1)}
+.lv-jump-dot{color:var(--ink-3)}
+.lv-jump-b{appearance:none;background:none;border:0;margin:0;padding:var(--sp-2) var(--sp-1);min-height:36px;font:600 var(--fs-sm)/1.2 var(--body);color:var(--red);
+  text-decoration:underline;text-decoration-thickness:1px;text-underline-offset:3px;cursor:pointer;border-radius:var(--r-sm, 6px)}
+.lv-jump-b:hover{text-decoration-thickness:2px}
+.lv-jump-b:focus-visible{outline:none;box-shadow:var(--focus)}
+.lv h2[tabindex="-1"]:focus{outline:none}
+.lv h2[tabindex="-1"]:focus-visible{outline:2px solid var(--red);outline-offset:4px;border-radius:4px}
+@media (max-width:1023px){.lv-jump{display:block;margin:calc(-1 * var(--sp-4)) 0 calc(-1 * var(--sp-2))}}

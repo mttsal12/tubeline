@@ -121,6 +121,9 @@
 import { PUB_OPEN, PUB_ACTIONS, TIKTOK_PRIVACY, REVIEW_KINDS, SEVERITY, CONN, PLATFORM_NAMES, SHORT_LIMIT_SEC, STAGES, JOB, stageState, preflightFinding } from './contracts.js';
 import * as PD from './production-demo.js';
 import * as TITLES from './titles.js';
+/* Wave 6: the ONE judge of link words, the money line and the bio link (money.js), shared with Studio's final checks. A namespace
+ * import: money.js is written in parallel, and a missing name never stops this module loading */
+import * as MONEY from './money.js';
 import { when, tz as tzOf } from './ui.js';
 import { ZONE_NAMES } from './richard.js';
 import { demoWorkspace, DEMO_CHANNEL, DEMO_TIKTOK } from './fixtures.js';
@@ -153,7 +156,14 @@ export const SOURCES = Object.freeze({
   ttCreatorInfo: 'https://developers.tiktok.com/doc/content-posting-api-reference-query-creator-info',
   ttAiLabel: 'https://www.tiktok.com/community-guidelines/en/integrity-authenticity',
   inauthentic: 'https://support.google.com/youtube/answer/1311392',          // YouTube's inauthentic (mass-produced, repetitive) content policy
-  elevenBilling: 'https://elevenlabs.io/docs/overview/administration/billing'
+  elevenBilling: 'https://elevenlabs.io/docs/overview/administration/billing',
+  /* Wave 6 (docs/WAVE6-BRIEF.md "Sources", read 11 Dec 2026) */
+  ytLinks: 'https://support.google.com/youtube/answer/13748639',               // links in Shorts descriptions and comments can't be tapped
+  ytBranded: 'https://support.google.com/youtube/answer/154235',               // paid product placement
+  ttBio: 'https://www.tiktok.com/support/faq_detail?id=7581821550328896012',   // the bio link: 1,000 followers, or a verified business account
+  ttBranded: 'https://www.tiktok.com/legal/page/global/bc-policy/en',          // Branded Content Policy: viewers know the product without a link
+  ttCommercial: 'https://www.tiktok.com/support/faq_detail?id=7636670088170904085', // the commercial content setting
+  ftc: 'https://www.ftc.gov/business-guidance/resources/disclosures-101-social-media-influencers'
 });
 const SITE = { youtube: 'YouTube', tiktok: 'TikTok' };
 const APP_ONLY_YOU = 'TikTok only lets apps it has not approved post as “Only you”, and only to private accounts.';
@@ -265,7 +275,8 @@ export function tiktokCreatorInfo(doc) {
 const TIKTOK_OFF_CHECKS = ['title', 'thumbnail', 'originality'];
 /* what a Studio final check is about, as a review kind */
 const CHECK_KIND = { voice: 'voice', pronunciation: 'voice', narration_speed: 'voice', audio: 'music', length: 'platform', length_limit: 'platform', tiktok_length: 'platform',
-  hook: 'platform', caption_speed: 'platform', caption_safe: 'platform', loop: 'platform', originality: 'metadata', title: 'metadata', description: 'metadata', thumbnail: 'metadata', meta_stale: 'metadata' };
+  hook: 'platform', caption_speed: 'platform', caption_safe: 'platform', loop: 'platform', originality: 'metadata', title: 'metadata', description: 'metadata', thumbnail: 'metadata', meta_stale: 'metadata',
+  'money-said': 'platform', 'money-product': 'platform', 'money-link': 'metadata' };
 /* R40: ONE judge of "is this title already used?" (titles.js), shared with Studio's final check: the same rule, the same list of
  * uploads (every upload on the channel in any state, other takes, versions and practice copies too), the same words, and his
  * decision kept once, on Studio's originality finding of the take (Publishing's "Mark as fine" writes there: resolveTitleSame). */
@@ -287,7 +298,7 @@ function ownLineFinding(f, t, v) {
 /* the job's own lines, worked out once per text (metaReview is Studio's line diff) */
 const ownMemo = new Map();
 function jobOwnLines(job, v, t) {
-  const key = JSON.stringify([t.id, t.version, job.platform, job.title, job.description, t.title, t.description, t.thumbnail?.text || '', !!PD.seedFor(v)]);
+  const key = JSON.stringify([t.id, t.version, job.platform, job.title, job.description, t.title, t.description, t.thumbnail?.text || '', !!PD.seedFor(v), v?.money || null]);
   if (ownMemo.has(key)) return ownMemo.get(key);
   let out = [];
   try {
@@ -295,7 +306,8 @@ function jobOwnLines(job, v, t) {
     const asJob = { ...t, title: job.title, description: job.description };
     /* R40: a TikTok post carries only its caption (the description): a title or cover line he wrote never holds it */
     const fields = job.platform === 'youtube' ? ['title', 'description', 'cover'] : ['description'];
-    out = PD.metaReview(asJob, st).filter(m => m.own && fields.includes(m.field.k)).map(m => {
+    /* R51: with the video, Tubeline's own money line ("Add the money line") is Tubeline's words, not a line he wrote */
+    out = PD.metaReview(asJob, st, v).filter(m => m.own && fields.includes(m.field.k)).map(m => {
       const prev = vouched.find(o => o.field === m.field.k && norm(o.sentence) === norm(m.sen));
       return { id: m.id, field: m.field.k, sen: m.sen, prev: prev && prev.state !== 'open' ? prev : null };
     });
@@ -541,8 +553,14 @@ export function reviewItems(job, docOrVideo, ...rest) {
     if ((yt && f.check === 'tiktok_length') || (!yt && f.check === 'length_limit')) continue;
     if (f.check === 'originality') continue;   // R40: the title item above says it, from the same judge, with his decision
     if (!yt && TIKTOK_OFF_CHECKS.includes(f.check)) continue;   // R40: a TikTok post has no title, and its cover is a frame of the video
+    /* Wave 6: the description's money-link item below reads what goes out here (this review's own words). R52: a link said in the
+     * video (Studio's money-link on a scene: PD.spokenLinkWords) can't be changed here, so it is carried like Studio's other checks */
+    if (f.check === 'money-link' && !f.sceneId) continue;
+    if (f.check === 'money-unset') continue;  // R51: the money-unset item below asks it, judged now (PD.moneyUnset), answered on this screen
+    /* R51: the product's name written in what goes out here (the description, TikTok's caption) names it, as Studio's check reads it */
+    if (f.check === 'money-product' && !f.resolved && PD.productNamedIn?.(job.description, v)) continue;
 
-    const kind = CHECK_KIND[f.check] || 'claims', go = studioLink(v, t, f), id = ('claims-' + f.id).slice(0, 80);
+    const kind = f.check === 'money-link' && f.sceneId ? 'platform' : CHECK_KIND[f.check] || 'claims', go = studioLink(v, t, f), id = ('claims-' + f.id).slice(0, 80);
     if (f.resolved) {
       const d = decision(f.resolution), head = `${d.who} in Studio`;
       add(id, kind, 'info', fit(300, `${head}: ${f.message}${reasonTail(d, 120)}`, `${head}: ${clip(f.message, 150)}${reasonTail(d, 100)}`, `${head}: ${clip(f.message, 100)}${reasonTail(d, 60)}`), 'Nothing to do: it goes out on your word.', go);
@@ -585,6 +603,9 @@ export function reviewItems(job, docOrVideo, ...rest) {
     if (job.action === 'phone' && job.publishAt && ms(job.publishAt) <= Date.now()) add('publish-time', 'platform', 'block', `The reminder time you set, ${atWords(job.publishAt, doc)}, has passed. TikTok has no scheduling: it is only your reminder.`,
       'Pick a new reminder time on this screen, or clear it.', fieldLink(job, 'publishAt'));
   }
+
+  /* ---- Wave 6 (docs/WAVE6-BRIEF.md section 3): what this Short earns from, the money link, and the disclosures it decides ---- */
+  for (const m of moneyItems(job, doc, v, t)) add(...m);
 
   /* ---- rights: fonts, pictures, footage (from the take's provenance) ---- */
   const prov = t.provenance || [];
@@ -645,6 +666,136 @@ export function reviewItems(job, docOrVideo, ...rest) {
   }
   return items;
 }
+/* ---------- Wave 6: what this Short earns from, links viewers can't tap, and the disclosures (docs/WAVE6-BRIEF.md section 3) ----------
+ * His answer is the video's (video.money, store.ACTIONS.setVideoMoney): the same field in Studio and here, both platforms read it,
+ * never filled in for him. money.js judges the link words, the money line and whether his bio link is on; these items only say it. */
+const callMoney = (name, ...a) => { try { return typeof MONEY[name] === 'function' ? MONEY[name](...a) : null; } catch (e) { console.warn(`money.js ${name}`, e); return null; } };
+export const MONEY_UNSET = 'Answer what this Short earns from. It decides the disclosures below.';
+export const BIO_NOT_ON = 'Your bio link is not on yet.';
+export const LABEL_FIXED = 'You can\'t change this label after posting.';
+const isBioWords = (x) => x?.kind === 'bio';
+/** The link words money.js finds in a description or caption: {tap: [can't be tapped], bio: ["link in my bio"]}.
+ *  R52: on YouTube there is no bio: "link in my bio" he wrote in a YouTube description sends viewers nowhere, so it is listed with
+ *  the words viewers can't tap. Tubeline's own money line is left out of that (money-where says it, in its own words). `video`
+ *  (optional) tells which lines are Tubeline's. */
+export function linkFindings(text, platform, doc = null, video = null) {
+  /* money.js lists "link in my bio" on TikTok only while his bio link is not on (it is told whether it is) */
+  const s = String(text || ''), all = callMoney('linkWords', s, platform, { bioOn: doc ? bioOn(doc) : true }), lw = Array.isArray(all) ? all.filter(x => x && (x.words || x.text)) : [];
+  const out = { tap: lw.filter(x => !isBioWords(x)), bio: lw.filter(isBioWords) };
+  if (platform === 'youtube') {
+    let rest = s; for (const m of (PD.moneyLinesIn ? PD.moneyLinesIn(s, video) : [])) rest = rest.split(m.sen).join(' '.repeat(m.sen.length));
+    const yb = callMoney('linkWords', rest, 'tiktok', { bioOn: false });
+    if (Array.isArray(yb)) out.tap = [...out.tap, ...yb.filter(x => isBioWords(x) && x.words)].sort((a, b) => a.index - b.index);
+  }
+  return out;
+}
+/** R52: Tubeline's money line as it sits in this description or caption ('' when it is not there): the line for this platform
+ *  first, then the other forms Tubeline gives (PD.moneyLineTexts), so a line added while the TikTok bio link was on is still found
+ *  after it goes off. "Take the money line out" stays as long as this finds a line. */
+export function moneyLineIn(job, doc, text = job?.description) {
+  const v = videoOf(doc, job?.videoId), s = String(text || ''); if (!v || !s) return '';
+  const lines = PD.moneyLineTexts ? PD.moneyLineTexts(v) : [], mine = job?.platform === 'tiktok' ? [...lines].reverse() : lines;
+  return mine.find(l => l && s.includes(l)) || '';
+}
+/** Is his TikTok bio link on (money.js bioLinkOn)? */
+export const bioOn = (doc) => !!callMoney('bioLinkOn', doc);
+/** The review items for what the Short earns from: [[id, kind, severity, message, fix, go, canMarkFine, source]]. */
+function moneyItems(job, doc, v, t) {
+  const out = [], yt = job.platform === 'youtube', kind = v?.money?.kind || '', earns = kind === 'affiliate' || kind === 'own';
+  const field = yt ? 'description' : 'caption', cm = job.tiktok?.commercial || {};
+  /* not answered: one look, resolved by answering it (here under Disclosures, or in Studio) */
+  if (PD.moneyUnset ? PD.moneyUnset(v) : !kind) out.push(['money-unset', 'metadata', 'warn', MONEY_UNSET, 'Answer it on this screen, under Disclosures. Studio asks the same question.', fieldLink(job, 'money'), false, '']);
+  /* money-link: Studio's test, on the words that go out here */
+  const lf = linkFindings(job.description, job.platform, doc, v), what = PD.linkWordsList ? PD.linkWordsList(lf.tap) : lf.tap.map(x => `“${x.words || x.text}”`).join(', ');
+  if (lf.tap.length) out.push(['money-link', 'metadata', 'warn', fit(300,
+    `The ${field} has ${what}. ${yt ? PD.CHANNEL_PAGE_ADVICE : PD.TIKTOK_CAPTION_ADVICE}`, `The ${field} has words that send viewers to a link. ${yt ? PD.CHANNEL_PAGE_ADVICE : PD.TIKTOK_CAPTION_ADVICE}`),
+    yt ? 'Take it out of the description here, or mark this as fine and say why. A Sources list with publisher names and no addresses is fine.' : 'Take it out of the caption here, or mark this as fine and say why. Use your bio link once it is on.',
+    fieldLink(job, 'description'), true, yt ? SOURCES.ytLinks : SOURCES.ttBio]);
+  /* TikTok: "link in my bio" while his bio link is not on yet (money.js bioLinkOn: the Money route's answers) */
+  if (!yt && lf.bio.length && !bioOn(doc)) out.push(['money-bio', 'metadata', 'warn', fit(300,
+    `The caption says ${PD.linkWordsList ? PD.linkWordsList(lf.bio) : '“link in bio”'}. ${BIO_NOT_ON} ${callMoney('bioRuleWords') || ''}`.trim(), `The caption points to your bio. ${BIO_NOT_ON}`),
+    'Take those words out of the caption here, or mark this as fine and say why. Your account type and followers are on Plan, Money route.', fieldLink(job, 'description'), true, SOURCES.ttBio]);
+  /* R51: the money line (Tubeline's words, not his: PD.metaReview) says where the link is: it goes out true only once it is there */
+  const mw = moneyWhere(job, doc, v, lf.bio.length > 0);
+  if (mw) out.push(['money-where', 'metadata', 'warn', mw.message, mw.fix, fieldLink(job, 'description'), true, yt ? SOURCES.ytLinks : SOURCES.ttBio]);
+  /* R51: one video for both platforms: words in it about a link play on TikTok too, where his bio link may not be on yet
+   * (PD.tiktokLinkTalk, the one judge Studio shows beside "What this Short earns from") */
+  const tl = !yt && PD.tiktokLinkTalk ? PD.tiktokLinkTalk(t, v, doc, { tiktok: true }) : null;
+  /* R51: the product's name, read in what goes out here: Studio's look is carried above while this text does not name it; when
+   * Studio had none (its description named it) but this description or caption no longer does, the same judge says so here */
+  if (!(t.findings || []).some(f => f.check === 'money-product' && f.version === t.version)) {
+    const pl = PD.productLook ? PD.productLook(t, v, job.description) : null;
+    if (pl) out.push(['money-product', 'metadata', 'warn', pl.message, pl.kind === 'product-missing' ? `Write it in the ${field} here, or say it in a scene or put it in the cover text in Studio. Or mark this as fine and say why.` : 'Type the name under “What this Short earns from”, on this screen. Or mark this as fine and say why.', fieldLink(job, 'description'), true, SOURCES.ttBranded]);
+  }
+  /* R52: the words of what to do are the judge's too (tl.reviewFix): for a disclosure, keep it and take out only the link words */
+  if (tl) out.push(['money-tt-link', 'platform', 'warn', tl.message,
+    tl.reviewFix || 'Post this Short to YouTube only for now (cancel this TikTok post), or change those words in Studio (the same words go to YouTube), or mark this as fine and say why.', studioLink(v, t), true, SOURCES.ttBio]);
+  if (yt && kind === 'affiliate' && job.paidPlacement === false) out.push(['money-paid', 'platform', 'warn',
+    /* the Not confirmed words are money.js's own label for the rule (aff-yt-paid), the one the Money route and the hint show */
+    `This Short earns from an affiliate link (paid link) and Paid product placement is No. Tubeline suggests Yes for affiliate Shorts. ${callMoney('ruleLabel', 'aff-yt-paid')?.words || 'Not confirmed.'} Yes, and saying it in the Short, is the safe choice.`,
+    'Change the answer here, or mark this as fine and say why. Tubeline never answers it for you.', fieldLink(job, 'paidPlacement'), true, SOURCES.ytBranded]);
+  if (!yt && earns) {
+    const box = kind === 'affiliate' ? 'Branded content' : 'Your brand', label = kind === 'affiliate' ? '“Paid partnership”' : '“Promotional content”';
+    if (!cm.on) out.push(['money-commercial', 'platform', 'block', `TikTok requires the commercial content setting for a post that earns you money. Turn it on and tick ${box}. ${LABEL_FIXED}`,
+      `Turn commercial content on here and tick ${box}, or change your answer to what this Short earns from.`, fieldLink(job, 'commercial'), false, SOURCES.ttBranded]);
+    else if (kind === 'affiliate' && cm.yourBrand && !cm.branded) out.push(['money-commercial', 'platform', 'warn', `This Short earns from an affiliate link (paid link), but only Your brand is ticked. Tick Branded content (TikTok labels it ${label}). ${LABEL_FIXED}`,
+      'Tick Branded content here, or mark this as fine and say why.', fieldLink(job, 'branded'), true, SOURCES.ttBranded]);
+    else if (kind === 'own' && cm.branded && !cm.yourBrand) out.push(['money-commercial', 'platform', 'warn', `This Short is about your own offer, but only Branded content is ticked. Tick Your brand (TikTok labels it ${label}). ${LABEL_FIXED}`,
+      'Tick Your brand here, or mark this as fine and say why.', fieldLink(job, 'yourBrand'), true, SOURCES.ttBranded]);
+  }
+  return out;
+}
+/** The money line for this review's description or caption, from money.js (never a web address): {line, why}. line '' says why
+ *  (why: '' when it earns from nothing or is not answered, so no button is shown). "Add the money line" uses it. */
+export function moneyLineFor(job, doc) {
+  const v = videoOf(doc, job?.videoId), kind = v?.money?.kind || '';
+  if (!job || !(kind === 'affiliate' || kind === 'own')) return { line: '', why: '' };
+  if (job.platform === 'tiktok' && !bioOn(doc)) return { line: '', why: `No money line for TikTok yet: it would say the link is in your bio, and ${BIO_NOT_ON.toLowerCase().replace(/\.$/, '')}. ${String(callMoney('bioRuleWords') || '').replace(/\.$/, '')} (Plan, Money route).` };
+  const line = String(callMoney('moneyLine', doc, v, job.platform) || '').trim();
+  if (!line) return { line: '', why: v.money.product ? 'Tubeline has no money line to offer for this Short yet.' : 'Add the product\'s name under “What this Short earns from” first: the money line names it.' };
+  /* never a web address (money.js promises it; checked again here, the same judge) */
+  if (linkFindings(line, job.platform).tap.length) return { line: '', why: 'Tubeline has no money line to offer for this Short yet.' };
+  return { line, why: '' };
+}
+/** R51: the money line (or the Money route's "where the link is" words) in the description or caption says where his link is.
+ *  {message, fix} when it does not hold yet, or null. YouTube: "on my channel page" while the plan's step that puts it there
+ *  (sp-yt-link) is not ticked; "in my bio" is TikTok's place. TikTok: "in my bio" while his bio link is not on (money.js bioLinkOn;
+ *  left to money-bio when that item already says it); "on my channel page" sends TikTok viewers to his YouTube channel. */
+export function moneyWhere(job, doc, v = videoOf(doc, job?.videoId), bioSaid = false) {
+  const found = PD.moneyLinesIn ? PD.moneyLinesIn(job?.description, v) : []; if (!found.length) return null;
+  const yt = job.platform === 'youtube', field = yt ? 'description' : 'caption', q = (x) => `“${clip(x.sen, 90)}”`;
+  const ch = found.find(x => x.place === 'channel'), bio = found.find(x => x.place === 'bio');
+  if (yt) {
+    if (ch && !doc?.shortsPlan?.ticks?.['sp-yt-link']) {
+      const st = (callMoney('allWeeks', doc) || []).flatMap(w => w.steps || []).find(x => x.id === 'sp-yt-link'), name = st?.t ? `“${st.t}”` : 'that puts your link page on your channel page';
+      return { message: fit(300, `The description says ${q(ch)} Your plan's step ${name} is not ticked yet. Put your link page there before this goes out.`, `The description says your link is on your channel page. Your plan's step that puts it there is not ticked yet.`),
+        fix: 'Tick the step on Plan once your link page is there, or take the line out here, or mark this as fine and say why.' };
+    }
+    if (bio) return { message: `The description says ${q(bio)} On YouTube, viewers find your link on your channel page, not in a bio.`, fix: 'Change the line here, or mark this as fine and say why.' };
+    return null;
+  }
+  if (ch) return { message: `The caption says ${q(ch)} That is your YouTube channel: on TikTok your link goes in your bio, once it is on.`, fix: 'Take the line out of the caption here, or mark this as fine and say why.' };
+  if (bio && !bioSaid && !bioOn(doc)) return { message: `The caption says ${q(bio)} ${BIO_NOT_ON}`, fix: 'Take the line out of the caption here, or mark this as fine and say why. Your account type and followers are on Plan, Money route.' };
+  return null;
+}
+/** R51: the description or caption with the money line taken out (the line and the blank line it was given), or '' when it is not
+ *  there. "Take the money line out" uses it: a control that stays as long as the line is in the box. */
+export function withoutMoneyLine(text, line) {
+  const s = String(text || ''), l = String(line || '').trim(); if (!l || !s.includes(l)) return '';
+  const i = s.lastIndexOf(l);
+  return (s.slice(0, i) + s.slice(i + l.length)).replace(/[ \t]+\n/g, '\n').replace(/\n{3,}/g, '\n\n').replace(/^\n+/, '').replace(/\s+$/, '');
+}
+/** Where "Add the money line" puts the line: at the end, before the closing hashtag line. Returns the new text ('' when it is there already). */
+export function withMoneyLine(text, line) {
+  const s = String(text || ''), l = String(line || '').trim(); if (!l) return '';
+  if (s.includes(l)) return '';
+  const lines = s.replace(/\s+$/, '').split('\n'); let i = lines.length;
+  while (i > 0 && /^\s*(#[\p{L}\p{N}_]+\s*)+$/u.test(lines[i - 1])) i--;
+  while (i > 0 && !lines[i - 1].trim()) i--;
+  const head = lines.slice(0, i).join('\n'), tail = lines.slice(i).join('\n').replace(/^\n+/, '');
+  return [head, l, tail].filter(x => x.trim()).join('\n\n');
+}
+
 /** R40: the same take and version's upload on the other platform (YouTube ↔ TikTok), the newest not removed, or null. */
 /** The same take and version's job on the other platform (not cancelled), or null. R44: exported for the TikTok commercial hint. */
 export function otherPlatformJob(doc, job) {
@@ -3645,6 +3796,117 @@ export async function selfCheck() {
           && kl.includes(kx[0]) && JSON.stringify(KD()) === before, `R47: Keep it private says what a planned posting-time experiment needs (${kx[0]})`);
         seen.lines.push(...kx);
       } }
+    /* Wave 6 (R50): what this Short earns from, links viewers can't tap, and the disclosures it decides. A fresh scratch copy;
+     *      money.js judges the link words, the money line and the bio link (the demo's TikTok: personal, 286 followers, not on). */
+    { await loadScratch(scratchDoc()); mem = newMem();
+      const V = 'vid_auto5', vv = () => videoOf(D(), V), tk = () => vv().variants[0], its = [];
+      const say = (id) => { const xs = items(id); its.push(...xs); return xs; };
+      A.setAutomation({ enabled: false });
+      for (const f of tk().findings || []) if (f.severity === SEVERITY.BLOCK && !f.resolved && f.version === tk().version) A.resolveFinding(V, tk().id, f.id, 'Marked as fine: Self check: R50');
+      ok(A.approveTake(V, tk().id) === '', 'R50: a scratch take approved');
+      const yt = A.stagePublish(V, 'youtube'), tt = A.stagePublish(V, 'tiktok'); PD.outsideNow(api); run(1);
+      const mu = item(yt, 'money-unset'), mt = item(tt, 'money-unset');
+      /* R51: Studio asks it too (a look in its final checks); here it is this screen's own item, judged now, never twice */
+      ok((tk().findings || []).some(f => f.check === 'money-unset' && f.version === tk().version) && ![...items(yt), ...items(tt)].some(r => r.id.startsWith('claims-') && r.message.includes(PD.MONEY_UNSET_STUDIO.slice(0, 40))),
+        'R51: not answered is a look in Studio\'s final checks too, and Publishing lists it once (its own item)');
+      ok(vv().money.kind === '' && mu?.severity === SEVERITY.WARN && mt?.severity === SEVERITY.WARN && mu.message === MONEY_UNSET && !mu.canMarkFine && /&field=money$/.test(mu.go) && !needsYou(J(yt), D()).some(r => r.id === 'money-unset')
+        && !item(yt, 'money-paid') && !item(tt, 'money-commercial'), `R50: not answered: one look on both platforms, answered on the screen, nothing filled in for him (${mu?.message})`);
+      ok(A.setVideoMoney(V, { kind: 'affiliate', product: 'Plasma ball (demo)' }) === '', 'R50: he answers “An affiliate link” with a product'); run(1);
+      ok(!item(yt, 'money-unset') && !item(tt, 'money-unset'), 'R50: answering it resolves the look on both platforms (the same field)');
+      const mc = item(tt, 'money-commercial');
+      ok(mc?.severity === SEVERITY.BLOCK && !mc.canMarkFine && /^TikTok requires the commercial content setting for a post that earns you money\. Turn it on and tick Branded content\. You can't change this label after posting\.$/.test(mc.message) && J(tt).status !== 'ready',
+        `R50: TikTok, affiliate with commercial content off: blocked (${mc?.message})`);
+      A.setPublishFields(tt, { tiktok: { commercial: { on: true, yourBrand: true } } }); run(1);
+      const mw = item(tt, 'money-commercial');
+      ok(mw?.severity === SEVERITY.WARN && mw.canMarkFine && /only Your brand is ticked\. Tick Branded content \(TikTok labels it “Paid partnership”\)\. You can't change this label after posting\.$/.test(mw.message), `R50: affiliate with only Your brand: a look (${mw?.message})`);
+      A.setPublishFields(tt, { tiktok: { commercial: { branded: true } } }); run(1);
+      ok(!item(tt, 'money-commercial'), 'R50: Branded content ticked: the money check is satisfied');
+      ok(A.setVideoMoney(V, { kind: 'own', product: 'Moon cards (demo)' }) === '', 'R50: he changes the answer to his own offer'); A.setPublishFields(tt, { tiktok: { commercial: { yourBrand: false, branded: true } } }); run(1);
+      const ow = item(tt, 'money-commercial');
+      ok(ow?.severity === SEVERITY.WARN && /^This Short is about your own offer, but only Branded content is ticked\. Tick Your brand \(TikTok labels it “Promotional content”\)\./.test(ow.message), `R50: own offer with only Branded content: a look (${ow?.message})`);
+      A.setVideoMoney(V, { kind: 'affiliate' }); A.setPublishFields(yt, { madeForKids: false, synthetic: false, paidPlacement: false }); run(1);
+      const mp = item(yt, 'money-paid');
+      ok(mp?.severity === SEVERITY.WARN && mp.canMarkFine && /Tubeline suggests Yes for affiliate Shorts\. Not confirmed: YouTube's pages do not say whether an affiliate link alone counts\./.test(mp.message) && J(yt).paidPlacement === false,
+        `R50: “Paid product placement: No” on an affiliate Short: a look, and his answer stays No (${mp?.message})`);
+      ok(A.resolveReviewItem(yt, 'money-paid', 'Self check: my program is not a paid placement') && item(yt, 'money-paid').resolved, 'R50: he can mark it as fine with a reason');
+      A.setPublishFields(yt, { paidPlacement: true }); run(1); ok(!item(yt, 'money-paid'), 'R50: Yes: nothing to look at');
+      /* the description and the caption: web addresses and words that send viewers where a link can't be tapped */
+      const d0 = J(yt).description;
+      A.setPublishFields(yt, { description: 'Get the kit: https://shop.example/kit (link below)\n\n' + d0 }); run(1);
+      const ml = item(yt, 'money-link');
+      ok(ml?.severity === SEVERITY.WARN && ml.canMarkFine && ml.message.includes(PD.CHANNEL_PAGE_ADVICE) && /https:\/\/shop\.example\/kit/.test(ml.message) && /link below/.test(ml.message) && ml.source === SOURCES.ytLinks && /&field=description$/.test(ml.go),
+        `R50: a web address and “link below” in a YouTube description: a look, with the channel-page advice (${ml?.message})`);
+      ok(!items(yt).some(r => r.id.startsWith('claims-') && /description has/.test(r.message)), 'R50: one money-link item, from the words that go out (not Studio\'s too)');
+      /* R52: a line he wrote that only points at a link is not a fact to check: the link look is its only item, never "Needs you" */
+      ok(!items(yt).some(r => r.id.startsWith('own-') && /shop\.example/.test(r.message)) && !needsYou(J(yt), D()).some(r => /shop\.example/.test(r.message)),
+        'R52: “Get the kit: https://… (link below)” is a link look only, not a line to fact-check');
+      A.setPublishFields(yt, { description: d0 + '\nLink in my bio.\nThe kit cures headaches, link below.' }); run(1);
+      const ybio = item(yt, 'money-link'), yown = items(yt).filter(r => r.id.startsWith('own-')).map(r => r.message);
+      ok(/Link in my bio/.test(ybio?.message || '') && /link below/.test(ybio?.message || '') && yown.length === 1 && /cures headaches/.test(yown[0]),
+        `R52: on YouTube “link in my bio” is a link viewers can't use (no bio there); a link line with a claim in it still needs him (${ybio?.message} | ${yown.join(' | ')})`);
+      A.setPublishFields(yt, { description: d0 }); run(1); ok(!item(yt, 'money-link'), 'R50: the take\'s description (Sources by publisher name, no addresses) has nothing to look at');
+      A.setPublishFields(tt, { description: 'Moon cards! www.shop.example/cards\n\n#moon' }); run(1);
+      const mlt = item(tt, 'money-link');
+      ok(mlt?.severity === SEVERITY.WARN && mlt.message.includes(PD.TIKTOK_CAPTION_ADVICE) && !/channel page/.test(mlt.message), `R50: an address in a TikTok caption: TikTok's wording (${mlt?.message})`);
+      A.setPublishFields(tt, { description: 'Moon cards! The link is in my bio.\n\n#moon' }); run(1);
+      const mb = item(tt, 'money-bio');
+      ok(!bioOn(D()) && mb?.severity === SEVERITY.WARN && mb.message.includes(BIO_NOT_ON) && mb.canMarkFine && !item(tt, 'money-link'), `R50: “link in my bio” while the demo's bio link is not on (personal, 286 followers): a look (${mb?.message})`);
+      /* Add the money line: money.js's line, never a web address; before the hashtags; nothing when there is none to offer */
+      const lnY = moneyLineFor(J(yt), D()), lnT = moneyLineFor(J(tt), D());
+      ok(!!lnY.line && !linkFindings(lnY.line, 'youtube').tap.length && !/https?:|www\.|\.(com|example|net|org)\b/i.test(lnY.line) && !lnT.line && /bio link is not on yet/.test(lnT.why),
+        `R50: the money line names no web address; TikTok has none while the bio link is not on, and says why (${lnY.line} | ${lnT.why})`);
+      const wl = withMoneyLine('Moon myths.\n\nSources:\n- NASA Science\n\n#moon #space', 'X is linked on my channel page.');
+      ok(wl === 'Moon myths.\n\nSources:\n- NASA Science\n\nX is linked on my channel page.\n\n#moon #space' && withMoneyLine(wl, 'X is linked on my channel page.') === '' && withMoneyLine('No tags', 'L.') === 'No tags\n\nL.',
+        'R50: the money line goes at the end, before the hashtag line, and is never added twice');
+      A.setVideoMoney(V, { kind: 'none' }); run(1);
+      ok(!moneyLineFor(J(yt), D()).line && !moneyLineFor(J(yt), D()).why && !item(yt, 'money-unset') && !item(tt, 'money-commercial'), 'R50: earns from nothing: no money line button, nothing asked');
+      /* Studio's disclosure check is carried here as it stands in Studio (the same severity) */
+      A.setVideoMoney(V, { kind: 'affiliate', product: 'Plasma ball (demo)' }); PD.outsideNow(api); run(1);
+      const sf = (tk().findings || []).find(f => f.check === 'money-said' && f.version === tk().version), cs = sf && item(yt, ('claims-' + sf.id).slice(0, 80));
+      ok(sf?.severity === SEVERITY.BLOCK && cs?.severity === SEVERITY.BLOCK && cs.message.includes(sf.message.slice(0, 60)), `R50: Studio's “never says so” needs him on Publishing too (${cs?.message})`);
+      /* R51: the product named in the caption counts (TikTok's policy accepts the text caption): Studio's look is not carried */
+      const pf = (tk().findings || []).find(f => f.check === 'money-product' && f.version === tk().version && !f.resolved), pid = pf && ('claims-' + pf.id).slice(0, 80);
+      A.setPublishFields(tt, { description: 'Plasma ball (demo) and the Moon.\n\n#moon' }); run(1);
+      ok(!!pf && !!item(yt, pid) && !item(tt, pid), `R51: the product's name in the TikTok caption names it; the YouTube description without it keeps Studio's look (${pf?.message})`);
+      /* R51: one judge for the product's name in what goes out (PD.productLook): the same text, the same answer; never listed twice */
+      const plN = PD.productLook(tk(), vv(), 'Nothing about it.'), plY = PD.productLook(tk(), vv(), 'Plasma ball (demo) and the Moon.');
+      ok(!!plN && plN.kind === 'product-missing' && !plY && !item(yt, 'money-product') && !item(tt, 'money-product'),
+        `R51: the product's name: one judge, Studio's look carried rather than repeated (${plN?.message})`);
+      /* R51: "Add the money line" puts Tubeline's sentence in: not a line he wrote (no "Needs you" to fact-check it), and a control
+       * that stays takes it out again; the line says where the link is, so it holds only once it is there (money-where) */
+      const ln51 = moneyLineFor(J(yt), D()).line, dY = J(yt).description, withL = withMoneyLine(dY, ln51);
+      A.setPublishFields(yt, { description: withL }); run(1);
+      const ownL = items(yt).filter(r => r.id.startsWith('own-') && r.message.includes(ln51.split('. ')[0]));
+      ok(!!ln51 && !ownL.length && !needsYou(J(yt), D()).some(r => r.id.startsWith('own-')) && withoutMoneyLine(withL, ln51) === dY.replace(/\s+$/, '') && withoutMoneyLine(dY, ln51) === '',
+        `R51: the money line is Tubeline's, so it adds no “You wrote this line” item; taking it out leaves his words as they were (${ownL.map(r => r.message).join(' | ')})`);
+      const tick0 = !!D().shortsPlan?.ticks?.['sp-yt-link'];
+      if (tick0) A.tickShortsPlan('sp-yt-link', false); run(1);
+      const mwh = item(yt, 'money-where');
+      ok(mwh?.severity === SEVERITY.WARN && mwh.canMarkFine && /is not ticked yet/.test(mwh.message) && mwh.message.includes(ln51.split('. ')[0]), `R51: the money line says the link is on the channel page while the plan's step is open: a look (${mwh?.message})`);
+      A.tickShortsPlan('sp-yt-link', true); run(1);
+      ok(!item(yt, 'money-where'), 'R51: the step ticked: nothing to look at');
+      if (!tick0) A.tickShortsPlan('sp-yt-link', false);
+      A.setPublishFields(tt, { description: 'Moon cards! ' + ln51 + '\n\n#moon' }); run(1);
+      const mwt = item(tt, 'money-where');
+      ok(mwt?.severity === SEVERITY.WARN && /That is your YouTube channel/.test(mwt.message), `R51: the YouTube money line in a TikTok caption: a look (${mwt?.message})`);
+      say(yt); say(tt);
+      const lng = its.filter(r => r.message.length > 300 || r.fix.length > 200);
+      ok(!lng.length && !its.some(r => /\b(OAuth|tokens?|API|quota)\b/.test(r.message + r.fix)), `R50: the money items fit what the store keeps, in plain words${lng.length ? ' (' + lng[0].id + ')' : ''}`);
+      /* R52: the TikTok money line added while the bio link was on stays Tubeline's line when it goes off: "Take the money line out"
+       * still finds it (moneyLineIn), and the caption's bio words are a look, not a line he has to fact-check */
+      { const m0 = JSON.parse(JSON.stringify(D().money || {})), t1000 = !!D().shortsPlan?.ticks?.['sp-tt-1000'];
+        A.setMoney({ tiktokAccount: 'business' }); A.setMoney({ tiktokVerified: true }); if (!t1000) A.tickShortsPlan('sp-tt-1000', true); run(1);
+        const lnOn = moneyLineFor(J(tt), D()).line, capOn = withMoneyLine('Moon cards!\n\n#moon', lnOn);
+        A.setPublishFields(tt, { description: capOn }); run(1);
+        const onOk = bioOn(D()) && !!lnOn && /in my bio/.test(lnOn) && moneyLineIn(J(tt), D()) === lnOn;
+        A.setMoney({ tiktokAccount: 'personal' }); run(1);
+        const offIn = moneyLineIn(J(tt), D()), offOwn = items(tt).filter(r => r.id.startsWith('own-') && /in my bio|Paid link/.test(r.message));
+        ok(onOk && !bioOn(D()) && !moneyLineFor(J(tt), D()).line && offIn === lnOn && withoutMoneyLine(J(tt).description, offIn) === 'Moon cards!\n\n#moon' && !!item(tt, 'money-bio') && !offOwn.length,
+          `R52: the bio link goes off after the TikTok money line went in: the line is still found to take out, the caption gets the bio look, nothing to fact-check (${offIn} | ${offOwn.map(r => r.message).join(' | ')})`);
+        A.setMoney({ tiktokAccount: m0.tiktokAccount || '' }); if (!t1000) A.tickShortsPlan('sp-tt-1000', false); run(1); }
+      /* R51: a Short for both platforms whose words talk about a link: the TikTok review points it out while the bio link is not on
+       * (PD.tiktokLinkTalk, the judge Studio shows too); a take with no such words has nothing */
+      ok(!item(tt, 'money-tt-link') === !PD.tiktokLinkTalk(tk(), vv(), D(), { tiktok: true }) && !item(yt, 'money-tt-link'), 'R51: the TikTok review says what the one judge says about link words; YouTube says nothing about it'); }
   } catch (e) { fail.push('selfCheck stopped: ' + (e?.stack || e)); }
   return { ok: !fail.length, pass, fail };
 }

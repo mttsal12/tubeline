@@ -42,6 +42,7 @@ import * as LE from '../live-demo.js';
 /* R36: what is on YouTube and TikTok (platformRecord) and what automation does (automationPlanFor): the engine's one answer */
 import * as PUB from '../publish-demo.js';
 import * as TITLES from '../titles.js';
+import * as MONEY from '../money.js';
 
 /* ---------- css: index.html links css/studio.css; add it once if a page forgot ---------- */
 (function ensureCss() {
@@ -187,14 +188,12 @@ function fitRange(dur) {
 const fitHtml = (key, text, t, sc) => { const [k, m] = fitWords(text, t, sc, key);
   return html`<span class="st-fit st-fit-${k}" id="st-fit-${key}" data-fit="${key}" data-scene="${sc?.id || ''}" data-level="${k}">${m}</span>`; };
 
-/** A description as text, with links shortened to their address (a long link never wraps a few letters a line). */
+/** A description as text, exactly as he wrote it. R52: a web address he typed stays plain text, never a link that opens another
+ *  site (the same as the link page address on the Money route): Tubeline does not open, preview or vouch for addresses he types.
+ *  A long address may break anywhere (st-addr), so it never pushes the card wider than the screen. */
 function descHtml(text) {
-  const s = String(text || ''), re = /https?:\/\/[^\s<>()"]+[^\s<>()".,;:!?]/g; let out = '', i = 0, m;
-  while ((m = re.exec(s))) {
-    out += html`${s.slice(i, m.index)}`; i = m.index + m[0].length;
-    let short = m[0]; try { const u = new URL(m[0]); short = u.hostname.replace(/^www\./, '') + (u.pathname.length > 1 ? (u.pathname.length > 22 ? u.pathname.slice(0, 20) + '…' : u.pathname) : ''); } catch { /* keep as written */ }
-    out += html`<a href="${m[0]}" target="_blank" rel="noopener noreferrer" title="${m[0]}">${short}<span class="sr-only"> (opens in a new tab)</span></a>`;
-  }
+  const s = String(text || ''), re = /\bhttps?:\/\/[^\s<>"]+|\bwww\.[^\s<>"]+/gi; let out = '', i = 0, m;
+  while ((m = re.exec(s))) { out += html`${s.slice(i, m.index)}<span class="st-addr">${m[0]}</span>`; i = m.index + m[0].length; }
   return out + html`${s.slice(i)}`;
 }
 
@@ -592,10 +591,24 @@ const focusLater = (sel) => { const r0 = root; setTimeout(() => { if (samePage(r
 
 /** Which take a video opens on: the one the link names, else the approved take (the one its card in the list shows), else the
  *  "watch first" pick when it can be played, else the first take ready to watch, else Take A. */
+/** Wave 6: save what this Short earns from (store.ACTIONS.setVideoMoney); says what changed, or why it was refused. */
+function saveMoney(patch, { paint = true } = {}) {
+  const v = CTX?.store.get().videos.find(x => x.id === S?.vid); if (!v) return;
+  const why = CTX.store.ACTIONS.setVideoMoney(v.id, patch);
+  if (why) { CTX.toast(why, { kind: 'warn' }); return; }
+  if ('kind' in patch && paint) { const w = (EARN_OPTS.find(o => o[0] === patch.kind) || [, 'not answered'])[1]; say(`Saved: this Short earns from ${w.charAt(0).toLowerCase() + w.slice(1)}. The final checks run again for it.`); }
+  if (paint) paintDetail();
+}
+function flushMoney(opts) {
+  if (!S) return; clearTimeout(S.moneyTimer); S.moneyTimer = 0;
+  if (S.moneyDraft == null) return;
+  const val = S.moneyDraft; S.moneyDraft = null;
+  saveMoney({ product: val }, opts);
+}
 function freshState(vid, v, q) {
   const sug = v.variants.find(x => x.id === suggestFirst(v, CTX.doc).takeId);
   const t = v.variants.find(x => x.id === q.take) || v.variants.find(x => x.id === v.approvedVariantId) || (playable(sug) ? sug : null) || v.variants.find(x => takeReady(x)) || v.variants[0];
-  return { vid, takeId: t?.id || '', open: new Set(), compare: false, fb: blankFb(), rcOpen: false, rc: null, fix: null, approveTry: '', flash: null, fbErr: '' };
+  return { vid, takeId: t?.id || '', open: new Set(), compare: false, fb: blankFb(), rcOpen: false, rc: null, fix: null, approveTry: '', flash: null, fbErr: '', moneyDraft: null, moneyTimer: 0 };
 }
 const blankFb = () => ({ editing: '', thumb: '', tags: [], note: '' });
 /** A short message in the review panel. It belongs to one take and version; a "being made again" message goes away once that
@@ -976,7 +989,7 @@ function glanceHtml(doc, v, t, nextHasChecks, pubNeed = '', pubTodo = '') {
     ? html`<p class="small muted">The take's own final checks: nothing needs you and nothing asks you to look.</p>`
     : html`<p class="small muted">${R(chip('All clear', 'ok'))} Nothing needs you and nothing asks you to look.</p>`)}${R(onWord)}</section>`;
   const shown = open.slice(0, GLANCE_MAX), more = open.length - shown.length;
-  const item = (f) => { const [w, k] = SEV[f.severity], nm = names.get(f.id)?.full || CHECK_NAMES[f.check] || 'final check';
+  const item = (f) => { const [w, k] = SEV[f.severity], nm = names.get(f.id)?.full || checkNameOf(f);
     return html`<li>${R(chip(w, k))}<button type="button" class="st-glance-go" data-gofinding="${f.id}" data-gotake="${t.id}" data-k="gl-${f.id}" aria-label="${`${w}: ${nm}. Go to the check`}">${nm}</button></li>`; };
   return html`<section class="st-glance" aria-labelledby="st-glance-h" data-k="glance">${R(head)}${R(pub)}
     <div class="chips">${R(pub ? html`<span class="xs faint">The take's own final checks:</span>` : '')}${R(chip(plural(c.block, 'needs you', 'need you'), c.block ? 'bad' : 'ok'))}${R(chip(`${c.warn} to look at`, c.warn ? 'warn' : 'idle'))}${R(c.done ? chip(`${c.done} dealt with on your word`, 'warn') : '')}</div>
@@ -1008,7 +1021,7 @@ function packageHtml(doc, v, t) {
   const current = st.status === JOB.DONE && (st.version === t.version || kept(t, 'metadata'));
   const head = (sub) => html`<div class="st-card-h"><h3 id="st-pkg-h">Title, description and cover</h3><span class="xs faint">${sub}</span></div>`;
   if (!made(t, 'metadata')) return html`<section class="st-card" aria-labelledby="st-pkg-h" data-anchor="pkg">${R(head('not made yet'))}
-    <p class="small muted">${st.status === JOB.RUNNING ? `Being made now (step ${n} of ${STAGES.length}).` : `Made at step ${n} of ${STAGES.length}, after the cut is put together. ${st.status === JOB.FAILED ? 'That step failed: retry it above.' : 'Not made yet.'}`}</p></section>`;
+    <p class="small muted">${st.status === JOB.RUNNING ? `Being made now (step ${n} of ${STAGES.length}).` : `Made at step ${n} of ${STAGES.length}, after the cut is put together. ${st.status === JOB.FAILED ? 'That step failed: retry it above.' : 'Not made yet.'}`}</p>${R(moneyHtml(v, t, doc))}</section>`;
   const tags = hashtags(t.description), cw = wordCount(t.thumbnail.text);
   /* R25: which version the words were written for, said in the header and on each field: the step being done for version 2 does
    * not make words written for version 1 "version 2" (the demo never rewrites them). */
@@ -1030,7 +1043,33 @@ function packageHtml(doc, v, t) {
         <div><p class="xs faint">Description · ${t.description.length.toLocaleString()} of 5,000 characters${forV('description')}</p><p class="small st-pre st-desc-text">${R(descHtml(t.description))}</p></div>
         <p class="xs st-hashes">${R(tags.length ? html`<span class="faint">Hashtags in the description:</span> ${R(tags.map(h => html`<span class="st-hash">${h}</span>`).join(' '))}` : html`<span class="faint">No hashtags in the description.</span>`)}</p>
         <div><button type="button" class="btn btn-quiet btn-sm st-wrapbtn" data-editmeta data-k="editmeta">Change the title, description or cover</button></div>
-      </div></div></section>`;
+      </div></div>${R(moneyHtml(v, t, doc))}</section>`;
+}
+/* ---- Wave 6: what this Short earns from (video.money). His answer, asked beside the title and description and in Publishing's
+ * Disclosures (the same field, store.ACTIONS.setVideoMoney; both platforms read it). Not answered by default, never filled in from
+ * his goal or anything else. It decides the disclosure checks (production-demo.js money-said, money-product). ---- */
+const EARN_OPTS = [['none', 'Nothing'], ['affiliate', 'An affiliate link (paid link)'], ['own', 'My own offer']];
+/* the help line: money.js earnsHelp (built from the Money route's DISCLOSE words and the places' own "what to say"), never words of its own */
+const EARN_HELP = (k, v) => MONEY.earnsHelp(k, v?.platforms?.length ? v.platforms : PLATFORMS, v);
+/* R51: one video goes to both platforms: words in this take about a link play on TikTok too, where his bio link may not be on yet.
+ * production-demo.js tiktokLinkTalk is the one judge (Publishing's TikTok review says the same); reading it changes nothing */
+function ttLinkHtml(v, t, doc) {
+  let r = null; try { r = t && doc ? pd('tiktokLinkTalk')?.(t, v, doc) : null; } catch (e) { console.warn('tiktokLinkTalk', e); }
+  if (!r) return '';
+  return html`<div class="note warn st-money-tt" id="st-money-tt" role="note">${R(SH.ICONS?.alert || '')}<div><p class="small"><strong>${R(chip('Look at this', 'warn'))} Take ${t.label}, for TikTok.</strong> ${r.message}</p>
+    <p class="xs faint">${r.fix} Publishing's TikTok review asks the same, and there you can mark it as fine with a reason.</p>
+    ${R(r.at != null ? html`<p class="row-flex"><button type="button" class="btn btn-quiet btn-sm" data-seek="${r.at}" data-k="seek-money-tt" aria-describedby="st-money-tt">Play from ${formatTime(r.at)}</button></p>` : '')}</div></div>`;
+}
+function moneyHtml(v, t = null, doc = null) {
+  const m = v.money || { kind: '', product: '' }, k = m.kind || '', earns = k === 'affiliate' || k === 'own';
+  const prod = S?.moneyDraft != null ? S.moneyDraft : m.product, n = [...String(prod || '')].length;
+  return html`<fieldset class="st-money" id="st-money" aria-describedby="st-money-s"><legend class="st-lab" id="st-money-l">What this Short earns from ${R(k ? '' : chip('Not answered yet', 'warn'))}</legend>
+    <p class="xs faint" id="st-money-s">Your answer for this Short; Publishing asks the same question. It decides the disclosure checks. Tubeline never fills it in for you.</p>
+    <div class="st-money-opts" role="radiogroup" aria-labelledby="st-money-l">${EARN_OPTS.map(([x, w]) => R(html`<label class="st-money-o" for="st-money-${x}"><input type="radio" name="st-money-${v.id}" id="st-money-${x}" value="${x}" data-money-kind data-k="money-${x}"${R(k === x ? ' checked' : '')}><span>${w}</span></label>`))}</div>
+    ${R(earns ? html`<div class="field st-money-p"><label class="st-lab" for="st-money-prod">${k === 'own' ? 'Name of your offer' : 'Name of the product'} <span class="faint">(80 characters at most)</span></label>
+      <input class="input" id="st-money-prod" maxlength="80" autocomplete="off" data-money-product data-k="money-prod" value="${prod || ''}" aria-describedby="st-money-pn st-money-h"><span class="xs faint" id="st-money-pn">${n} of 80 characters${n ? '' : ': the final checks look for it in the script, the cover text and the description'}</span></div>` : '')}
+    ${R(k ? html`<p class="xs" id="st-money-h">${EARN_HELP(k, v)}${earns ? R(html` <a href="#/plan?tab=money&amp;sec=say">What to say, on Plan › Money route</a>`) : ''}</p>` : '')}
+    ${R(earns ? ttLinkHtml(v, t, doc) : '')}</fieldset>`;
 }
 function bigThumb(t) {
   stDialog({ title: `Cover for Take ${t.label}`, body: html`<div class="st-bigthumb">${R(thumbnailSvg(t))}</div><p class="xs faint">Drawn by Tubeline for the demo, vertical (9:16). Cover text: “${t.thumbnail.text}”</p>`, actions: [{ label: 'Close', primary: true }] });
@@ -1056,7 +1095,9 @@ const LOOK_ABOUT = { length: ['the length against your answer'], length_limit: [
   caption_speed: ['caption speed in one scene', (n) => `caption speed in ${n} scenes`], caption_safe: ['the caption safe area in one scene', (n) => `the caption safe area in ${n} scenes`],
   visual_repeat: ['a repeated picture', (n) => `${n} repeated pictures`], source_owner: ['a source you added', (n) => `${n} sources you added`],
   claim_not_said: ['a claim the words no longer say', (n) => `${n} claims the words no longer say`], missing_claim: ['a claim missing from the list', (n) => `${n} claims missing from the list`],
-  unsourced_claim: ['a claim without a source', (n) => `${n} claims without a source`], picture_mismatch: ['a picture and its words', (n) => `${n} pictures and their words`] };
+  unsourced_claim: ['a claim without a source', (n) => `${n} claims without a source`], picture_mismatch: ['a picture and its words', (n) => `${n} pictures and their words`],
+  'money-said': ['saying what the Short earns from'], 'money-product': ['the product\'s name'], 'money-link': ['a link viewers can\'t tap', (n) => `${n} links viewers can't tap`],
+  'money-unset': ['your answer to what this Short earns from'] };
 /** One line for the Approve area, with each kind of check counted and the grammar to match (R21: "2 things to look at are still
  *  open: a word the voice may say wrongly" listed one item for a count of two, and "1 thing ... They do not stop approval"):
  *  "2 things to look at are still open: 2 words the voice may say wrongly. They do not stop approval: look at them in the final
@@ -1291,7 +1332,7 @@ function rcPick(t) {
   const sev = ['block', 'warn'], f = t.findings.filter(x => !x.resolved && x.version === t.version && sev.includes(x.severity) && x.sceneId && SCENE_FIX.includes(x.check))
     .sort((a, b) => sev.indexOf(a.severity) - sev.indexOf(b.severity))[0];
   const i = f ? t.scenes.findIndex(s => s.id === f.sceneId) : -1;
-  return i >= 0 ? { i, why: 'check', name: CHECK_NAMES[f.check] || 'final check', sev: f.severity } : { i: 0, why: '' };
+  return i >= 0 ? { i, why: 'check', name: checkNameOf(f), sev: f.severity } : { i: 0, why: '' };
 }
 /* R31: the form opens on "Choose a scene", never on a scene by itself: a critic nearly changed the scene the player had stopped
  * on. The scene the player is at (or the one a check points at) is still marked in the list ("where you paused"), and named in
@@ -1431,7 +1472,7 @@ function waivedChecks(v, t, own) {
   const fs = t.findings.filter(f => f.resolved && f.version === t.version && !ownIds.has(f.id));
   if (!fs.length) return [];
   const lines = new Map(fs.map(f => [f.id, lineOf(v, t, f)]).filter(([, x]) => x)), names = findingNames(t, fs, lines, ownClaims(v, t));
-  return fs.map(f => { const [who, why0] = decisionOf(f.resolution); const nm = names.get(f.id)?.about || CHECK_NAMES[f.check] || 'final check';
+  return fs.map(f => { const [who, why0] = decisionOf(f.resolution); const nm = names.get(f.id)?.about || checkNameOf(f);
     /* R31: every decision says the version it was given on, carried or not */
     const given = Number(/\(kept from version (\d+)/.exec(f.resolution || '')?.[1]) || f.version, why = why0 ? `${why0.replace(/\s*\(kept from version \d+[^)]*\)\s*$/, '')} (given on version ${given})` : '';
     const name = nm.charAt(0).toUpperCase() + nm.slice(1), msg = tidy(f.message), lead = msg.indexOf(':');
@@ -1606,7 +1647,7 @@ const FINE_EXAMPLE = { hook: 'For example: the opening grabs without a question'
 const fineExample = (f) => f.check === 'originality' ? (/\bword for word\b/.test(f.message || '') ? TITLES.SAME_PLACEHOLDER : TITLES.NEAR_PLACEHOLDER) : FINE_EXAMPLE[f.check] || 'For example: I checked it and it is right';
 const SEV = { block: ['Needs you', 'bad'], warn: ['Look at this', 'warn'], info: ['Note', 'idle'] };
 /* checks fixed by changing a scene's words (the finding names the scene) */
-const SCENE_FIX = ['hook', 'caption_speed', 'caption_safe', 'empty_scene', 'number_no_claim', 'missing_claim', 'claim_not_said', 'picture_mismatch'];
+const SCENE_FIX = ['hook', 'caption_speed', 'caption_safe', 'empty_scene', 'number_no_claim', 'missing_claim', 'claim_not_said', 'picture_mismatch', 'money-said', 'money-product'];
 const quoteIn = (s) => (String(s).match(/“([^”]+)”/) || [])[1] || '';
 /* What each check is about, in a few words: every button of a check carries it in its name ("Mark as fine: scene 6 picture"),
  * so a screen reader's list of buttons never reads "Mark as fine" seven times. */
@@ -1614,7 +1655,11 @@ const CHECK_NAMES = { hook: 'hook', length: 'length', length_limit: 'YouTube Sho
   voice: 'voice', narration_speed: 'narration speed', visual_repeat: 'repeated picture', pronunciation: 'pronunciation', caption_speed: 'caption speed', caption_safe: 'caption safe area',
   thumbnail: 'cover text', title: 'title', originality: 'title overlap', description: 'description', unsourced_claim: 'claim without a source', missing_claim: 'claim missing from the list',
   number_no_claim: 'number without a claim', claim_not_said: 'claim the words no longer say', picture_mismatch: 'picture', empty_scene: 'empty scene', opinion: 'opinion',
-  source_owner: 'source you added', sources: 'sources', approved_before: 'approval note', meta_stale: 'title, description and cover text to read again' };
+  source_owner: 'source you added', sources: 'sources', approved_before: 'approval note', meta_stale: 'title, description and cover text to read again',
+  'money-said': 'saying what the Short earns from', 'money-product': 'product\'s name', 'money-link': 'link viewers can\'t tap', 'money-unset': 'answer to what this Short earns from' };
+/** A check's name (CHECK_NAMES), R51: Studio's link check on a TikTok-only Short reads the description as a caption, where no TikTok
+ *  page confirms a link can't be tapped: production-demo.js moneyCheckName names it "link viewers may not be able to tap". */
+const checkNameOf = (f) => (f?.check === 'money-link' && pd('moneyCheckName')?.(f)) || CHECK_NAMES[f?.check] || 'final check';
 /** R29: which part of the title, description or cover a check on that field is about, when it is not one line (a line is named
  *  by its words, lineOf): read from the words the check itself shows, so the name never says more than the check does.
  *  {key (for the Approve note), name (in lists), one, many(n) (in the Approve note)}, or null. */
@@ -1641,7 +1686,7 @@ function fieldPart(f) {
  *  Play button, which says the moment itself. */
 function findingNames(t, fs, lines = new Map(), own = new Map()) {
   const base = (f) => {
-    const what = f.check === 'meta_stale' ? staleName(f) : CHECK_NAMES[f.check] || 'final check', n = f.sceneId ? t.scenes.findIndex(s => s.id === f.sceneId) + 1 : 0, c = f.claimId ? t.claims.findIndex(x => x.id === f.claimId) + 1 : 0, q = quoteIn(f.message);
+    const what = f.check === 'meta_stale' ? staleName(f) : checkNameOf(f), n = f.sceneId ? t.scenes.findIndex(s => s.id === f.sceneId) + 1 : 0, c = f.claimId ? t.claims.findIndex(x => x.id === f.claimId) + 1 : 0, q = quoteIn(f.message);
     if (f.check === 'pronunciation' && q) return `pronunciation of “${q}”`;
     /* R22: a check on a line you wrote is named by that line's place, not by a claim number the page shows nowhere near it. R27:
      * and by its first words ("your line “No Moon, no eclipses.” in the description"): two lines in one field were "your line in
@@ -1902,7 +1947,7 @@ function voiceCheckHtml(t) {
   return box(chip('Not heard yet', 'idle'), `${vn.charAt(0).toUpperCase() + vn.slice(1)}, which Take ${t.label} uses, has not been heard on this device yet${k === 'testing' ? ' (being tested now)' : ''}. Press Test the voice above the player, or play the take. If it cannot play, the take plays with captions only and this says so.`);
 }
 const VOICE = { state: '', muted: false, name: '', captions: true };
-function findingHtml(doc, v, t, f, old, name = CHECK_NAMES[f.check] || 'final check', about = name, line = null) {
+function findingHtml(doc, v, t, f, old, name = checkNameOf(f), about = name, line = null) {
   const [w, k] = f.resolved ? ['Dealt with', 'ok'] : SEV[f.severity], open = S.fix?.id === f.id ? S.fix.mode : '';
   const sel = CTX.query.finding === f.id;
   const actionable = !old && !f.resolved && f.severity !== SEVERITY.INFO;
@@ -1917,13 +1962,17 @@ function findingHtml(doc, v, t, f, old, name = CHECK_NAMES[f.check] || 'final ch
    * whatever field check it comes as, as long as the final checks keep a claim for it */
   let acts = []; try { acts = actionable ? pd('findingActions')?.(f, t, v) || [] : []; } catch (e) { console.warn('findingActions', e); acts = []; }
   const source = (f.check === 'unsourced_claim' || acts.some(a => a.kind === 'source')) && !!f.claimId && t.claims.some(c => c.id === f.claimId);
-  const sceneWords = !line && scN > 0 && (SCENE_FIX.includes(f.check) || f.check === 'unsourced_claim');
+  /* R52: a link said in the video (money-link on a scene) is changed in that scene's words */
+  const sceneWords = !line && scN > 0 && (SCENE_FIX.includes(f.check) || f.check === 'unsourced_claim' || f.check === 'money-link');
   const whole = !line && !sceneWords && ['pronunciation', 'title', 'originality', 'thumbnail', 'description'].includes(f.check);
   const fixWord = f.check === 'pronunciation' ? 'Add how to say it' : 'Fix it';
   /* R25: the title, description and cover text written for an earlier version: Keep them or Change it, right here */
   const sa = f.check === 'meta_stale' && actionable ? staleActions(f, t, v) : null;
   /* YouTube's Shorts limit is not a matter of taste: no "Mark as fine" for it; and "Keep them" is the stale check's own */
-  const canFine = f.check !== 'length_limit' && !sa;
+  /* Wave 6: a Short that earns from something and never says so is not a matter of taste either: add the line, or change the answer */
+  /* R51: the open question (money-unset) is answered, never marked as fine: answering it is what the check asks */
+  const canFine = f.check !== 'length_limit' && !sa && !(f.check === 'money-said' && f.severity === SEVERITY.BLOCK) && f.check !== 'money-unset';
+  const earnsBtn = f.check === 'money-said' || f.check === 'money-product' || f.check === 'money-unset';
   const settings = f.check === 'length' ? 'Change your length answer' : f.check === 'length_limit' ? 'Change where you post' : '';
   /* the narration speed is changed under Request changes (Voice and speed) */
   const speed = f.check === 'narration_speed';
@@ -1951,7 +2000,7 @@ function findingHtml(doc, v, t, f, old, name = CHECK_NAMES[f.check] || 'final ch
     ${R(noClaimYet && !open ? html`<p class="xs faint">No source can be added here yet: the checks last ran on their own, after a change outside this take, so this line is not listed as a claim. It is listed the next time the take is made again, and then you can add its source.</p>` : '')}
     ${R(sa && !open ? staleRead(t, sa) : '')}
     ${R(sa && !open ? html`<div class="row-flex st-f-act"><button type="button" class="btn btn-ghost btn-sm" data-keep="${f.id}" data-k="keep-${f.id}" aria-label="${`${sa.keep.label}: ${sa.words} still fit version ${t.version}`}" aria-describedby="${mid}">${sa.keep.label}</button><button type="button" class="btn btn-ghost btn-sm" data-fix="${f.id}" data-mode="stale" data-k="stale-${f.id}" aria-label="${`${sa.change}: write ${sa.words} again`}" aria-describedby="${mid}">${sa.change}</button></div>` : '')}
-    ${R(actionable && !open && !sa ? html`<div class="row-flex st-f-act">${R(takeBack ?html`<button type="button" class="btn btn-ghost btn-sm" data-unapprove data-k="unapprove-${f.id}" aria-label="${'Take back approval of Take ' + t.label}" aria-describedby="${mid}">Take back approval</button>` : '')}${R(source ? html`<button type="button" class="btn btn-ghost btn-sm" data-fix="${f.id}" data-mode="source" data-k="fix-${f.id}" aria-label="${nm('Add a source')}" aria-describedby="${mid}">Add a source</button>` : '')}${R(line ? html`<button type="button" class="btn btn-ghost btn-sm" data-fix="${f.id}" data-mode="line" data-k="line-${f.id}" aria-label="${nm('Change it')}" aria-describedby="${mid}">Change it</button>` : '')}${R(sceneWords ? html`<button type="button" class="btn btn-ghost btn-sm" data-fix="${f.id}" data-mode="scene" data-k="scene-${f.id}" aria-label="${nm(`Change scene ${scN}'s words`)}" aria-describedby="${mid}">Change scene ${scN}'s words</button>` : '')}${R(whole ? html`<button type="button" class="btn btn-ghost btn-sm" data-fix="${f.id}" data-mode="fix" data-k="fix-${f.id}" aria-label="${nm(fixWord)}" aria-describedby="${mid}">${fixWord}</button>` : '')}${R(speed ? html`<button type="button" class="btn btn-ghost btn-sm" data-rcvoice data-k="rate-fix-${f.id}" aria-label="${nm('Change the narration speed')}" aria-describedby="${mid}">Change the narration speed</button>` : '')}${R(settings ? html`<a class="btn btn-ghost btn-sm" href="#/settings/answer/format" aria-label="${nm(settings)}" aria-describedby="${mid}">${settings}</a>` : '')}${R(canFine ? html`<button type="button" class="btn btn-quiet btn-sm" data-fix="${f.id}" data-mode="fine" data-k="fine-${f.id}" aria-label="${nm(takeBack ? 'Keep the approval, mark as fine' : 'Mark as fine')}" aria-describedby="${mid}">${takeBack ? 'Keep it: mark as fine' : 'Mark as fine'}</button>` : '')}</div>` : '')}
+    ${R(actionable && !open && !sa ? html`<div class="row-flex st-f-act">${R(takeBack ?html`<button type="button" class="btn btn-ghost btn-sm" data-unapprove data-k="unapprove-${f.id}" aria-label="${'Take back approval of Take ' + t.label}" aria-describedby="${mid}">Take back approval</button>` : '')}${R(source ? html`<button type="button" class="btn btn-ghost btn-sm" data-fix="${f.id}" data-mode="source" data-k="fix-${f.id}" aria-label="${nm('Add a source')}" aria-describedby="${mid}">Add a source</button>` : '')}${R(line ? html`<button type="button" class="btn btn-ghost btn-sm" data-fix="${f.id}" data-mode="line" data-k="line-${f.id}" aria-label="${nm('Change it')}" aria-describedby="${mid}">Change it</button>` : '')}${R(sceneWords ? html`<button type="button" class="btn btn-ghost btn-sm" data-fix="${f.id}" data-mode="scene" data-k="scene-${f.id}" aria-label="${nm(`Change scene ${scN}'s words`)}" aria-describedby="${mid}">Change scene ${scN}'s words</button>` : '')}${R(whole ? html`<button type="button" class="btn btn-ghost btn-sm" data-fix="${f.id}" data-mode="fix" data-k="fix-${f.id}" aria-label="${nm(fixWord)}" aria-describedby="${mid}">${fixWord}</button>` : '')}${R(speed ? html`<button type="button" class="btn btn-ghost btn-sm" data-rcvoice data-k="rate-fix-${f.id}" aria-label="${nm('Change the narration speed')}" aria-describedby="${mid}">Change the narration speed</button>` : '')}${R(settings ? html`<a class="btn btn-ghost btn-sm" href="#/settings/answer/format" aria-label="${nm(settings)}" aria-describedby="${mid}">${settings}</a>` : '')}${R(earnsBtn ? html`<button type="button" class="btn btn-ghost btn-sm" data-gomoney data-k="gomoney-${f.id}" aria-describedby="${mid}">${f.check === 'money-unset' ? 'Answer what it earns from' : 'Change what it earns from'}</button>` : '')}${R(canFine ? html`<button type="button" class="btn btn-quiet btn-sm" data-fix="${f.id}" data-mode="fine" data-k="fine-${f.id}" aria-label="${nm(takeBack ? 'Keep the approval, mark as fine' : 'Mark as fine')}" aria-describedby="${mid}">${takeBack ? 'Keep it: mark as fine' : 'Mark as fine'}</button>` : '')}</div>` : '')}
     ${R(actionable && open ? fixForm(doc, v, t, f, open, name, line) : '')}</li>`;
 }
 /** Which form a press opens: fine (your reason), line (new words for one line you wrote), scene (a scene's words), say (how to say
@@ -2192,7 +2241,7 @@ function takeEvents(doc, v, t) {
     if (q && msg.includes(own)) what = `your line in ${q[1].toLowerCase()} ${q[2]}`;
     else {
       const fid = /[?&]finding=([^&#]+)/.exec(e.link || '')?.[1], f = fid ? t.findings.find(x => x.id === fid) : null;
-      const nm = f ? (findingNames(t, [f], new Map([[f.id, lineOf(v, t, f)]].filter(([, x]) => x)), ownClaims(v, t)).get(f.id)?.about || CHECK_NAMES[f.check]) : (/^([^:“]{2,40}):/.exec(msg)?.[1] || '').toLowerCase();
+      const nm = f ? (findingNames(t, [f], new Map([[f.id, lineOf(v, t, f)]].filter(([, x]) => x)), ownClaims(v, t)).get(f.id)?.about || checkNameOf(f)) : (/^([^:“]{2,40}):/.exec(msg)?.[1] || '').toLowerCase();
       const said = tidy(msg), lead = said.indexOf(':'), bare = nm && lead > 0 && lead < 40 && said.slice(0, lead).toLowerCase() === nm.toLowerCase() ? said.slice(lead + 1).trim() : said;
       what = `${nm ? `the ${nm} check` : 'a final check'}: “${clipWords(bare, 110)}”`;
     }
@@ -2603,6 +2652,7 @@ function wire() {
     if ('compare' in d) { S.compare = !S.compare; paintDetail(); root.querySelector('[data-k="compare"]')?.focus({ preventScroll: true }); say(S.compare ? 'The three takes are shown side by side.' : 'Side-by-side view closed.'); return; }
     if (d.retry) { A.retryStage(v.id, t.id, d.retry); paintDetail(); root.querySelector(`[data-k="step-${d.retry}"]`)?.focus({ preventScroll: true }); say(`Retrying ${STAGE_WORDS[d.retry].toLowerCase()} for Take ${t.label}. Only this step runs again.`); return; }
     if (d.gofinding) { goFinding(d.gotake, d.gofinding); return; }
+    if ('gomoney' in d) { const r = root.querySelector('#st-money input:checked') || root.querySelector('#st-money input'); r?.scrollIntoView({ block: 'center', behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' }); r?.focus({ preventScroll: true }); return; }
     if ('voicetest' in d) { const b2 = root.querySelector('[data-region="player"] .pl-voice'); if (b2 && !b2.disabled) { b2.click(); say('Testing this device\'s voice.'); } return; }
     if ('captionson' in d) { const cc = root.querySelector('[data-region="player"] [data-a="cc"]'); if (cc && cc.getAttribute('aria-pressed') !== 'true') cc.click();   // the player says "Captions on." itself
       /* the button goes once captions are on (the box is painted again): focus stays in the box, on its next control */
@@ -2774,6 +2824,17 @@ function wire() {
     const pv = n.dataset.bind === 'fix.text' && S.fix?.kind === 'line' && S.fix.line && root.querySelector('[data-prev]');
     if (pv) { const t = curTake(CTX.store.get().videos.find(x => x.id === S.vid)), m = t ? linePreview(t, S.fix.line, n.value) : ''; if (pv.textContent !== m) pv.textContent = m; }
   });
+  /* Wave 6: what this Short earns from. A choice is saved when pressed; the name a moment after typing stops, or on leaving the box */
+  root.addEventListener('change', (e) => {
+    const n = e.target; if (!S || !(n.matches?.('[data-money-kind]') || n.matches?.('[data-money-product]'))) return;
+    if (n.matches('[data-money-kind]')) return saveMoney({ kind: n.value });
+    flushMoney();
+  });
+  root.addEventListener('input', (e) => {
+    const n = e.target; if (!S || !n.matches?.('[data-money-product]')) return;
+    S.moneyDraft = n.value; const c = root.querySelector('#st-money-pn'); if (c) c.textContent = `${[...n.value].length} of 80 characters`;
+    clearTimeout(S.moneyTimer); S.moneyTimer = setTimeout(flushMoney, 700);
+  });
   root.addEventListener('change', (e) => {
     const n = e.target.closest('[data-bind]'); if (!n) return; bind(n.dataset.bind, n.value);
     if (n.dataset.bind === 'rc.scene') { last.review = ''; paintDetail(); }
@@ -2933,6 +2994,7 @@ export default {
     paintDetail();
   },
   destroy() {
+    try { flushMoney({ paint: false }); } catch (e) { console.warn('what this Short earns from could not be saved', e); }   // a name typed just before leaving is kept
     closeDlgs();   // R34: a dialog of this page never stays over the next one (it closes with its first, safe choice)
     const w = player?.state?.()?.watched; if (w) queueMicrotask(() => noteWatch(w));
     player?.destroy(); player = null; root = null; ro?.disconnect(); ro = null; window.removeEventListener('resize', onWinResize);

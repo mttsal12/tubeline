@@ -250,3 +250,22 @@
 .rs-tz-list li{overflow-wrap:anywhere}
 /* R49: what is already ticked from the saved answer, in words */
 .rs-saved{margin:0 0 var(--sp-2);color:var(--ink-2)}.rs-saved strong{color:var(--ink)}
+
+/* ---------- Wave 6: "Where can my link go?" (help topic, answered from the Money route's data) ---------- */
+.rs-card h3[tabindex="-1"]:focus{outline:none}
+.rs-card h3[tabindex="-1"]:focus-visible{outline:2px solid var(--red);outline-offset:3px;border-radius:4px}
+.rs-places{list-style:none;margin:var(--sp-2) 0 0;padding:0;display:grid;gap:var(--sp-3)}
+.rs-place{display:grid;gap:2px;padding-left:var(--sp-3);border-left:2px solid var(--line-2);min-width:0;overflow-wrap:anywhere}
+.rs-card .rs-place-n{font-weight:600;color:var(--ink)}
+.rs-place-k{color:var(--ink-2);font-weight:600}
+/* Checked and Not confirmed differ in words first; the colour only repeats them */
+.rs-card .rs-place-st{font-size:var(--fs-xs);font-weight:600}
+.rs-card .rs-st-ok{color:var(--green)}
+.rs-card .rs-st-warn{color:var(--amber)}
+.rs-card .rs-place-src{font-size:var(--fs-xs)}
+.rs-card .rs-place-mark{font-weight:600;color:var(--ink-2)}
+.rs-card .rs-place-note{font-size:var(--fs-xs)}
+.rs-card .rs-place-note .rs-place-st{display:block;margin-top:2px}
+/* R52: places he cannot use yet, or that are not for him, come after the ones he can, under their own line (the Money route's split) */
+.rs-card .rs-later-h{margin:var(--sp-4) 0 0;padding-top:var(--sp-3);border-top:1px solid var(--line);font-size:var(--fs-sm);font-weight:600;color:var(--ink-2)}
+.rs-places-later .rs-place{border-left-style:dashed}

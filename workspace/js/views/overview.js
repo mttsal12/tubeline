@@ -15,6 +15,10 @@ import { STAGES, VIDEO_STAGE, SETUP_FIELDS, CONN } from '../contracts.js';
 import { demoWorkspace } from '../fixtures.js';
 import { seedFor, estimate as productionEstimate, requestState, requestParts, takeStatusWords } from '../production-demo.js';
 import * as LE from '../live-demo.js';
+/* Wave 6: the Shorts plan. Where his 10 weeks stand and which step is next are money.js's answers (planWeek, nextPlanStep,
+ * visibleSteps), the same ones Plan shows; the week titles are plan-data.js's words. */
+import * as MONEY from '../money.js';
+import { PLAN } from '../plan-data.js';
 
 const DAY = 864e5;
 /** Two titles that read the same (case, quotes and spaces aside). */
@@ -69,6 +73,14 @@ export function nextAction(doc) {
   const qv = doc.videos.filter(isQueued).sort((a, b) => (a.productionRequestedAt < b.productionRequestedAt ? 1 : -1))[0];
   if (qv) return { key: 'queued', title: `“${qv.title}” is queued for production`, href: `#/studio/${qv.id}`, cta: 'See what happens next',
     why: `You asked for three takes ${ago(qv.productionRequestedAt)}. Writing its scripts needs RICHARD's AI, which is not switched on yet, so it waits. Nothing is being spent.` };
+  /* Wave 6: last of all, this week's open step of his 10 weeks (money.js nextPlanStep, the one Plan and the card below show). Only a
+   * step of the CURRENT week: a catch-up step stays on the "Your 10 weeks" card. Not started: "Pick your next idea" as before. */
+  const ps = planNext(doc);
+  if (ps && ps.started && !ps.over && ps.next && !ps.next.catchUp) {
+    const st = ps.next.step, wk = weekOf(ps.next.week);
+    return { key: 'plan', title: st.t, href: stepHref(ps.next.week, st.id), cta: 'Open the step',
+      why: `${st.why ? `${String(st.why).trim().replace(/([^.?!…”"’)])$/, '$1.')} ` : ''}This week's step in your 10 weeks: week ${ps.n} of ${ps.of}${wk?.title ? `, “${wk.title}”` : ''}.${timeWords(st) ? ` Time: ${timeWords(st)}.` : ''}` };
+  }
   return { key: 'idea', title: 'Pick your next idea', href: '#/research?tab=ideas', cta: 'Open ideas in Research',
     why: `Nothing in Studio needs you right now. Save an idea as a draft, then press Proceed to production. Your answer to “Where you post and how long”: “${answerWords(doc)}”.${practiceWords(doc)}` };
 }
@@ -189,8 +201,26 @@ function attentionHtml(doc, na) {
  * until its time; YouTube makes it public itself), one being sent now, a TikTok post waiting for him to post it from his phone,
  * or one planned but not sent. Times in the owner's time zone. Only the places he posts to (and any with a job) are listed. */
 function upRows(doc) {
-  const want = doc.profile.platforms?.length ? doc.profile.platforms : ['youtube', 'tiktok'];
+  const want = shownPlatforms(doc);
   return nextUploads(doc).filter(u => want.includes(u.p) || u.job);
+}
+/** R52: the platforms Overview lists: his answer to "Where you post and how long", read through money.js onlyPlatform (the judge
+ *  the Money route, Plan and RICHARD use), so Overview never lists a platform he said he does not post to. Both when he answered
+ *  both, or nothing yet. */
+export function shownPlatforms(doc) {
+  let o = ''; try { o = MONEY.onlyPlatform(doc) || ''; } catch (e) { console.warn('money.js onlyPlatform', e); }
+  return o ? [o] : ['youtube', 'tiktok'];
+}
+/** R52: the platform he does not post on, by name ('' when he posts on both). */
+const otherName = (doc) => { const s = shownPlatforms(doc); return s.length !== 1 ? '' : PLATFORM_NAMES[s[0] === 'youtube' ? 'tiktok' : 'youtube']; };
+/** R52: what Uploads this week left out, in words: "1 TikTok post this week", "2 YouTube Shorts this week" ('' for none). */
+const leftOutWords = (es) => { if (!es?.length) return ''; const tk = es[0].p === 'tiktok', n = es.length;
+  return `${n} ${tk ? `TikTok ${n === 1 ? 'post' : 'posts'}` : `YouTube ${n === 1 ? 'Short' : 'Shorts'}`} this week`; };
+/** R52: the line a card shows when it leaves the other platform out ('' when he posts on both). `what` names what is left out,
+ *  with its verb ("TikTok's numbers are"); `extra` says what this card left out ("1 TikTok post this week"). */
+function leftOutHtml(doc, what, extra = '') {
+  const s = shownPlatforms(doc); if (s.length !== 1) return '';
+  return html`<p class="xs faint ov-left-out">You post on ${PLATFORM_NAMES[s[0]]} only, so ${what} left out here${extra ? ` (${extra})` : ''}. <a href="#/settings/answer/format">Change this in Settings</a></p>`;
 }
 /** {chip: [words, kind], when, vis, note} for one platform's next upload. */
 function upFacts(doc, u) {
@@ -334,13 +364,16 @@ const onlyYou = (j) => (j.platform || 'youtube') === 'tiktok' && (j.action === '
 export function uploadWeek(doc, now = Date.now()) {
   const today = dayNumber(now, doc), mon = today - (((today + 3) % 7) + 7) % 7;   // day 0 (1 Jan 1970) was a Thursday
   const from = dayStart(mon, doc).getTime(), to = dayStart(mon + 7, doc).getTime(), inW = (t) => t && new Date(t) >= from && new Date(t) < to;
-  const rows = [];
+  const rows = [], mine = shownPlatforms(doc), leftOut = [];
   for (const v of doc.videos) {
     const js = (doc.publishJobs || []).filter(j => j.videoId === v.id);
     /* R38: a TikTok post only he can see ("Only you": posted that way by Tubeline, or picked for a post from his phone) is listed
      * but never counted as published: nobody else can see it */
-    const es = js.map(j => j.status === 'live' && inW(j.doneAt || j.updatedAt) ? { j, p: j.platform || 'youtube', kind: onlyYou(j) ? 'onlyyou' : 'live', at: j.doneAt || j.updatedAt }
+    const all = js.map(j => j.status === 'live' && inW(j.doneAt || j.updatedAt) ? { j, p: j.platform || 'youtube', kind: onlyYou(j) ? 'onlyyou' : 'live', at: j.doneAt || j.updatedAt }
       : j.status === 'scheduled' && inW(j.publishAt) ? { j, p: j.platform || 'youtube', kind: 'scheduled', at: j.publishAt } : null).filter(Boolean);
+    /* R52: only the platforms he posts on (shownPlatforms); what went to the other one is counted in leftOut and said in one line,
+     * never listed or counted towards his target */
+    const es = all.filter(e => mine.includes(e.p)); leftOut.push(...all.filter(e => !mine.includes(e.p)));
     if (!js.length) {
       if (v.stage === 'published' && inW(v.publishedAt)) es.push({ j: null, p: '', kind: 'live', at: v.publishedAt });
       else if (v.stage === 'scheduled' && inW(v.scheduledFor)) es.push({ j: null, p: '', kind: 'scheduled', at: v.scheduledFor });
@@ -350,7 +383,7 @@ export function uploadWeek(doc, now = Date.now()) {
   const published = rows.filter(r => r.es.some(e => e.kind === 'live')).map(r => r.v), scheduled = rows.filter(r => !r.es.some(e => e.kind === 'live') && r.es.some(e => e.kind === 'scheduled')).map(r => r.v);
   /* counted: published or scheduled where others can see it (or will); a video with only an "Only you" post is listed, not counted */
   const counted = rows.filter(r => r.es.some(e => e.kind !== 'onlyyou')).map(r => r.v);
-  return { from, to, rows, published, scheduled, counted, target: Number(doc.profile.cadencePerWeek) || 0 };
+  return { from, to, rows, published, scheduled, counted, leftOut, target: Number(doc.profile.cadencePerWeek) || 0 };
 }
 /** R40: automation's weekly limit counts each Short going public on YouTube (shell.js capWeek), this card counts each video once:
  *  "3 published or scheduled" here sat beside "at most 3 Shorts going public a week" on the Automation card while 4 Shorts went
@@ -398,11 +431,64 @@ function weekHtml(doc) {
       <div class="prog" role="progressbar" aria-label="Uploads this week against your target" aria-valuemin="0" aria-valuemax="${n}" aria-valuenow="${Math.min(got.length, n)}"><i style="transform:scaleX(${Math.min(1, got.length / n)})"></i></div>`
       : html`<p class="small muted">Your weekly upload target is not answered yet. <a href="#/settings/answer/goals/uploads">Add it in Settings</a></p>`)}
     ${raw(w.rows.length ? html`<ul class="ov-wk-list">${w.rows.map(item)}</ul>` : html`<p class="small muted">Nothing published or scheduled this week yet.</p>`)}
+    ${raw(leftOutHtml(doc, `${otherName(doc)} is`, leftOutWords(w.leftOut)))}
     ${raw(capHtml(doc, got.length))}
     ${raw(sentBad.length ? html`<p class="small" data-k="ov-wk-failed">${sentBad.map(({ a, xs }) => `“${outTitle(a.video)}” (take ${a.take.label}, version ${a.take.version}${outTitle(a.video) !== a.video.title ? ` of “${a.video.title}”` : ''}): ${xs.map(x => `on ${x.name}, ${x.words}. ${placeProblemNext(x)}`).join(' ')}`).join(' ')}</p>` : '')}
-    ${raw(appr.length ? html`<p class="small muted">${appr.length === 1 ? 'Approved, not sent yet' : `${appr.length} approved, not sent yet`}: ${appr.map(a => { const e = earlierOut(doc, a.video); return `“${outTitle(a.video)}” (take ${a.take.label}, version ${a.take.version}${outTitle(a.video) !== a.video.title ? ` of “${a.video.title}”` : ''}${approvedChecks(a.video).length ? `, ${approvedChecks(a.video).length === 1 ? 'a final check needs' : approvedChecks(a.video).length + ' final checks need'} you in Studio` : ''}${e.length ? `; ${e.map(x => `${x.name[0].toLowerCase() + x.name.slice(1)} is ${x.short} on ${PLATFORM_NAMES[x.p]}`).join(', ')}` : ''})`; }).join(', ')}. Review and send ${appr.length === 1 ? 'it' : 'them'} on Publishing.</p>` : '')}
+    ${raw(appr.length ? html`<p class="small muted">${appr.length === 1 ? 'Approved, not sent yet' : `${appr.length} approved, not sent yet`}: ${appr.map(a => { const e = earlierOut(doc, a.video).filter(x => shownPlatforms(doc).includes(x.p)); return `“${outTitle(a.video)}” (take ${a.take.label}, version ${a.take.version}${outTitle(a.video) !== a.video.title ? ` of “${a.video.title}”` : ''}${approvedChecks(a.video).length ? `, ${approvedChecks(a.video).length === 1 ? 'a final check needs' : approvedChecks(a.video).length + ' final checks need'} you in Studio` : ''}${e.length ? `; ${e.map(x => `${x.name[0].toLowerCase() + x.name.slice(1)} is ${x.short} on ${PLATFORM_NAMES[x.p]}`).join(', ')}` : ''})`; }).join(', ')}. Review and send ${appr.length === 1 ? 'it' : 'them'} on Publishing.</p>` : '')}
     <a class="small" href="#/publishing">Open Publishing</a>
   </section>`;
+}
+/* ---------- Your 10 weeks (Wave 6) ----------
+ * Where his Shorts plan stands, from money.js (planWeek: the week in his time zone; nextPlanStep: the current week's first open
+ * step, else the earliest earlier week with one open, "Catch up"; visibleSteps: only the steps for his platforms and money link
+ * count). Done ticks the step through store.ACTIONS.tickShortsPlan (toast with Undo); nothing here changes by being looked at. */
+const allPlanWeeks = () => (PLAN?.phases || []).flatMap(p => p.weeks || []);
+const weekOf = (n) => allPlanWeeks().find(w => w.n === n) || null;
+/** A step's time, or '' when the plan says it is part of other work ("included"). */
+const timeWords = (st) => /^included$/i.test(String(st?.time || '').trim()) ? '' : String(st?.time || '').trim();
+const stepHref = (week, id) => `#/plan?week=${week}&step=${encodeURIComponent(id)}`;
+/** {started, n, of, day, over, next: {step, week, catchUp} | null}, or null when the plan engine could not answer. */
+function planNext(doc) {
+  try {
+    const pw = MONEY.planWeek(doc); if (!pw) return null;
+    return { ...pw, next: pw.started && !pw.over ? MONEY.nextPlanStep(doc) || null : null };
+  } catch (e) { console.warn('Your 10 weeks: the plan engine did not answer', e); return null; }
+}
+/** Ticked and shown steps of one week (or all weeks): {done, all}. Hidden steps (other platforms, another program) do not count. */
+function planCount(doc, week = 0) {
+  let list = []; try { list = MONEY.visibleSteps(doc) || []; } catch { list = []; }
+  if (week) list = list.filter(s => s.week === week);
+  const ticks = doc.shortsPlan?.ticks || {};
+  return { done: list.filter(s => ticks[s.id]).length, all: list.length };
+}
+function planHtml(doc) {
+  const ps = planNext(doc), badge = doc.mode === 'demo' ? demoBadge() : '';
+  const head = html`<div class="sec-h"><h2 id="ov-plan-h" tabindex="-1" style="font-size:var(--fs-lg)">Your 10 weeks</h2>${raw(badge)}</div>`;
+  const wrap = (body) => html`<section class="card stack ov-plan" aria-labelledby="ov-plan-h" data-slot="plan">${raw(head)}${raw(body)}</section>`;
+  if (!ps) return wrap(html`<p class="small muted">Your plan could not be read just now. Reload the page to try again.</p><a class="small" href="#/plan">Open the plan</a>`);
+  const of = ps.of || allPlanWeeks().length;
+  if (!ps.started) return wrap(html`<p class="ov-plan-wk">Your ${of} weeks have not started</p>
+    <p class="small muted">A step-by-step plan of Shorts and TikToks, from choosing your money link to adding up a month. It is Tubeline's suggestion, not a promise.</p>
+    <div class="row-flex ov-plan-acts"><button type="button" class="btn btn-primary btn-sm" data-act="ov-plan-start">Start week 1 today</button><a class="small" href="#/plan">See the plan first</a></div>`);
+  if (ps.over) { const c = planCount(doc); let last = null; try { last = (MONEY.visibleSteps(doc) || []).find(s => s.id === 'sp-next-10') || null; } catch { last = null; }
+    const lastOpen = last && !(doc.shortsPlan?.ticks || {})[last.id];
+    return wrap(html`<p class="ov-plan-wk">Your ${of} weeks are over</p>
+    <p class="small muted">${c.done} of ${c.all} steps ticked.${lastOpen ? ` Last step: “${last.t}”.` : ''}</p>
+    <div class="row-flex ov-plan-acts"><a class="btn btn-ghost btn-sm" href="#/plan">Open the plan</a></div>`); }
+  const wk = weekOf(ps.n), c = planCount(doc, ps.n), nx = ps.next;
+  const prog = c.all ? html`<div class="prog" role="progressbar" aria-label="Week ${ps.n}: steps ticked" aria-valuemin="0" aria-valuemax="${c.all}" aria-valuenow="${c.done}"><i style="transform:scaleX(${c.done / c.all})"></i></div>` : '';
+  const meta = `This week: ${c.done} of ${c.all} ${c.all === 1 ? 'step' : 'steps'} ticked · weeks counted in ${zoneWords(doc)} time`;
+  let step;
+  if (nx?.step) {
+    const st = nx.step, out = /^Outside Tubeline/.test(st.go || '') ? st.go : '';
+    const facts = [timeWords(st) ? `Time: ${timeWords(st)}` : '', out].filter(Boolean).join(' · ');
+    step = html`<div class="ov-plan-step${nx.catchUp ? ' is-catch' : ''}">
+      <div class="ov-plan-k">${raw(nx.catchUp ? chip('Catch up', 'warn') + html`<span class="xs">From week ${nx.week}, still open</span>` : html`<span class="xs">Next step this week</span>`)}</div>
+      <p class="ov-plan-t">${st.t}</p>${raw(facts ? html`<p class="xs faint">${facts}</p>` : '')}
+      <div class="row-flex ov-plan-acts"><button type="button" class="btn btn-primary btn-sm" data-act="ov-plan-done" data-id="${st.id}" aria-label="Done: ${st.t}">Done</button>
+        <a class="small" href="${stepHref(nx.week, st.id)}">Open week ${nx.week}<span class="sr-only">: ${st.t}</span></a></div></div>`;
+  } else step = html`<p class="small">Every step up to week ${ps.n} is ticked.</p><div class="row-flex ov-plan-acts"><a class="small" href="#/plan?week=${ps.n}">Open week ${ps.n}</a></div>`;
+  return wrap(html`<p class="ov-plan-wk">Week ${ps.n} of ${of}${wk?.title ? `: ${wk.title}` : ''}</p>${raw(prog)}<p class="xs faint">${meta}</p>${raw(step)}`);
 }
 function queueHtml(doc) {
   const order = (v) => VIDEO_STAGE.indexOf(v.stage);
@@ -479,8 +565,8 @@ export const SNAP_PLATFORM = { youtube: 'YouTube Shorts only', tiktok: 'TikTok o
  * Replaces the old Performance block, which said "no TikTok numbers in the demo" and showed watch hours (PROVIDERS 4e lists no
  * watch time). Freshness is the Live engine's one answer (shell.js liveFreshness), the words Live and the top bar use. YouTube
  * and TikTok are side by side, never added together. Every demo number says it is made up, with its source, platform and dates. */
-/** The newest experiment (by when it was created), or null. */
-export const newestExperiment = (doc) => [...(doc.experiments || [])].sort((a, b) => (a.createdAt < b.createdAt ? 1 : -1))[0] || null;
+/** The newest experiment (by when it was created), or null. R52: with `on`, only experiments measured on those platforms. */
+export const newestExperiment = (doc, on = null) => [...(doc.experiments || [])].filter(x => !on || on.includes(x.platform || 'youtube')).sort((a, b) => (a.createdAt < b.createdAt ? 1 : -1))[0] || null;
 const SRC_DEMO = 'Demo numbers, made up for the sample channel';
 /* join: every number, change and experiment line here is the Live engine's own (live-demo.js channel28, accountTotals, changeVsPrev,
  * experimentView), so Overview and Live can never say two different things about the same fact */
@@ -488,7 +574,8 @@ const capFirst = (w) => w ? w.charAt(0).toUpperCase() + w.slice(1) : '';
 function liveHtml(doc) {
   const F = liveFreshness(doc), demo = doc.mode === 'demo', src = (a) => a?.source === 'demo' ? SRC_DEMO : SOURCE_WORDS[a?.source] || '';
   const yt = LE.channel28(doc, 'youtube'), tk = LE.accountTotals(doc, 'tiktok');
-  const posts = doc.profile.platforms?.length ? doc.profile.platforms : ['youtube', 'tiktok'];
+  /* R52: only the platforms he posts on (shownPlatforms): with one answered, the other card is left out and a line says so */
+  const posts = shownPlatforms(doc), one = posts.length === 1;
   const sc = yt ? snapChannel(yt) : null;
   /* R45: "just now" here and "1 minute ago" in the top bar: both are shell.js relSpan, which every open screen re-reads together */
   const refreshed = F.lastOkAt ? html`last successful refresh ${when(F.lastOkAt, doc)} (${raw(relSpan(F.lastOkAt, doc))})` : 'not refreshed yet';
@@ -511,7 +598,8 @@ function liveHtml(doc) {
       <dl class="ov-lns"><div class="ov-ln"><dt>${LE.metricAbout('tiktok', 'followers').label}</dt><dd class="num">${tk.metrics.followers == null ? '—' : num(tk.metrics.followers)}</dd></div><div class="ov-ln"><dt>${LE.metricAbout('tiktok', 'accountLikes').label}</dt><dd class="num">${tk.metrics.likes == null ? '—' : num(tk.metrics.likes)}</dd></div></dl>
       <span class="xs faint">TikTok shares numbers only for public posts. Per-post numbers and the comparisons are on Live.</span></a>`
     : html`<div class="card ov-lv-card"><span class="k">TikTok</span><p class="small muted">No numbers yet.${posts.includes('tiktok') ? ' TikTok shares numbers only for public posts, once TikTok is connected.' : ''}</p></div>`;
-  const x = newestExperiment(doc), xv = x ? LE.experimentView(doc, x) : null, nr = LE.newestResult?.(doc) || null;   // R45: the newest result too
+  const x = newestExperiment(doc, posts), xv = x ? LE.experimentView(doc, x) : null, nr0 = LE.newestResult?.(doc) || null;
+  const nr = nr0 && posts.includes(nr0.x?.platform || 'youtube') ? nr0 : null;   // R52: on the platforms he posts on only   // R45: the newest result too
   const xpInner = x ? html`<span class="k" id="ov-lv-xp">Newest experiment ${raw(chip(xv.chip[0], xv.chip[1]))}${raw(x.demo ? demoBadge() : '')}</span>
       <span class="small ov-lv-hyp">${xv.title}</span>
       <span class="xs faint">Changes the ${xv.changeName} of ${xv.appliesWords} · measures ${xv.measureWords.charAt(0).toLowerCase() + xv.measureWords.slice(1)}</span>
@@ -525,10 +613,11 @@ function liveHtml(doc) {
     : x ? html`<a class="card ov-lv-card ov-lv-xp" href="#/live?xp=${encodeURIComponent(x.id)}" aria-labelledby="ov-lv-xp">${raw(xpInner)}</a>`
     : html`<div class="card ov-lv-card ov-lv-xp"><span class="k">Experiments</span><p class="small muted">None yet. On Live, RICHARD suggests one change to test for a Short, and you create the experiment.</p><a class="small" href="#/live">Open Live</a></div>`;
   return html`<section class="sec" aria-labelledby="ov-live">
-    <div class="sec-h"><div><h2 id="ov-live">Live</h2><div class="sub">${demo ? `${SRC_DEMO} · ` : ''}${raw(refreshed)} · YouTube Shorts and TikTok side by side, never added together</div></div>
+    <div class="sec-h"><div><h2 id="ov-live">Live</h2><div class="sub">${demo ? `${SRC_DEMO} · ` : ''}${raw(refreshed)} · ${one ? `${PLATFORM_NAMES[posts[0]]} only, your answer` : 'YouTube Shorts and TikTok side by side, never added together'}</div></div>
       <div class="right">${raw(demo ? demoBadge() : '')}${raw(chip(F.label, F.kind))}<a class="btn btn-ghost btn-sm" href="#/live">Open Live</a></div></div>
     ${raw(stateNote)}
-    <div class="grid grid-3 ov-lv">${raw(ytCard)}${raw(tkCard)}${raw(xpCard)}</div>
+    <div class="grid ${one ? 'grid-2 ov-lv-one' : 'grid-3'} ov-lv">${raw(posts.includes('youtube') ? ytCard : '')}${raw(posts.includes('tiktok') ? tkCard : '')}${raw(xpCard)}</div>
+    ${raw(leftOutHtml(doc, `${otherName(doc)}'s numbers are`))}
   </section>`;
 }
 function betaHtml(doc) {
@@ -1057,7 +1146,7 @@ function paint(root, ctx) {
   const m = html`<div class="page ov-page">
     <div class="hero">
       <div class="stack" style="gap:var(--sp-6)">${raw(bandHtml(doc, na))}${raw(attentionHtml(doc, na))}${raw(upCompactHtml(doc))}</div>
-      <div class="stack side" style="gap:var(--sp-4);align-content:start">${raw(uploadHtml(doc))}${raw(autoHtml(doc))}${raw(weekHtml(doc))}</div>
+      <div class="stack side" style="gap:var(--sp-4);align-content:start">${raw(uploadHtml(doc))}${raw(autoHtml(doc))}${raw(weekHtml(doc))}${raw(planHtml(doc))}</div>
     </div>
     ${raw(queueHtml(doc))}
     ${raw(liveHtml(doc))}
@@ -1084,6 +1173,22 @@ export default {
     });
     root.addEventListener('click', (e) => {
       if (e.target.closest('[data-act=rebase]')) { root._focus = 'base-input'; ctx.store.ACTIONS.setBaseline(null); }
+      /* Wave 6: Your 10 weeks. Only these presses change the plan (store.ACTIONS); each says what it did, Done with Undo. */
+      if (e.target.closest('[data-act=ov-plan-start]')) {
+        root._focus = 'plan'; const w = ctx.store.ACTIONS.startShortsPlan();
+        if (w) { root._focus = ''; ctx.toast(w, { kind: 'warn' }); } else ctx.toast('Your 10 weeks start today: this is week 1.', { kind: 'ok' });
+        return;
+      }
+      const pd = e.target.closest('[data-act=ov-plan-done]');
+      if (pd) {
+        const id = pd.dataset.id, t = pd.closest('.ov-plan-step')?.querySelector('.ov-plan-t')?.textContent.trim() || 'that step';
+        root._focus = 'plan'; const w = ctx.store.ACTIONS.tickShortsPlan(id, true);
+        if (w) { root._focus = ''; ctx.toast(w, { kind: 'warn' }); return; }
+        ctx.toast(`Ticked: “${t}”. It is ticked on Plan too.`, { kind: 'ok', action: { label: 'Undo', run: () => {
+          if (root.isConnected) root._focus = 'plan';
+          const u = ctx.store.ACTIONS.tickShortsPlan(id, false); ctx.toast(u || `Not ticked any more: “${t}”.`, { kind: u ? 'warn' : 'info' }); } } });
+        return;
+      }
       /* R48: the newest experiment can't run: the same two choices as on Live, with the same words; Escape keeps it as it is */
       const xb = e.target.closest('[data-act=ov-xp-next], [data-act=ov-xp-drop]');
       if (xb) { const id = xb.dataset.id, x0 = (ctx.store.get().experiments || []).find(x => x.id === id); if (!x0) return; const xv0 = LE.experimentView(ctx.store.get(), x0);
@@ -1111,10 +1216,15 @@ export default {
     if (!paint(root, ctx) && !f) return;   // paint keeps Recent activity open or closed (root._moreOpen)
     scrollTo(0, y);
     const inp = document.getElementById('ov-base'); if (inp && typed) inp.value = typed; if (inp && hadFocus) inp.focus({ preventScroll: true });
-    if (key) { const all = [...root.querySelectorAll('a[href], button, li[tabindex]')]; (all.find(x => (x.getAttribute('href') || '') === key[0] && (x.dataset.act || '') === key[1] && x.textContent.trim().slice(0, 60) === key[3]) || all.find(x => key[0] && x.getAttribute('href') === key[0]) || all.find(x => key[2] && x.dataset.focus === key[2]))?.focus({ preventScroll: true }); }
+    /* R51: a focused heading (tabindex -1, e.g. "Your 10 weeks" after Done) keeps focus by its id when the page repaints */
+    if (key) { const all = [...root.querySelectorAll('a[href], button, li[tabindex]')]; (all.find(x => (x.getAttribute('href') || '') === key[0] && (x.dataset.act || '') === key[1] && x.textContent.trim().slice(0, 60) === key[3]) || all.find(x => key[0] && x.getAttribute('href') === key[0]) || all.find(x => key[2] && x.dataset.focus === key[2]) || (a.id ? root.querySelector('#' + CSS.escape(a.id)) : null))?.focus({ preventScroll: true }); }
     if (f === 'saved') root.querySelector('[data-focus-target=saved]')?.focus({ preventScroll: true });
     if (f === 'base-input') document.getElementById('ov-base')?.focus({ preventScroll: true });
     /* after the dialog has closed (it gives focus back to the button it came from, which this paint replaced) */
+    /* Wave 6: after Start, Done or Undo the card shows the next step. R51: focus goes to the card's heading, a neutral spot, never to
+     * the next step's Done button (pressing Enter twice would tick two steps); Tab from there reaches the next Done, and Undo is on
+     * the toast */
+    if (f === 'plan') { const b = root.querySelector('#ov-plan-h'); b?.focus({ preventScroll: true }); if (b) { const r = b.getBoundingClientRect(); if (r.top < 70 || r.bottom > innerHeight - 70) b.scrollIntoView({ block: 'center' }); } }
     if (f === 'xp') setTimeout(() => { const c = root.querySelector('.ov-lv-xp'); (c?.matches('a') ? c : c?.querySelector('button, a'))?.focus({ preventScroll: true }); }, 0);
   }
 };

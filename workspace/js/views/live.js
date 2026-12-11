@@ -181,7 +181,15 @@ function coveredHtml(doc, F, pf) {
   return `YouTube Shorts: ${yt}. TikTok: ${tk}. Each video at its own age below`;
 }
 const H1 = { youtube: 'How your Shorts are doing', tiktok: 'How your TikTok posts are doing', both: 'How your Shorts and TikTok posts are doing' };
-function headHtml(doc, F, pf) {
+/** L4 (Wave 6): on phones and tablets (1023 px and narrower; hidden wider by live.css) a row under the page title that moves focus to
+ *  each section's heading (the 'jump' action: no smooth scroll under reduced motion). Not sticky. Only sections on the page are
+ *  listed; RICHARD's readings are the open Short's when one is open. */
+function jumpHtml(q) {
+  const drv = q.video ? 'lv-drv-h' : 'lv-drv-all';
+  const items = [['lv-gl-h', 'Numbers'], ['lv-cmp', 'Comparison'], [drv, 'RICHARD\'s readings'], ['lv-xp', 'Experiments'], ['lv-win', 'Posting times']];
+  return html`<nav class="lv-jump" aria-label="Jump to a section of Live"><ul>${items.map(([to, label], i) => raw(html`<li><button type="button" class="lv-jump-b" data-act="jump" data-to="${to}" data-k="jump-${to}">${label}</button>${raw(i < items.length - 1 ? '<span class="lv-jump-dot" aria-hidden="true">·</span>' : '')}</li>`))}</ul></nav>`;
+}
+function headHtml(doc, F, pf, q = {}) {
   const plats = pf === 'both' ? 'YouTube Shorts and TikTok, side by side (never added together)' : PN[pf];
   const L = saidOf(doc);
   return html`<header class="page-head lv-head">
@@ -193,6 +201,7 @@ function headHtml(doc, F, pf) {
         <div class="lv-said-w"><span class="${L.cls}" role="status" aria-live="polite" data-said${raw(L.text ? ` title="${esc(L.text)}"` : '')}>${raw(L.html)}</span></div></div>
     </div>
   </header>
+  ${raw(jumpHtml(q))}
   <dl class="lv-facts card" aria-label="Where these numbers come from">
     <div><dt>Source</dt><dd>${F.sourceWords || 'No numbers yet'}</dd></div>
     <div><dt>Platform</dt><dd>${plats}</dd></div>
@@ -397,7 +406,7 @@ function compareBlock(doc, q, p, many) {
 }
 function compareHtml(doc, q, pf) {
   const plats = pf === 'both' ? ['youtube', 'tiktok'] : [pf];
-  return html`<section class="sec lv-rv" data-rv="cmp" aria-labelledby="lv-cmp" id="lv-cmp-sec"><div class="sec-h"><div><h2 id="lv-cmp">Compare your ${many(pf)} at the same age</h2>
+  return html`<section class="sec lv-rv" data-rv="cmp" aria-labelledby="lv-cmp" id="lv-cmp-sec"><div class="sec-h"><div><h2 id="lv-cmp" tabindex="-1">Compare your ${many(pf)} at the same age</h2>
     <div class="sub">One platform and one age; narrow it by length or kind if you like. A missed snapshot stays missing, never filled in. Open a ${one(pf)} to see why it may have done as it did.</div></div></div>
     ${raw(controlsHtml(doc, q, pf))}
     ${raw(plats.map(p => compareBlock(doc, q, p, plats.length > 1)).join(''))}
@@ -475,8 +484,8 @@ function driverHtml(doc, d, v, i = 0) {
 function driversHtml(doc, list, v, gaps = []) {
   const lab = E.estimateLabel(doc);
   const g = gaps.length ? html`<details class="lv-gaps"><summary data-k="gaps">What RICHARD could not read (${gaps.length})</summary><ul>${gaps.map(x => raw(html`<li>${oneNoun(x.words)}</li>`))}</ul></details>` : '';
-  if (!list.length) return html`<p class="lv-est">${raw(ICONS.sparkle)}<span>${lab}.</span></p><p class="muted small">RICHARD sees no clear pattern in these numbers yet.</p>${raw(g)}`;
-  return html`<p class="lv-est">${raw(ICONS.sparkle)}<span>${lab}. A pattern in a few videos can be chance.</span></p><ol class="lv-drvs">${list.map((d, i) => raw(driverHtml(doc, d, v, i)))}</ol>${raw(g)}`;
+  if (!list.length) return html`<p class="lv-est">${raw(ICONS.richard)}<span>${lab}.</span></p><p class="muted small">RICHARD sees no clear pattern in these numbers yet.</p>${raw(g)}`;
+  return html`<p class="lv-est">${raw(ICONS.richard)}<span>${lab}. A pattern in a few videos can be chance.</span></p><ol class="lv-drvs">${list.map((d, i) => raw(driverHtml(doc, d, v, i)))}</ol>${raw(g)}`;
 }
 
 /* ---------- a Short's detail ---------- */
@@ -521,7 +530,7 @@ function detailHtml(doc, q, pf) {
   const wentWords = !went.length ? 'Not out yet' : went.length === 1 || sameAt ? `Went out ${wentOut(outs[went[0]].at, doc)} (${relTime(outs[went[0]].at, doc)})${sameAt ? ' on both' : ''}`
     : went.map(p => `${p === 'youtube' ? 'Went out on YouTube Shorts' : 'on TikTok'} ${wentOut(outs[p].at, doc)} (${relTime(outs[p].at, doc)})`).join('; ');   // R49: each with its age, like a single date
   return html`<aside class="card lv-det" aria-labelledby="lv-det-h" id="lv-det">
-    <div class="lv-det-top"><a class="btn btn-quiet btn-sm" href="${back}" data-k="det-back">← Back to the comparison</a><div class="row-flex">${raw(on.length ? html`<button type="button" class="btn btn-ghost btn-sm" data-act="ask" data-k="ask-richard">${raw(ICONS.sparkle)}Ask RICHARD about this ${one(pf)}</button>` : '')}${raw(v.demo ? demoBadge() : '')}</div></div>
+    <div class="lv-det-top"><a class="btn btn-quiet btn-sm" href="${back}" data-k="det-back">← Back to the comparison</a><div class="row-flex">${raw(on.length ? html`<button type="button" class="btn btn-ghost btn-sm" data-act="ask" data-k="ask-richard">${raw(ICONS.richard)}Ask RICHARD about this ${one(pf)}</button>` : '')}${raw(v.demo ? demoBadge() : '')}</div></div>
     <div class="lv-det-id">${raw(videoCover(v))}<div><h2 id="lv-det-h" tabindex="-1">${nameOf(doc, v)}</h2>${raw(v.title && v.title !== nameOf(doc, v) ? html`<p class="xs faint">Its project in Studio: “${v.title}”</p>` : '')}
       <p class="small faint">${wentWords} · ${E.lengthOf(v) ? E.lengthOf(v) + ' s' : 'length not known'}${where ? ` · ${where}` : ''}</p>
       ${raw(E.hookOf(v) ? html`<p class="small">Opens with: “${E.hookOf(v)}”</p>` : '')}${raw(E.coverTextOf(v) ? html`<p class="small faint">Cover text: “${E.coverTextOf(v)}”</p>` : '')}</div></div>
@@ -582,7 +591,7 @@ function beforeOutHtml(doc, v) {
       <p class="xs faint">Opens Studio with your words filled in as a suggestion for its ${dr.fields.map(f => DRAFT_FIELD_WORDS[f]).join(', ').replace(/, ([^,]*)$/, ' or $1')}. Nothing is saved until you press Make these changes there.</p>`
       /* R49: one statement, not "you can still change its words" followed by "a change would not reach it" */
       : html`<p class="small">It has no numbers yet, and it is already uploaded, scheduled or on its way everywhere it goes, so a change in Studio would not reach it. ${reads.length ? 'Below, each of RICHARD\'s readings of your other Shorts says whether it can still be tried on this one.' : ''}</p>`)}
-    ${raw(reads.length ? html`<p class="lv-est">${raw(ICONS.sparkle)}<span>${E.estimateLabel(doc)}. A pattern in a few videos can be chance.</span></p><ul class="lv-drvs">${reads.map(o => raw(item(o)))}</ul>`
+    ${raw(reads.length ? html`<p class="lv-est">${raw(ICONS.richard)}<span>${E.estimateLabel(doc)}. A pattern in a few videos can be chance.</span></p><ul class="lv-drvs">${reads.map(o => raw(item(o)))}</ul>`
       : html`<p class="small faint">RICHARD sees no clear pattern in your other videos yet, so there is nothing to try on it from here.</p>`)}
   </section>`;
 }
@@ -619,7 +628,7 @@ function movedOf(doc, x) {
 const MOVED_WORDS = 'Moved to your next Short: it could not run on this one, so it has no result. Nothing on any video changed.';
 function experimentsHtml(doc, q) {
   const list = [...(doc.experiments || [])].sort((a, b) => a.createdAt < b.createdAt ? 1 : -1);
-  return html`<section class="sec lv-rv" data-rv="xp" aria-labelledby="lv-xp"><div class="sec-h"><div><h2 id="lv-xp">Experiments</h2>
+  return html`<section class="sec lv-rv" data-rv="xp" aria-labelledby="lv-xp"><div class="sec-h"><div><h2 id="lv-xp" tabindex="-1">Experiments</h2>
     <div class="sub">One change on an upcoming Short, measured at one age against your earlier Shorts without that change. Results are said in plain words, never as certain.</div></div></div>
     ${raw(list.length ? html`<ul class="lv-xps">${list.map(x => { const xv = E.experimentView(doc, x), mv = movedOf(doc, x), [w, k] = mv ? ['Moved to your next Short', 'idle'] : xv.chip, sel = q.xp === x.id, up = upcomingOf(doc, x);
       return raw(html`<li class="card lv-xp${sel ? ' is-sel' : ''}" id="xp-${x.id}" tabindex="-1" data-k="xp-item-${x.id}">
@@ -628,9 +637,10 @@ function experimentsHtml(doc, q) {
           : ((rp) => html`<p class="lv-xp-r">${rp.lead}${xv.detail ? ` ${xv.detail}` : ''}</p>${raw(rp.rest ? html`<details class="lv-alt"><summary data-k="xp-why-${x.id}">It may not be the change</summary><p class="small">${rp.rest}</p></details>` : '')}`)(resultParts(xv.words)))}
         <dl class="kv lv-xp-kv"><dt>Change</dt><dd>${xv.changeWords}</dd>
           <dt>Measure</dt><dd>${xv.measureWords}</dd>
-          <dt>Baseline</dt><dd>${xv.baselineWords}</dd>
+          <dt>Baseline</dt><dd>${cap(xv.baselineWords)}</dd>
           <dt>Applies to</dt><dd>${raw(x.videoId && vidOf(doc, x.videoId) ? html`<a href="${qsOf({}, { video: x.videoId })}" data-k="xp-v-${x.id}">${xv.appliesWords.replace(/^“|”$/g, '')}</a>` : esc(xv.appliesWords))}${raw(x.videoId && vidOf(doc, x.videoId) && !E.outOn(doc, vidOf(doc, x.videoId), xv.platform) ? html` · <a href="#/studio/${encodeURIComponent(x.videoId)}" data-k="xp-st-${x.id}">Open it in Studio</a>` : '')}</dd>
           ${raw(mv ? '' : xv.made?.words ? html`<dt>What changed</dt><dd>${xv.made.words}</dd>` : '')}
+          ${raw(mv ? '' : ((sw, l) => sw ? html`<dt>Same idea</dt><dd data-k="xp-same-${x.id}">${sw} ${raw(l.map((o, i) => html`<a href="${qsOf(q, { xp: o.id, video: '' })}" data-nav="replace" data-xp="${o.id}" data-k="xp-same-${x.id}-${o.id}">${l.length === 1 ? 'See that experiment' : `See experiment ${i + 1}`}</a>`).join(' · '))}</dd>` : '')(E.sameIdeaWords(doc, x), E.sameIdeaAs(doc, x)))}
 </dl>
         ${raw(xv.canRetry ? html`<div class="row-flex"><button type="button" class="btn btn-primary btn-sm" data-act="xp-next" data-id="${x.id}" data-k="xp-next-${x.id}" aria-label="Try it on the next Short: ${xv.title}">Try it on the next Short</button><button type="button" class="btn btn-quiet btn-sm" data-act="xp-drop" data-id="${x.id}" data-k="xp-drop-${x.id}" aria-label="Drop it: ${xv.title}">Drop it</button></div>`
           : !['done', 'dropped'].includes(xv.status) ? html`<div class="row-flex">${raw(!x.videoId && xv.status === 'planned' ? html`<button type="button" class="btn btn-primary btn-sm" data-act="xp-choose" data-id="${x.id}" data-k="xp-choose-${x.id}">Choose its Short</button>` : '')}${raw(up ? html`<button type="button" class="btn btn-ghost btn-sm" data-act="xp-studio" data-id="${x.id}" data-k="xp-studio-${x.id}">Draft it in Studio</button>` : '')}<button type="button" class="btn btn-quiet btn-sm" data-act="xp-drop" data-id="${x.id}" data-k="xp-drop-${x.id}">Drop this experiment</button></div>` : '')}
@@ -656,9 +666,9 @@ function windowsHtml(doc, pf) {
   const firstWith = W.windows.findIndex(w => w.oneClick);
   /* "Use this window" only for a window the engine offers (oneClick: YouTube Shorts, enough uploads that day); it carries its platform
    * and n, and Settings looks it up again with the same rule (windowFromLive). The others say why they are not offered. */
-  return html`<section class="sec lv-rv" data-rv="win" aria-labelledby="lv-win"><div class="sec-h"><div><h2 id="lv-win">When to post</h2>
+  return html`<section class="sec lv-rv" data-rv="win" aria-labelledby="lv-win"><div class="sec-h"><div><h2 id="lv-win" tabindex="-1">When to post</h2>
     <div class="sub">Your ${PN[p]} ${p === 'tiktok' ? 'posts' : 'uploads'} by the hour and day each went out, against its views at 24 hours. Times are in your time zone, ${W.zoneWords}; change it in Settings and they move with it.</div></div></div>
-    <p class="lv-est">${raw(ICONS.sparkle)}<span>${W.label}. ${W.words}</span></p>
+    <p class="lv-est">${raw(ICONS.richard)}<span>${W.label}. ${W.words}</span></p>
     ${raw(W.windows.length ? html`<ul class="lv-wins">${W.windows.map((w, i) => { const [first, ...rest] = sentences(w.why);
       /* R48: the card leads with its numbers (the engine's first sentence); why this hour and what else it could be are one press away */
       return raw(html`<li class="card lv-win${i === firstWith ? ' is-top' : ''}${w.evidence === 'some' ? '' : ' is-guess'}"><div class="lv-win-b"><div class="lv-win-h"><h3>${w.words}${w.evidence === 'some' ? '' : ' (a guess)'}</h3>${raw(w.strength ? chip(`${cap(w.strength)} evidence`, w.strength === 'moderate' ? 'info' : 'idle') : '')}</div>
@@ -763,7 +773,7 @@ function glanceHtml(doc, q, pf) {
   const res = nr ? html`<p class="lv-gl-r">${rp.lead}</p>${raw(rp.rest ? html`<details class="lv-alt"><summary data-k="gl-res-why">It may not be the change</summary><p class="small">${rp.rest}</p></details>` : '')}<p class="small faint">${nr.view.platformWords}, “${titleOf(doc, nr.x.videoId)}”: ${nr.view.title}${/[.!?]$/.test(nr.view.title) ? '' : '.'}${open ? ` ${plural(open, 'other experiment is', 'other experiments are')} still going.` : ''}</p>
       <a class="btn btn-quiet btn-sm" href="${qsOf(q, { xp: nr.x.id, video: '' })}" data-nav="replace" data-k="gl-res" data-xp="${nr.x.id}">See this experiment</a>`
     : html`<p class="small">${open ? `${plural(open, 'experiment is', 'experiments are')} still going; none has a result yet.` : 'No experiment has a result yet.'}</p>`;
-  return html`<section class="lv-gl card" aria-labelledby="lv-gl-h"><div class="lv-gl-hd"><h2 id="lv-gl-h">At a glance</h2>${raw(doc.mode === 'demo' ? demoBadge() : '')}</div>
+  return html`<section class="lv-gl card" aria-labelledby="lv-gl-h"><div class="lv-gl-hd"><h2 id="lv-gl-h" tabindex="-1">At a glance</h2>${raw(doc.mode === 'demo' ? demoBadge() : '')}</div>
     <div class="lv-gl-g">
       <div class="lv-gl-c"><h3>How they are doing</h3>${raw(doing)}</div>
       <div class="lv-gl-c is-next"><h3>What to try next</h3>${raw(next)}</div>
@@ -796,7 +806,7 @@ function pageHtml(doc, q0) {
   /* R45: the answer first (At a glance), then the comparison and RICHARD's readings, the experiments and posting times; the
    * channel's totals and age groups after them */
   return html`<div class="page lv">
-    ${raw(headHtml(doc, F, pf))}
+    ${raw(headHtml(doc, F, pf, q))}
     ${raw(switchHtml(q, pf))}
     ${raw(glanceHtml(doc, q, pf))}
     <div class="lv-main${hasDet ? ' has-det' : ''}">
@@ -934,15 +944,20 @@ function experimentDialog(ctx, d, v, pre = '') {
   /* every Short not out yet that goes to this platform, each judged by the engine's one rule (experimentFit): one the change cannot
    * reach (uploaded or scheduled), or one that already has it, is shown but cannot be chosen, with the reason */
   const up = upcomingFor(doc, d.platform).map(x => ({ v: x, fit: E.experimentFit(doc, tr, x, { platform: d.platform }) }));
-  const fx = E.experimentFromDriver(doc, d, { videoId: null }), b = fx.baseline;
   const none = up.length && !up.some(o => o.fit.ok), preOk = !!up.find(o => o.v.id === pre && o.fit.ok);
   const fit0 = preOk ? up.find(o => o.v.id === pre).fit : E.experimentFit(doc, tr, null);
+  /* L1 (Wave 6): the Baseline row is the one the card will store and show, word for word (experimentFromDriver: baselineFor, then
+   * baselineLine, the function the card's row calls), for the Short chosen here; it is read again when the choice changes.
+   * L8: the Change row is that Short's state now and the change (changeRowWords: traitNow, as Choose its Short records it). */
+  const rows = (vid) => { const d2 = ctx.store.get(), cv = vid ? vidOf(d2, vid) : null;
+    return { base: E.experimentFromDriver(d2, d, { videoId: cv?.id || null }).baselineWords, change: E.changeRowWords(d2, tr, cv, { platform: d.platform, general: tr ? '' : `The ${changeThing(d)}: ${d.change.plan || d.change.to}.` }) }; };
+  const r0 = rows(preOk ? pre : null);
   /* R46: the label is its own element (for=), so the field's name is the label only, never the option or words inside it */
   const body = html`<p>This sets up a test on one upcoming Short. Nothing changes on any video: you make the change yourself when you make that Short.</p>
-    <dl class="kv lv-dlg-kv"><dt>Idea to test</dt><dd>${fx.hypothesis}.</dd><dt>Change</dt><dd>The ${changeThing(d)}: ${d.change.words}</dd>
-      <dt>Measure</dt><dd>${info(d.platform, fx.metric).label} ${AT(fx.age)} on ${PN[d.platform]}</dd>
-      <dt>Baseline</dt><dd>${b.n ? `middle ${fv(b.middle, fx.metric, d.platform)}, lowest ${fv(b.low, fx.metric, d.platform)} to highest ${fv(b.high, fx.metric, d.platform)} (n = ${b.n}${b.n < 3 ? '; too few to compare' : b.n < E.SMALL_SAMPLE ? '; small sample' : ''})` : 'no earlier Shorts to compare with yet'}</dd>
-      <dt>Why</dt><dd>${d.words} ${E.estimateLabel(doc)}.</dd></dl>
+    <dl class="kv lv-dlg-kv"><dt>Idea to test</dt><dd>${E.experimentFromDriver(doc, d, { videoId: null }).hypothesis}.</dd><dt>Change</dt><dd id="lv-xp-chg">${r0.change}</dd>
+      <dt>Measure</dt><dd>${info(d.platform, d.metric).label} ${AT(d.age)} on ${PN[d.platform]}</dd>
+      <dt>Baseline</dt><dd id="lv-xp-base">${cap(r0.base)}</dd>
+      <dt>Why</dt><dd>${whyWords(d)} ${E.estimateLabel(doc)}.</dd>${raw(((w) => w ? html`<dt>Tested before</dt><dd data-k="xp-same-dlg">${w}</dd>` : '')(E.sameIdeaWords(doc, d)))}</dl>
     <div class="lv-ctl"><label for="lv-xp-vid">Which upcoming Short it applies to</label><select class="input" id="lv-xp-vid" aria-describedby="lv-xp-fit"><option value="">My next Short (I will choose later)</option>${up.map(o => raw(html`<option value="${o.v.id}"${raw(o.fit.ok ? '' : ' disabled')}${raw(preOk && o.v.id === pre ? ' selected' : '')}>${outTitle(o.v)}${o.fit.ok ? '' : ' (cannot be chosen)'}</option>`))}</select></div>
     <p class="small" id="lv-xp-fit" role="status">${fit0.words}</p>
     ${raw(up.some(o => !o.fit.ok) ? html`<ul class="small faint lv-xp-not">${up.filter(o => !o.fit.ok).map(o => raw(html`<li>${o.fit.why}</li>`))}</ul>` : '')}
@@ -961,16 +976,23 @@ function experimentDialog(ctx, d, v, pre = '') {
       nav(qsOf(ctx.query || {}, { xp: r.id, video: '' }), { replace: true, focus: cv ? 'xp-item-' + r.id : 'xp-choose-' + r.id });
     } }] });
   sel = dlg.querySelector('#lv-xp-vid');
-  sel?.addEventListener('change', () => { const o = up.find(x => x.v.id === sel.value), f = o ? o.fit : E.experimentFit(ctx.store.get(), tr, null); const n = dlg.querySelector('#lv-xp-fit'); if (n) n.textContent = f.ok ? f.words : f.why; });
+  sel?.addEventListener('change', () => { const o = up.find(x => x.v.id === sel.value), f = o ? o.fit : E.experimentFit(ctx.store.get(), tr, null); const n = dlg.querySelector('#lv-xp-fit'); if (n) n.textContent = f.ok ? f.words : f.why;
+    const rr = rows(o && o.fit.ok ? o.v.id : null), bn = dlg.querySelector('#lv-xp-base'), cn = dlg.querySelector('#lv-xp-chg');
+    if (bn) bn.textContent = cap(rr.base); if (cn) cn.textContent = rr.change; });
 }
+/** L1 (Wave 6): why RICHARD suggests a reading, in words and without its numbers (the numbers are in the reading itself and in the
+ *  Baseline row): "Your Shorts that open with a question did better than your Shorts that open with a statement (weak evidence)." */
+const whyWords = (d) => `Your ${groupNoun(d.platform)} that ${d.best?.words || d.change?.to || ''} did better than ${d.others?.words || 'the others'} (${d.strength} evidence).`;
 /** R46: "Choose its Short" for an experiment made for "my next Short": the same list and the same judge (experimentFit) as the
  *  dialog that made it, and the choice goes through store.ACTIONS.updateExperiment. What the Short is now is recorded as "from". */
 function chooseDialog(ctx, root, x) {
   const doc = ctx.store.get(), tr = E.xpTrait(x), p = x.platform || 'youtube';
   const up = upcomingFor(doc, p).map(v => ({ v, fit: E.experimentFit(doc, tr, v, { platform: p }) })), can = up.filter(o => o.fit.ok);
   const T = (v) => `“${outTitle(v)}”`;
+  /* L8 (Wave 6): the Change row follows the Short chosen here (changeRowWords: traitNow, the same answer the experiment dialog shows) */
+  const general = tr ? E.changeRowWords(doc, tr, null, { platform: p }) : `The ${changeThing(x)}${x.change.to ? `: ${x.change.to}` : ''}`;
   const body = html`<p>Choose the upcoming Short that will carry this change. Nothing changes on it: you make the change yourself when you make it.</p>
-    <dl class="kv lv-dlg-kv"><dt>Experiment</dt><dd>${E.ideaWords(x.hypothesis)}</dd><dt>Change</dt><dd>The ${changeThing(x)}${x.change.to ? `: ${x.change.to}` : ''}</dd><dt>Platform</dt><dd>${PN[p]}</dd></dl>
+    <dl class="kv lv-dlg-kv"><dt>Experiment</dt><dd>${E.ideaWords(x.hypothesis)}</dd><dt>Change</dt><dd id="lv-ch-chg">${general}</dd><dt>Platform</dt><dd>${PN[p]}</dd></dl>
     ${raw(can.length ? html`<div class="lv-ctl"><label for="lv-ch-vid">Which upcoming Short</label><select class="input" id="lv-ch-vid" aria-describedby="lv-ch-fit" data-dlg-focus><option value="">Choose a Short</option>${up.map(o => raw(html`<option value="${o.v.id}"${raw(o.fit.ok ? '' : ' disabled')}>${outTitle(o.v)}${o.fit.ok ? '' : ' (cannot be chosen)'}</option>`))}</select></div>
       <p class="small" id="lv-ch-fit" role="status" data-dlg-note></p>`
       : html`<p class="small">${up.length ? `None of your upcoming Shorts for ${PN[p]} can carry this change yet.` : `You have no upcoming Shorts for ${PN[p]} yet.`} Make one from an idea in Research, then choose it here.</p>`)}
@@ -979,16 +1001,16 @@ function chooseDialog(ctx, root, x) {
   const dlg = dialog({ title: 'Choose its Short', body, actions: can.length ? [
     { label: 'Not now' },
     { label: 'Use this Short', primary: true, run: () => {
-      const d2 = ctx.store.get(), v = vidOf(d2, sel?.value || ''); if (!v) return;
-      const fit = E.experimentFit(d2, tr, v, { platform: p });   // judged again on the workspace as it is now
-      if (!fit.ok) { ctx.toast(fit.why, { kind: 'warn' }); return; }
-      const t = tr ? E.traitNow(d2, v, tr.feature, { platform: p, zone: tr.zone }) : null;
-      const w = ctx.store.ACTIONS.updateExperiment(x.id, { videoId: v.id, change: { from: t?.known ? t.words : '' } }, 'owner');
+      const v = vidOf(ctx.store.get(), sel?.value || ''); if (!v) return;
+      /* L1/L8 (Wave 6): the engine's chooseShortFor: the same fit rule judged again on the workspace as it is now, what the Short is now
+       * ("from", traitNow) and its baseline read again for that Short (baselineFor), in one store.ACTIONS.updateExperiment */
+      const r = E.chooseShortFor(ctx.store, x.id, v.id), w = r.ok ? '' : r.why || 'Nothing changed.';
       ctx.toast(w || `It now applies to ${T(v)}. It is listed on that Short in Studio too.`, { kind: w ? 'warn' : 'ok' });
       if (!w) focusSoon(root, `[data-k="xp-item-${CSS.escape(x.id)}"]`);
     } }] : [{ label: 'Close' }] });
   sel = dlg.querySelector('#lv-ch-vid');
-  sel?.addEventListener('change', () => { const o = up.find(y => y.v.id === sel.value), n = dlg.querySelector('#lv-ch-fit'); if (n) n.textContent = o ? (o.fit.ok ? o.fit.words : o.fit.why) : ''; });
+  sel?.addEventListener('change', () => { const o = up.find(y => y.v.id === sel.value), n = dlg.querySelector('#lv-ch-fit'), c = dlg.querySelector('#lv-ch-chg'); if (n) n.textContent = o ? (o.fit.ok ? o.fit.words : o.fit.why) : '';
+    if (c) c.textContent = o && o.fit.ok ? E.changeRowWords(ctx.store.get(), tr, o.v, { platform: p, general }) : general; });
   keepOpenUnless(dlg, 1, () => sel && !sel.value ? 'Choose a Short first.' : '');
 }
 function stageDialog(ctx, d, v) {
@@ -1105,7 +1127,7 @@ export default {
       if (act === 'problem') { UI.tryOpen = true; doRefresh(root, ctx, () => E.tryProblem(t.dataset.problem, ctx.store), 'put-back-' + t.dataset.problem); return; }
       if (act === 'put-back') { UI.tryOpen = true; doRefresh(root, ctx, () => E.putBack(t.dataset.problem, ctx.store), t.dataset.k === 'put-back-note' ? 'refresh' : 'pr-' + t.dataset.problem); return; }
       if (act === 'ask') { const qq = ctx.query || {}; if (ctx.richard?.askLive) ctx.richard.askLive({ video: qq.video, platform: qq.platform, age: qq.age, band: qq.band, kind: qq.kind, metric: qq.metric }); else ctx.toast('RICHARD is not loaded on this page. Reload to try again.', { kind: 'warn' }); return; }
-      if (act === 'jump') { const h = root.querySelector('#' + CSS.escape(t.dataset.to || '')); if (h) { h.focus({ preventScroll: true }); h.scrollIntoView({ block: 'start', behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' }); } return; }
+      if (act === 'jump') { const h = root.querySelector('#' + CSS.escape(t.dataset.to || '')) || (t.dataset.to === 'lv-drv-h' ? root.querySelector('#lv-bo-h') || root.querySelector('#lv-det-h') : null); if (h) { h.focus({ preventScroll: true }); h.scrollIntoView({ block: 'start' }); } return; }   // L4: straight there (a smooth scroll could stop short on a long page), so never smooth under reduced motion either
       /* R49: the readings at another age, where one can be tried on this Short with a drafted edit: the Short stays open */
       if (act === 'stage-age') { const q0 = ctx.query || {}; nav(qsOf(q0, { age: t.dataset.age, metric: t.dataset.metric || '' }), { replace: true, focus: t.dataset.focus }); return; }
       if (act === 'hl') { UI.hl = UI.hl === t.dataset.drvId ? '' : t.dataset.drvId; paint(root, { ...ctx, doc: ctx.store.get() }); return; }

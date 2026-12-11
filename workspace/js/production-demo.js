@@ -131,11 +131,16 @@
  *   (Parks Australia)", never brackets in brackets) and fits in 300 characters without a hard cut; a quoted change keeps its
  *   brackets in pairs (pairUp: "“(and many other animals) march to…”", never "“and many other animals) march…”").
  */
-import { STAGES, JOB, SEVERITY, DEPENDS, PLATFORMS, PLATFORM_NAMES, SHORT_LIMIT_SEC, workspace as workspaceRec, video as videoRec, variant as variantRec, stageState, preflightFinding, costLine, claim as claimRec, feedback as feedbackRec } from './contracts.js';
+import { sentencesOf, endsWithQuestion, openingKind, STAGES, JOB, SEVERITY, DEPENDS, PLATFORMS, PLATFORM_NAMES, SHORT_LIMIT_SEC, workspace as workspaceRec, video as videoRec, variant as variantRec, stageState, preflightFinding, costLine, claim as claimRec, feedback as feedbackRec } from './contracts.js';
 /* a namespace import: richard.js is being reworded in parallel, and a missing name must never stop this module loading */
 import * as RICHARD from './richard.js';
 /* R40: the ONE judge of a title already used, shared with Publishing (publish-demo.js) */
 import * as TITLES from './titles.js';
+/* Wave 6: the ONE judge of what a Short earns from, the disclosure it needs and the link words viewers can't tap (money.js), shared
+ * with Publishing (publish-demo.js). A namespace import: money.js is written in parallel, and a missing name never stops this loading */
+import * as MONEY from './money.js';
+/* R51: the Money route's own suggested words (money-data.js: words and sources only, no imports), for tubelineMoneyLines */
+import * as MDATA from './money-data.js';
 
 /* ---------- seeds and the player: loaded once; a missing seed only means the example project cannot start ---------- */
 const SEEDS = {};
@@ -308,7 +313,7 @@ export function costText(line) {
 
 /* R26: the rules the final checks run by. When they change, final checks written by older rules are run again at once (stepTake),
  * so a take saved before never keeps a result the checks would no longer give ("Nothing needs you" on a line you wrote) */
-const CHECK_RULES = 'final-checks-r28';
+const CHECK_RULES = 'final-checks-r52';   // R52: link-only lines are not facts to check; links said in the video
 /** What each stage reads from the take. A stage is up to date when its stamped hash matches; the lists match DEPENDS. */
 export function hashFor(take, stage) {
   const sc = take.scenes || [];
@@ -573,7 +578,7 @@ const contentWords = (s) => new Set(words(String(s).toLowerCase().replace(/[^a-z
 /* R40: how close two titles are is titles.js overlap (the one title judge), not decided here */
 /* sentences: a full stop between two digits ("4.5") is a decimal point, not the end of a sentence. R25: a line break ends a line
  * too, so a description line with no full stop ("Exploded Moon", then a blank line) is never run into the next paragraph */
-const sentences = (s) => String(s || '').split(/\s*\n\s*/).flatMap(l => l.match(/(?:[^.!?]|[.](?=\d))+[.!?]*/g) || []).map(x => x.trim()).filter(Boolean);
+const sentences = sentencesOf;   // R51: contracts.js sentencesOf, the same splitter openingKind (Live's opening-line judge) uses
 
 /* ---------- numbers, written in figures or in words ("four point five", "six hundred million", "nineteen ninety-three") ---------- */
 const SMALL = { zero: 0, one: 1, two: 2, three: 3, four: 4, five: 5, six: 6, seven: 7, eight: 8, nine: 9, ten: 10, eleven: 11, twelve: 12, thirteen: 13, fourteen: 14, fifteen: 15, sixteen: 16, seventeen: 17, eighteen: 18, nineteen: 19 };
@@ -793,7 +798,7 @@ const NO_SRC = () => ({ title: '', publisher: '', url: '' });
 const sourceWords = (cs, k = 0) => { const ts = [...new Set(cs.filter(c => c?.source?.url).map(c => { const t = c.source.title || c.source.url, p = c.source.publisher || '';
     return `“${k ? clip(t, k) : t}”${!p ? '' : /[()]/.test(p) ? ` from ${k ? clipName(p, k) : p}` : ` (${k ? clipName(p, k) : p})`}`; }))];
   return ts.length ? listWords(ts.slice(0, 2)) + (ts.length > 2 ? ` and ${ts.length - 2} more` : '') : 'no source'; };
-export function factCheck(take, seedTake = null, seed = null) {
+export function factCheck(take, seedTake = null, seed = null, video = null) {
   const scenes = take.scenes || [], have = new Map((take.claims || []).map(c => [c.id, c]));
   const seedSc = new Map((seedTake?.scenes || []).map(s => [s.id, s])), seedCl = new Map((seedTake?.claims || []).map(c => [c.id, c]));
   const out = new Map(), links = {}, found = [], rechecked = [];
@@ -801,7 +806,9 @@ export function factCheck(take, seedTake = null, seed = null) {
   if (!seedTake) for (const c of take.claims || []) if (!c.id.startsWith(FC)) put(c);
   scenes.forEach((s, i) => {
     const s0 = seedSc.get(s.id), checked = s0 ? (s0.claimIds || []) : [], ids = [];
-    if (s0 && s.text !== s0.text && checked.length) {
+    /* R53: a scene whose only new words are money lines (the spoken disclosure Studio asks for) still says what was checked */
+    const core = (t) => sentences(String(t || '')).filter(x => !MONEY.isMoneyLine(x)).join(' ').replace(/\s+/g, ' ').trim();
+    if (s0 && s.text !== s0.text && checked.length && core(s.text) !== core(s0.text)) {
       const text = String(s.text).trim().slice(0, 400), id = (FC + hash16(s.id + '|' + text)).slice(0, 40), prev = have.get(id);
       const olds = checked.map(x => have.get(x) || seedCl.get(x)), mine = !!prev?.source?.url;
       /* R30: within 300 characters with every name whole and every bracket closed (with the "Source added by you" note in front
@@ -832,7 +839,7 @@ export function factCheck(take, seedTake = null, seed = null) {
   /* the claims the final checks added for what you wrote in the title, description or cover (fm_): kept while that sentence is
    * still there and still needs one (metaClaims), with any source you gave them */
   const sceneMade = [...out.values()];
-  const metaMade = metaClaims({ ...take, scenes: scenes.map(s => ({ ...s, claimIds: links[s.id] || [] })), claims: [...sceneMade, ...(take.claims || []).filter(fmClaim)] }, seedTake);
+  const metaMade = metaClaims({ ...take, scenes: scenes.map(s => ({ ...s, claimIds: links[s.id] || [] })), claims: [...sceneMade, ...(take.claims || []).filter(fmClaim)] }, seedTake, video);
   const marked = [...sceneMade, ...metaMade].slice(0, 60).map(c => {
     const base = String(c.note || '').split(OWNER_NOTE).join('').replace(/\s+/g, ' ').trim();
     const note = ownerSourced(c, seedTake) ? clip(OWNER_NOTE + (base ? ' ' + base : ''), 300) : base;
@@ -1414,10 +1421,13 @@ export const OWN_LINE = 'You wrote this line. Tubeline does not check facts you 
  *  a take with no example) is yours, and needs you, a question included (R27); every line, yours or the example's, is read for its
  *  length and count words against the version shown (R24). Returns [{field, sen, own, id (fm_ claim id), v (version you wrote it
  *  in, or 0), len {said, secs, bound, eff, planned, rate} (a length the take does not run), count {said, n, noun, has} (a count it
- *  does not have), cx, needsClaim (yours: one claim without a source), fieldBlock (a length or count to change)}]. */
-export function metaReview(take, seedTake = null) {
+ *  does not have), cx, needsClaim (yours: one claim without a source), fieldBlock (a length or count to change)}].
+ *  R51: pass the take's video, and Tubeline's own money words for it in the description (tubelineMoneyLines: its money line and the
+ *  Money route's "what to say" lines for the Short's answer, word for word) are Tubeline's, not yours, like the example script's own
+ *  lines: "Add the money line" no longer asks him to fact-check Tubeline's sentence. Any other wording he types stays his. */
+export function metaReview(take, seedTake = null, video = null) {
   if (!take) return [];
-  const out = [], cx = metaContext(take);
+  const out = [], cx = metaContext(take), tubeline = new Set(tubelineMoneyLines(video));
   for (const field of META) {
     const raw = fieldText(take, field.k); if (!raw.trim()) continue;
     /* R28: Tubeline's own text for this field, cut the same way, each sentence as many times as Tubeline wrote it: a second copy
@@ -1427,7 +1437,9 @@ export function metaReview(take, seedTake = null) {
     const twice = new Set(left.keys()), v = writtenIn(take, field.k), seen = new Map();
     for (const u of fieldUnits(field.k, raw, tags)) {
       if (u.tag) continue;                                   // only Tubeline's own hashtags
-      const key = normSen(u.sen), n = left.get(key) || 0, own = !n; if (n) left.set(key, n - 1);
+      /* R52: a line of the description (TikTok's caption) that only points at a link (linkOnlyLine) is not a fact to check: the
+       * link looks say what is wrong with it, and there is no source for where a link is */
+      const key = normSen(u.sen), n = left.get(key) || 0, own = !n && !(field.k === 'description' && (tubeline.has(key) || linkOnlyLine(u.sen, video))); if (n) left.set(key, n - 1);
       /* a Sources entry names a page: its words say nothing about this video's length or how many myths it has */
       const lens = u.place === 'sources' ? [] : videoLengths(u.sen), counts = u.place === 'sources' ? [] : countWords(u.sen);
       const L = lens.find(x => lenMiss(x, cx.eff)) || null, C = counts.find(c => countMiss(c, cx.counts)) || null;
@@ -1455,9 +1467,9 @@ function metaReviewOf(take, video) {
   /* R24: the scenes' words and lengths, their pictures and the narration speed are part of the key: length and count words are
    * read against them */
   const st = seedTakeOf(video, take), key = JSON.stringify([take.id, take.version, take.title, take.description, take.thumbnail?.text || '', (take.claims || []).length, st ? 1 : 0,
-    narrationRate(take), (take.scenes || []).map(s => [s.text, s.dur, s.visual?.kind || '', (s.claimIds || []).length])]);
+    narrationRate(take), (take.scenes || []).map(s => [s.text, s.dur, s.visual?.kind || '', (s.claimIds || []).length]), tubelineMoneyLines(video), productKey(video?.money?.product)]);
   if (metaMemo.has(key)) return metaMemo.get(key);
-  const r = metaReview(take, st); metaMemo.set(key, r); if (metaMemo.size > 24) metaMemo.delete(metaMemo.keys().next().value);
+  const r = metaReview(take, st, video); metaMemo.set(key, r); if (metaMemo.size > 24) metaMemo.delete(metaMemo.keys().next().value);
   return r;
 }
 /** The line a finding is about, when it is about one line of the title, description or cover (one rule for the three fields):
@@ -1565,9 +1577,9 @@ export function sceneWordRange(dur) {
 /** The claims the final checks keep for what you wrote (R26: one per line of yours; R27: a question included), each with the
  *  source you gave it, if any. The take's own claims are not touched. Its note says whose words they are;
  *  once a decision is made on its check (a reason, or "Save, I checked it"), lineNotes adds it. */
-function metaClaims(take, seedTake) {
+function metaClaims(take, seedTake, video = null) {
   const have = new Map((take.claims || []).filter(fmClaim).map(c => [c.id, c]));
-  return metaReview(take, seedTake).filter(m => m.needsClaim).map(m => {
+  return metaReview(take, seedTake, video).filter(m => m.needsClaim).map(m => {
     const prev = have.get(m.id), mine = !!prev?.source?.url;
     const c = { id: m.id, text: m.sen.slice(0, 400), source: mine ? { ...prev.source } : NO_SRC(), status: mine ? (prev.status === 'opinion' ? 'opinion' : 'sourced') : 'unsupported', note: '' };
     /* a decision already in the note (lineNotes) stays while the line is the same line */
@@ -1621,7 +1633,7 @@ export function saveCheckedLine(A, video, take, line, text, reason) {
     /* the same words: vouch for the line as it stands, with no new version. The check on it is marked dealt with now
      * (store.resolveFinding writes your reason into the activity) */
     const same = line?.sentence && normSen(String(text ?? '').replace(/\s+/g, ' ')) === normSen(line.sentence);
-    const m = same && metaReview(take, seedTakeOf(video, take)).find(x => x.field.k === line.field && x.needsClaim && normSen(x.sen) === normSen(line.sentence));
+    const m = same && metaReview(take, seedTakeOf(video, take), video).find(x => x.field.k === line.field && x.needsClaim && normSen(x.sen) === normSen(line.sentence));
     const f = m && ((take.findings || []).find(x => x.id === lineFindingId(take, m)) || (take.findings || []).find(x => x.id === findingIdFor(take, m.field.check, 'claim|' + m.id)));
     if (!same) return { ok: false, error: `This line is no longer in ${line?.the || 'the text'}.` };
     if (!f || f.resolved || f.version !== take.version) return { ok: false, error: 'This line has nothing open on it. Change the words, or press Cancel.' };
@@ -1632,7 +1644,7 @@ export function saveCheckedLine(A, video, take, line, text, reason) {
   const after = { ...take, ...patch, thumbnail: patch.thumbnail ? { ...(take.thumbnail || {}), ...patch.thumbnail } : take.thumbnail, version: (take.version || 1) + 1 };
   /* R28: the lines of yours that the new words make, by where they sit (on a hashtag line, "#scienceathome What if…?" makes the
    * line "What if…?"; Tubeline's own hashtag is not yours) */
-  const lines = !ed.len ? [] : metaReview(after, seedTakeOf(video, take)).filter(m => m.field.k === line.field && m.needsClaim && m.spans.some(([a, b]) => a < ed.at + ed.len && b > ed.at));
+  const lines = !ed.len ? [] : metaReview(after, seedTakeOf(video, take), video).filter(m => m.field.k === line.field && m.needsClaim && m.spans.some(([a, b]) => a < ed.at + ed.len && b > ed.at));
   if (!A?.setTakeMeta || !A.setTakeMeta(video.id, take.id, patch)) return { ok: false, error: 'Nothing changed. Edit the words, or press Cancel.' };
   for (const m of lines) A.logAudit?.('owner', LINE_CHECKED, video.id, lineCheckedHead(take, m) + r, `#/studio/${video.id}?take=${take.id}&finding=${lineFindingId(take, m)}`);
   const nwq = String(text || '').replace(/\s+/g, ' ').trim();
@@ -1850,8 +1862,9 @@ export function hookCheck(take) {
   const secs = (n) => `${n} ${n === 1 ? 'second' : 'seconds'}`, wds = (n) => `${n} ${n === 1 ? 'word' : 'words'}`;
   const at = (k) => n0 ? Math.round(d0 * k / n0 * 10) / 10 : 0;
   let before = 0, q = null;
-  for (const s of sentences(s0.text)) { const n = words(s).length; if (/\?["”')\]]*$/.test(s)) { q = { text: s, n, before }; break; } before += n; }
-  const qOpen = !!q && q.before === 0, late = !first || first.start > 0.5;
+  for (const s of sentences(s0.text)) { const n = words(s).length; if (endsWithQuestion(s)) { q = { text: s, n, before }; break; } before += n; }
+  /* R51: scene 1 opens with a question exactly when contracts.js openingKind says so (Live's lineKind is the same judge) */
+  const qOpen = openingKind(s0.text) === 'question' && !!q && q.before === 0, late = !first || first.start > 0.5;
   const short = d0 <= 3, quick = qOpen && q.n <= 8 && d0 <= 6, pass = !late && (short || quick);
   const cap = first ? `the first caption shows at ${first.start.toFixed(1)} seconds${first.start > 0.5 ? ', not by half a second' : ''}` : 'no caption shows';
   /* scene 1 in facts: its length and words, and its question as it really comes ("opens with a question of 6 words (“…”), said by
@@ -1883,9 +1896,9 @@ export function checkedWords(doc) {
   const plats = platformsOf(doc?.profile);
   return { checked: [`the hook (${HOOK_RULE})`, `length against your answer${plats.includes('youtube') ? ` and the ${mmss(YT_LIMIT)} limit for YouTube Shorts` : ''}`, 'caption speed and the caption safe area', 'the narration speed against the scene lengths (an estimate)', 'repeated pictures', 'pictures that disagree with the words',
     'claims and numbers without a source in the scene words',
-    'every line you write in the title, description and cover text, a question included, wherever it sits (the description\'s Sources list and hashtag line too), listed as yours to add a source for, change or vouch for (Tubeline does not check facts you write)',
+    'every line you write in the title, description and cover text, a question included, wherever it sits (the description\'s Sources list and hashtag line too), listed as yours to add a source for, change or vouch for (Tubeline does not check facts you write); a description line that only says where a link is (“Link in my bio.”) is left to the link check instead',
     'every length and count the title, description and cover text say (“under a minute”, “Three Myths”) against the take', 'whether the title, description and cover text were written for the video as it is now',
-    'a verdict, a “no …” or a number you take out of one scene that another scene still says', 'the description\'s Sources list against the sources the claims use', 'title and cover length', 'title overlap with uploads in Research', 'hard words to say', 'whether the end leads back to the start'],
+    'a verdict, a “no …” or a number you take out of one scene that another scene still says', 'the description\'s Sources list against the sources the claims use', 'once you answer what this Short earns from: a spoken line that says so, early, and the product\'s name', 'web addresses and “link below” in the description, which viewers can\'t tap', 'title and cover length', 'title overlap with uploads in Research', 'hard words to say', 'whether the end leads back to the start'],
   notChecked: ['whether the hook grabs a viewer', 'what the words mean (Tubeline compares words and numbers, and does not open a source you add)', 'whether a line you write in the title, description or cover text is true', 'voice quality', 'how the voice fits each scene (Tubeline cannot hear it)', 'audio balance', plats.includes('tiktok') && 'TikTok\'s length limit for your account'].filter(Boolean) };
 }
 /** An example for the pronunciation box, from this take's own script: {word, sayAs}. The example script's takes name one each
@@ -1969,7 +1982,7 @@ export function runChecks(take, doc) {
   const firstUse = (id) => scenes.findIndex(s => (s.claimIds || []).includes(id));
   const seed = seedFor(vid), tally = { checked: 0, mine: 0, none: 0, opinion: 0, recheck: 0, yours: 0 };
   /* what you wrote in the title, description and cover (R20), and the claims the final checks keep for it */
-  const meta = metaReview(take, seedTake), metaById = new Map(meta.map(m => [m.id, m])), fmIds = new Set(claims.filter(fmClaim).map(c => c.id));
+  const meta = metaReview(take, seedTake, vid), metaById = new Map(meta.map(m => [m.id, m])), fmIds = new Set(claims.filter(fmClaim).map(c => c.id));
   /* R26: ONE finding for every line you wrote, the same words in the title, the description and the cover: the field, the line,
    * and that Tubeline does not check facts you write. Within 300 characters, the line's words kept whole (shorter quotes first) */
   const ownMsg = (m) => [200, 140, 100, 70, 40].map(k => `${cap1(m.field.the)}: ${qSen(m.sen, k)} ${OWN_LINE}`).find(x => x.length <= 300) || clip(`${cap1(m.field.the)}: ${qSen(m.sen, 30)} ${OWN_LINE}`, 300);
@@ -2335,10 +2348,248 @@ export function runChecks(take, doc) {
       fix: shared.length ? 'Info only: never needed for approval.' : 'Optional: end on a line that leads back into the opening. Info only: never needed for approval.' });
   }
 
+  // Wave 6 (docs/WAVE6-BRIEF.md section 3): what this Short earns from (video.money, his answer, never filled in for him) and the
+  // links in the description viewers can't tap. money.js is the only judge (disclosureFindings, linkWords); these lines only file
+  // what it found as final checks. Nothing here when the Short is not answered: Publishing asks that (money-unset).
+  moneyChecks(take, vid, plats).forEach(m => add(m.check, m.key, m.f));
+
   // what the demo cannot check
   add('voice', 'browser', { severity: SEVERITY.INFO, at: 0, message: 'Voice: the demo uses a browser voice, not ElevenLabs, so its quality is not representative.', fix: 'Real takes use ElevenLabs after you approve a paid test.' });
   add('audio', 'balance', { severity: SEVERITY.INFO, message: 'Audio balance: not checked in the demo (no music track).', fix: 'Checked on your PC once real production adds music.' });
   return out.map(f => ({ ...f, id: f.id.slice(0, 40) }));
+}
+
+/* ---------- Wave 6: what this Short earns from, and links viewers can't tap (docs/WAVE6-BRIEF.md section 3) ---------- */
+export const MONEY_CHECKS = Object.freeze(['money-said', 'money-product', 'money-link']);
+const MONEY_SEV = { block: SEVERITY.BLOCK, warn: SEVERITY.WARN, info: SEVERITY.INFO };
+const callMoney = (name, ...a) => { try { return typeof MONEY[name] === 'function' ? MONEY[name](...a) : null; } catch (e) { console.warn(`money.js ${name}`, e); return null; } };
+/** What a Short earns from, as Studio and Publishing say it ('' when not answered). */
+export const EARNS_WORDS = Object.freeze({ affiliate: 'your affiliate link (paid link)', own: 'your own offer', none: 'nothing' });
+/** The link words money.js found in a description or caption, as a quoted list ("“https://…” and “link below”"). */
+export const linkWordsList = (found) => listWords([...new Set((found || []).map(x => String(x?.words || x?.text || '').trim()).filter(Boolean))].slice(0, 3).map(w => '“' + clip(w, 60) + '”'));
+export const CHANNEL_PAGE_ADVICE = 'Links in a Short\'s description and comments can\'t be tapped. Put your link on your channel page and say “The link is on my channel page.”';
+export const TIKTOK_CAPTION_ADVICE = 'Tubeline found no TikTok page saying links in captions can be tapped: assume they can\'t.';
+const sceneStart = (take, id) => { let n = 0; for (const s of take.scenes || []) { if (s.id === id) return n; n += Number(s.dur) || 0; } return null; };
+/* what to do about each money finding money.js gives (its `words` are the message: money.js is the one judge of what was found).
+ * "under Request changes" is put in place of the button Studio shows for it (a scene's words), as for the other checks */
+const SAY_LIKE = { affiliate: '“I earn a commission if you buy through my link.”', own: '“This is my own guide.”' };
+const MONEY_FIX = {
+  'said-missing': 'Add the line to a scene, before or as the product is first mentioned, under Request changes. Or change your answer to what this Short earns from.',
+  'affiliate-alone': 'Change the words under Request changes to say “paid link” or “I earn from it”, or mark this as fine and say why.',
+  'said-late': 'Move the line to an earlier scene under Request changes, or mark this as fine and say why.',
+  'captions-info': 'Nothing to do.',
+  'product-unnamed': 'Type the name under “What this Short earns from”. Or mark this as fine and say why.',
+  /* R51: TikTok's Branded Content Policy accepts the name said out loud or written in the caption, so the description (the caption
+   * on TikTok) counts too (productNamedIn) */
+  'product-missing': 'Say its name in a scene, put it in the cover text, or write it in the description (on TikTok, the caption), under Request changes. Or mark this as fine and say why.' };
+function moneyWords(d, kind) {
+  const k = String(d.kind || d.key || ''), message = String(d.message || d.words || '');
+  if (message) return { message, fix: String(d.fix || MONEY_FIX[k] || (d.severity === 'info' ? 'Nothing to do.' : 'Change it under Request changes, or mark this as fine and say why.')) };
+  /* never reached with money.js as written: its findings carry their words. Kept so a finding without words still says the brief's */
+  if (d.check === 'money-said' && d.severity === 'block') return { message: `This Short earns from ${kind === 'own' ? 'your own offer' : 'your affiliate link'}, but it never says so. Add a line like ${SAY_LIKE[kind] || SAY_LIKE.affiliate}`, fix: MONEY_FIX['said-missing'] };
+  return { message: '', fix: '' };
+}
+/* ---------- R52: a line he wrote that only points at a link is not a fact to check ----------
+ * "Link in my bio.", "Get the kit: https://shop.example/kit (link below)": the money-link, money-bio or money-where look already
+ * says what is wrong with it (viewers can't tap it there, or his bio link is not on). Asking for a source for it too ("You wrote
+ * this line ... cannot tell whether it is true") was a second, false Needs you: there is no source for where a link is. The ONE
+ * judge for Studio's final checks and claims list (metaReview) and Publishing's review (which reads metaReview). Narrow on
+ * purpose: the line must have link words money.js finds (linkWords: a web address, "link below", "link in the description",
+ * "in the comments", "pinned comment", "link in my bio"), and once those are taken out, nothing may be left but words that point
+ * (get, see, tap, here, my, the ...) and the product's own name (his answer under "What this Short earns from"). A number, or any
+ * other word ("cures", "best", "50%"), keeps the whole line his, needing him as before. */
+const POINT_WORDS = new Set(('a an the my your our this that these those it its it\'s them here there now today get grab buy shop see tap click press check find '
+  + 'order pick out more info information details full list kit product products thing things stuff gear item items one ones deal offer guide go to visit '
+  + 'at on in for from via below above under down link links linked bio description caption comments comment pinned channel page profile website site '
+  + 'store and or is are you can yours everything i use all of with if want also just what where').split(' '));
+/** Is this sentence (one he wrote in the description or caption) only words that point at a link? See above. */
+export function linkOnlyLine(sen, video = null) {
+  const s = String(sen || '').replace(/[’‘]/g, '\'');
+  const found = callMoney('linkWords', s, 'tiktok', { bioOn: false });
+  if (!Array.isArray(found) || !found.some(x => x && x.words)) return false;
+  let rest = s;
+  for (const f of [...found].sort((a, b) => b.index - a.index)) rest = rest.slice(0, f.index) + ' ' + rest.slice(f.index + String(f.words).length);
+  if (/\d/.test(rest)) return false;
+  const prod = new Set(productKey(video?.money?.product).split(/[^a-z']+/).filter(Boolean));
+  const ws = rest.toLowerCase().split(/[^a-z']+/).map(w => w.replace(/^'+|'+$/g, '')).filter(Boolean);
+  return ws.every(w => POINT_WORDS.has(w) || prod.has(w));
+}
+/** R52: words said in the video that send viewers to a link they can't tap: a web address said (the captions show it too) or "link
+ *  below", "link in the description", "in the comments", "pinned comment" (money.js linkWords, the same test as the description's).
+ *  A Short's narration has no link to tap anywhere, and "below" is its description or comments, where YouTube says links can't be
+ *  tapped. "Link in my bio" is left to tiktokLinkTalk (TikTok, judged with his bio link). The ONE judge of this for Studio's final
+ *  checks (money-link with a scene) and Publishing (which carries that finding on both platforms).
+ *  {scenes: [{n, sceneId, at, words: [..]}], words: [all, in order], message, fix} or null. */
+export function spokenLinkWords(take, plats = PLATFORMS) {
+  const scenes = take?.scenes || [], hits = []; let at = 0;
+  for (const [i, s] of scenes.entries()) {
+    const f = callMoney('linkWords', String(s.text || ''), 'youtube', { bioOn: true });
+    const w = Array.isArray(f) ? [...new Set(f.filter(x => x && x.words && x.kind !== 'bio').map(x => String(x.words)))] : [];
+    if (w.length) hits.push({ n: i + 1, sceneId: s.id || '', at, words: w });
+    at += Number(s.dur) || 0;
+  }
+  if (!hits.length) return null;
+  const yt = plats.includes('youtube'), tt = plats.includes('tiktok'), words = [...new Set(hits.flatMap(h => h.words))];
+  const where = hits.length === 1 ? `Scene ${hits[0].n} says` : `Scenes ${listWords(hits.map(h => String(h.n)))} say`;
+  const why = yt ? 'A web address said or shown in a Short can\'t be tapped, nor can links in its description and comments.'
+    : 'A web address said or shown in a video can\'t be tapped, and Tubeline found no TikTok page saying links in captions can be.';
+  const advice = yt && !tt ? 'Put your link on your channel page and say “The link is on my channel page.”'
+    : yt ? 'Take them out, and say where your link is in the description or caption instead (your channel page; on TikTok, your bio once it is on).'
+    : 'Take them out: on TikTok your link goes in your bio, once it is on.';
+  const msg = (k) => `${where} ${listWords(words.slice(0, 3).map(w => '“' + clip(w, k) + '”'))}. ${why} ${advice}`;
+  const message = [60, 40, 24].map(msg).find(x => x.length <= 300) || clip(msg(20), 300);
+  return { scenes: hits, words, message,
+    fix: 'Take those words out under Request changes, or mark this as fine and say why.',
+    reviewFix: 'Change those words in Studio (the same video goes to every platform), or mark this as fine there and say why.' };
+}
+/** The money final checks of one take: [{check, key, f}] (f: severity, message, fix, sceneId, at). money.js judges; this only files. */
+function moneyChecks(take, vid, plats) {
+  const out = [], kind = vid?.money?.kind || '';
+  /* R51: not answered: one "Look at this" in Studio too (Studio said "All clear" while the question was open). Answering it is
+   * the only way out (no "Mark as fine"); Publishing asks the same question (moneyUnset is the one judge of "not answered") */
+  if (moneyUnset(vid)) out.push({ check: 'money-unset', key: 'unset', f: { severity: SEVERITY.WARN, at: null, message: MONEY_UNSET_STUDIO, fix: MONEY_UNSET_FIX } });
+  if (kind === 'affiliate' || kind === 'own') {
+    const found = callMoney('disclosureFindings', take, vid);
+    const list = Array.isArray(found) ? found.filter(d => d && MONEY_CHECKS.includes(d.check) && d.check !== 'money-link') : [];
+    /* the answer's product is part of each finding's subject: a new name is a new question, never an old decision carried over */
+    const pk = productKey(vid?.money?.product);
+    for (const d of list) {
+      /* R51: named in the description (the caption on TikTok) is named: TikTok's policy accepts the text caption */
+      if (d.check === 'money-product' && String(d.kind || d.key) === 'product-missing' && productNamedIn(take.description, vid)) continue;
+      const sev = MONEY_SEV[d.severity] || SEVERITY.INFO, sc = d.sceneId && (take.scenes || []).some(x => x.id === d.sceneId) ? d.sceneId : '';
+      const w = moneyWords(d, kind), at = Number.isFinite(d.at) ? d.at : sc ? sceneStart(take, sc) : null;
+      if (!w.message) continue;
+      out.push({ check: d.check, key: String(d.key || d.kind || d.severity + '|' + w.message) + (pk ? '|' + pk : ''), f: { severity: sev, sceneId: sc, at, message: clip(w.message, 300), fix: clip(w.fix || (sev === SEVERITY.INFO ? 'Nothing to do.' : ''), 300) } });
+    }
+  }
+  /* money-link, any Short: the description's web addresses and words that send viewers where a link can't be tapped */
+  /* Studio's test is the brief's list (addresses, "link below", "link in the description", "in the comments", "pinned comment"):
+   * "link in my bio" is Publishing's, which knows whether his bio link is on, so it is left out here ({bioOn: true}) */
+  /* R52: a Short for YouTube only has no bio: "link in my bio" there sends viewers nowhere, so it is listed with the rest */
+  const yt = plats.includes('youtube'), ytOnly = yt && !plats.includes('tiktok');
+  const found = callMoney('linkWords', String(take.description || ''), yt ? (ytOnly ? 'tiktok' : 'youtube') : 'tiktok', { bioOn: !ytOnly });
+  const lw = Array.isArray(found) ? found.filter(x => x && (x.words || x.text) && (ytOnly || x.kind !== 'bio')) : [];
+  if (lw.length) {
+    const what = linkWordsList(lw), advice = yt ? CHANNEL_PAGE_ADVICE : `${TIKTOK_CAPTION_ADVICE} Use your bio link once it is on.`;
+    out.push({ check: 'money-link', key: 'desc|' + lw.map(x => String(x.words || x.text)).join('|'), f: { severity: SEVERITY.WARN, at: null,
+      message: clip(`The description has ${what}. ${advice}`, 300),
+      fix: 'Take it out of the description under Request changes, or mark this as fine and say why. A Sources list with publisher names and no addresses is fine.' } });
+  }
+  /* R52: money-link said in the video (spokenLinkWords, the one judge): a web address or "link below" in the narration. Its own
+   * finding, on the first scene that says it (a scene finding: Change scene N's words), carried by Publishing on every platform */
+  const sp = spokenLinkWords(take, plats);
+  if (sp) out.push({ check: 'money-link', key: 'say|' + sp.scenes.map(h => h.n + ':' + h.words.join('|')).join('/'), f: { severity: SEVERITY.WARN,
+    sceneId: sp.scenes[0].sceneId, at: sp.scenes[0].at, message: clip(sp.message, 300), fix: clip(sp.fix, 300) } });
+  return out;
+}
+
+/* ---------- R51: Tubeline's own money words, the product's name in the caption, link words on TikTok, the open question ----------
+ * One judge each, read by Studio (final checks, the money field) and Publishing (publish-demo.js review items). Reading changes nothing. */
+/** "What this Short earns from" is not answered (video.money.kind ''): the ONE judge for Studio's money-unset check and Publishing's. */
+export const moneyUnset = (video) => !!video && !(video.money?.kind);
+export const MONEY_UNSET_STUDIO = 'What this Short earns from: not answered yet. Answer it under the title and description: it decides the disclosure checks (a spoken line that says so, and the product\'s name).';
+export const MONEY_UNSET_FIX = 'Answer it under “What this Short earns from”. Publishing asks the same question, and your answer counts for both.';
+/** The product's name as the checks compare it (money.js reads it the same way): brackets aside, curly quotes straight, lower case. */
+const productKey = (p) => String(p || '').replace(/\([^)]*\)/g, '').replace(/[’‘]/g, '\'').replace(/\s+/g, ' ').trim().toLowerCase();
+const textKey = (s) => String(s || '').replace(/[’‘]/g, '\'').replace(/\s+/g, ' ').toLowerCase();
+/** Is the product's name (his answer under "What this Short earns from") written in this text (a description or caption)? */
+export const productNamedIn = (text, video) => { const p = productKey(video?.money?.product); return !!p && textKey(text).includes(p); };
+/** The product's-name look for what goes out with one take (Studio: the take's description; Publishing: the description or caption
+ *  as it goes out): money.js's money-product finding for the scenes and the cover text, unless `text` names the product.
+ *  {severity, kind, message, fix} or null. moneyChecks files it in Studio; Publishing adds it when Studio had nothing to say. */
+export function productLook(take, video, text) {
+  const kind = video?.money?.kind || ''; if (!take || (kind !== 'affiliate' && kind !== 'own')) return null;
+  const found = callMoney('disclosureFindings', take, video), d = Array.isArray(found) ? found.find(x => x?.check === 'money-product' && x.severity !== 'info') : null;
+  if (!d || (String(d.kind || d.key) === 'product-missing' && productNamedIn(text, video))) return null;
+  const w = moneyWords(d, kind); return w.message ? { severity: MONEY_SEV[d.severity] || SEVERITY.WARN, kind: String(d.kind || d.key), message: clip(w.message, 300), fix: clip(w.fix, 300) } : null;
+}
+/** A stand-in workspace where the TikTok bio link is on, so money.js moneyLine words the TikTok line as it reads once it is on.
+ *  Whether his bio link IS on is judged separately (Publishing's money-bio and money-where items, money.js bioLinkOn). */
+const BIO_ON = Object.freeze({ money: Object.freeze({ tiktokAccount: 'business', tiktokVerified: true }), shortsPlan: Object.freeze({ ticks: Object.freeze({ 'sp-tt-1000': 'stand-in' }) }) });
+/** The Money route's suggested words for a Short that earns from something (money-data DISCLOSE): where the link is, on each
+ *  platform, and for an affiliate Short the line that says so. Words about him and his link, never a claim about the product. */
+function sayLines(kind) {
+  const L = (b, id) => String(MDATA.DISCLOSE?.[b]?.lines?.find(l => l.id === id)?.say || '');
+  return [...(kind === 'affiliate' ? [L('affiliate', 'aff-say')] : []), L('affiliate', 'aff-where'), L('affiliate', 'aff-where-tt')].filter(Boolean);
+}
+/** R52: Tubeline's money line for a Short, whole, as "Add the money line" puts it in: the YouTube line and the TikTok line as it
+ *  reads once the bio link is on (money.js moneyLine). Whether the bio link IS on does not change which line is Tubeline's: a line
+ *  added while it was on is still Tubeline's line after it goes off, and "Take the money line out" must still find it. [] when the
+ *  Short earns from nothing or is not answered. */
+export function moneyLineTexts(video) {
+  const kind = video?.money?.kind || ''; if (kind !== 'affiliate' && kind !== 'own') return [];
+  return [...new Set([callMoney('moneyLine', null, video, 'youtube'), callMoney('moneyLine', BIO_ON, video, 'tiktok')].map(l => String(l || '').trim()).filter(Boolean))];
+}
+/** Tubeline's own money words for a Short, one normalized sentence each (normSen): its money line (money.js moneyLine, for YouTube
+ *  and for TikTok as it reads once the bio link is on) and the Money route's suggested lines for its answer. [] when it earns from
+ *  nothing or is not answered. metaReview reads these, word for word, as Tubeline's lines in the description, not his. */
+export function tubelineMoneyLines(video) {
+  const kind = video?.money?.kind || ''; if (kind !== 'affiliate' && kind !== 'own') return [];
+  const lines = [...moneyLineTexts(video), ...sayLines(kind)];
+  return [...new Set(lines.flatMap(l => sentenceSpans(String(l || ''), 0).map(u => normSen(u.sen))).filter(Boolean))];
+}
+/** Tubeline's money words found in a description or caption, word for word: [{sen (as written), place: 'channel' | 'bio' | ''}]
+ *  (where the sentence says the link is). Publishing's money-where item reads it. */
+export function moneyLinesIn(text, video) {
+  const mine = new Set(tubelineMoneyLines(video)); if (!mine.size) return [];
+  const out = [];
+  for (const line of String(text || '').split('\n')) for (const u of sentenceSpans(line, 0)) {
+    const k = normSen(u.sen); if (!mine.has(k)) continue;
+    out.push({ sen: u.sen, place: /\bon my channel page\b/.test(k) ? 'channel' : /\bin my bio\b/.test(k) ? 'bio' : '' });
+  }
+  return out;
+}
+/* words that point viewers at a link to tap ("through my link", "paid link", "the link is on my channel page", "is linked in my
+ * bio"), not "link" as in a connection ("the link between tides and the Moon") */
+export const LINK_TALK = /\b(?:my|paid|affiliate)\s+links?\b|\bthe\s+links?\s+(?:is|are|in|on|below|under)\b|\blinked\s+(?:on|in|below|under)\b|\blinks?\s+in\s+(?:my\s+|the\s+)?bio\b/i;
+const BIO_RULE_FALLBACK = 'Only once your bio link is on: before that, say nothing about a link on TikTok.';
+/** One video goes to both platforms: words in it about a link (a disclosure "through my link", "the link is on my channel page")
+ *  also play on TikTok, where his bio link may not be on yet. The ONE judge for Studio (beside "What this Short earns from") and
+ *  Publishing's TikTok review (money-tt-link). {n (scene number; 0 = the cover text), sceneId, at, sen, rule, message, fix}, or
+ *  null: when the Short earns from nothing or is not answered, does not go to TikTok, his bio link is on (money.js bioLinkOn), or
+ *  no scene and no cover text talks about a link. `tiktok: true` when the caller already knows it goes to TikTok (a TikTok review). */
+export function tiktokLinkTalk(take, video, doc, { tiktok = false } = {}) {
+  const kind = video?.money?.kind || ''; if (!take || (kind !== 'affiliate' && kind !== 'own')) return null;
+  if (!tiktok && !platformsOf(doc?.profile, video).includes('tiktok')) return null;
+  if (callMoney('bioLinkOn', doc)) return null;
+  let at = 0, hit = null;
+  for (const [i, s] of (take.scenes || []).entries()) {
+    const sen = sentences(s.text).find(x => LINK_TALK.test(x));
+    if (sen) { hit = { n: i + 1, sceneId: s.id || '', at, sen }; break; }
+    at += Number(s.dur) || 0;
+  }
+  if (!hit) { const c = String(take.thumbnail?.text || '').trim(); if (LINK_TALK.test(c)) hit = { n: 0, sceneId: '', at: null, sen: c }; }
+  if (!hit) return null;
+  let rule = ''; try { rule = String(MONEY.ruleById?.('aff-where-tt')?.text || ''); } catch { rule = ''; }
+  rule = rule || BIO_RULE_FALLBACK;
+  const where = hit.n ? `scene ${hit.n} says` : 'the cover text says';
+  /* R52: when the line is his disclosure ("I earn a commission if you buy through my link"), the disclosure must stay: only its
+   * link words go. money.js disclosureWithoutLink gives the same disclosure with no link words, which Studio's money-said check
+   * accepts, so following this advice never leaves a Short that "never says so" */
+  const alt = String(callMoney('disclosureWithoutLink', hit.sen, video) || '');
+  if (alt) {
+    const head = (k) => `On TikTok, ${where} ${qSen(hit.sen, k)} Your bio link is not on yet: there is no link to tap. Keep the disclosure, without the link words: “${alt}”`;
+    /* the quote is shortened first; the line saying Studio's check accepts the new words goes only when nothing else fits */
+    const ks = [120, 80, 50, 30], tries = [...ks.map(k => head(k) + ' It still says you earn from it, so Studio\'s check is met.'), ...ks.map(head)];
+    const message = tries.find(x => x.length <= 300) || clip(head(30), 300);
+    return { ...hit, rule, alt, disclosure: true, message,
+      fix: 'Change those words under Request changes as above (the same words go to YouTube), or post this Short to YouTube only for now.',
+      reviewFix: 'Change those words in Studio as above (the same words go to YouTube), or post this Short to YouTube only for now (cancel this TikTok post), or mark this as fine and say why.' };
+  }
+  const say = (k) => `On TikTok, ${where} ${qSen(hit.sen, k)} Your bio link is not on yet, so TikTok viewers have no link to tap. The Money route says: “${rule}”`;
+  const message = [120, 80, 50].map(say).find(x => x.length <= 300) || clip(say(30), 300);
+  return { ...hit, rule, alt: '', disclosure: false, message, fix: 'Post this Short to YouTube only for now, or change those words under Request changes: the same words go to YouTube. Your TikTok account type and followers are on Plan, Money route.',
+    reviewFix: 'Post this Short to YouTube only for now (cancel this TikTok post), or change those words in Studio (the same words go to YouTube), or mark this as fine and say why.' };
+}
+/** Names of the money checks, the way the lists name a check ("the link viewers can't tap"). Studio, shell.js and Publishing read
+ *  them here. TikTok's link words are "may not be able to tap": no TikTok page confirms either way. */
+export const MONEY_CHECK_NAMES = Object.freeze({ 'money-said': 'line that says what the Short earns from', 'money-product': 'product\'s name',
+  'money-link': 'link viewers can\'t tap', 'money-unset': 'answer to what this Short earns from' });
+/** A money check's name for one finding: Studio's description check reads a TikTok-only Short's description as a caption, where a
+ *  link may not be tappable (TIKTOK_CAPTION_ADVICE). '' for any other check. */
+export function moneyCheckName(f) {
+  if (f?.check === 'money-link' && String(f.message || '').includes(TIKTOK_CAPTION_ADVICE)) return 'link viewers may not be able to tap';
+  return MONEY_CHECK_NAMES[f?.check] || '';
 }
 
 /* ---------- what happens when a stage finishes ---------- */
@@ -2460,14 +2711,14 @@ function stepTake(api, doc, v, t, idx, now, mem) {
     return 1;
   }
   let found = null;
-  if (s === 'facts' && A.setFactCheck) { const fc = factCheck(t, seedTakeOf(v, t), seedFor(v)); found = { _found: fc.found, _recheck: fc.rechecked, _mismatch: fc.mismatched, _meta: fc.claims.filter(c => fmClaim(c) && !c.source?.url).length }; A.setFactCheck(v.id, t.id, { claims: fc.claims, links: fc.links }); }
+  if (s === 'facts' && A.setFactCheck) { const fc = factCheck(t, seedTakeOf(v, t), seedFor(v), v); found = { _found: fc.found, _recheck: fc.rechecked, _mismatch: fc.mismatched, _meta: fc.claims.filter(c => fmClaim(c) && !c.source?.url).length }; A.setFactCheck(v.id, t.id, { claims: fc.claims, links: fc.links }); }
   const now2 = () => api.get().videos.find(x => x.id === v.id)?.variants.find(x => x.id === t.id);
   let fresh = now2() || t;   // with the claims just written
   if (s === 'preflight') {
     /* the claims for what you wrote in the title, description and cover (R20) are brought in line with those words first: a
      * change to them makes only the title step and this step again, never the fact check */
     if (A.setFactCheck) {
-      const want = [...(fresh.claims || []).filter(c => !fmClaim(c)), ...metaClaims(fresh, seedTakeOf(v, fresh))].slice(0, 60);
+      const want = [...(fresh.claims || []).filter(c => !fmClaim(c)), ...metaClaims(fresh, seedTakeOf(v, fresh), v)].slice(0, 60);
       if (JSON.stringify(want) !== JSON.stringify(fresh.claims || [])) { A.setFactCheck(v.id, t.id, { claims: want }); fresh = now2() || fresh; }
     }
     writeFindings(api, v, fresh, runChecks(fresh, api.get()));
@@ -2493,7 +2744,13 @@ function keptLog(t, same) {
 /* R40: the title check (originality) is not in this list: titleState says what changed about it, naming the upload, and a change
  * only in how a matching upload stands (scheduled, then public) rewrites its words quietly, keeping his decision and the approval */
 const OUTSIDE = { length: 'Your answer to “Where you post and how long” changed', length_limit: 'Your answer to where you post changed', tiktok_length: 'Where you post or the TikTok connection changed',
-  pronunciation: 'Another take of this video got a pronunciation fix' };
+  pronunciation: 'Another take of this video got a pronunciation fix',
+  /* Wave 6: his answer to what this Short earns from (Studio or Publishing, store.ACTIONS.setVideoMoney) */
+  'money-said': 'Your answer to “What this Short earns from” changed', 'money-product': 'Your answer to “What this Short earns from” changed',
+  /* the description's links: only a take checked before these checks existed, or another platform answer, reaches here */
+  'money-link': 'What the final checks say about links in the description changed',
+  /* R51: the open question; a take checked before this check existed is said as such in outsideState */
+  'money-unset': 'Your answer to “What this Short earns from” changed' };
 const lowFirst = (s) => s ? s[0].toLowerCase() + s.slice(1) : s;
 const needYou = (n) => `${n} ${n === 1 ? 'needs' : 'need'} you`;
 /* the note on an approved take whose checks ran again after it was approved */
@@ -2504,7 +2761,9 @@ const LOOK_WORDS = { length: 'the length against your answer', length_limit: 'th
   title: 'the title', description: 'the description', thumbnail: 'the cover text', narration_speed: 'the narration speed', hook: 'the hook', caption_speed: 'caption speed',
   caption_safe: 'the caption safe area', visual_repeat: 'a repeated picture', source_owner: 'a source you added', claim_not_said: 'a claim the words no longer say',
   missing_claim: 'a claim missing from the list', unsourced_claim: 'a claim without a source', picture_mismatch: 'a picture and its words',
-  meta_stale: 'the title, description and cover text', scene_agree: 'scenes that may no longer agree' };
+  meta_stale: 'the title, description and cover text', scene_agree: 'scenes that may no longer agree',
+  'money-said': 'saying what the Short earns from', 'money-product': 'the product\'s name', 'money-link': 'a link viewers can\'t tap',
+  'money-unset': 'your answer to what this Short earns from' };
 /** The "Look at this" checks still open on a take's version shown (never the note on an approved take). */
 export const openLooks = (t) => (t?.findings || []).filter(f => f.severity === SEVERITY.WARN && !f.resolved && f.version === t.version && f.check !== APPROVAL_CHECK);
 /** One line for the Approve area: "4 things to look at are still open: the length against your answer, a source you added, the
@@ -2673,7 +2932,7 @@ function recheckNow(api, v, t, why, { title = false } = {}) {
 function rulesRerun(api, v, t) {
   const A = api.ACTIONS, cur = () => api.get().videos.find(x => x.id === v.id)?.variants.find(x => x.id === t.id) || t;
   if (A.setFactCheck) {
-    const want = [...(t.claims || []).filter(c => !fmClaim(c)), ...metaClaims(t, seedTakeOf(v, t))].slice(0, 60);
+    const want = [...(t.claims || []).filter(c => !fmClaim(c)), ...metaClaims(t, seedTakeOf(v, t), v)].slice(0, 60);
     if (JSON.stringify(want) !== JSON.stringify(t.claims || [])) A.setFactCheck(v.id, t.id, { claims: want });
   }
   recheckNow(api, v, cur(), 'Tubeline\'s final checks were updated');
@@ -2688,7 +2947,8 @@ function outsideState(t, doc) {
   let why = '';
   for (const k of Object.keys(OUTSIDE)) {
     const a = now.filter(f => f.check === k).map(sig).sort().join('\n'), b = had.filter(f => f.check === k).map(sig).sort().join('\n');
-    if (a !== b) { why = OUTSIDE[k]; break; }
+    /* R51: the question still not answered, on a take checked before Studio asked it, is a new check, not a changed answer */
+    if (a !== b) { why = k === 'money-unset' && a && !b && !(t.findings || []).some(f => MONEY_CHECKS.includes(f.check)) ? 'Tubeline\'s final checks now ask what this Short earns from' : OUTSIDE[k]; break; }
   }
   const tn = fs.find(f => f.check === 'originality') || null, th = (t.findings || []).find(f => f.check === 'originality') || null;
   let title = null;
@@ -2780,7 +3040,8 @@ export function takeStatusWords(t, video = null) {
  * header that already says "45 seconds" is never shown over a length check that still quotes "30 seconds" (it used to wait for
  * the next tick of the engine). A take still being made reads them when its final checks step runs. */
 /* R40: 'publish' too: an upload sent, scheduled or gone public changes what the title check finds (titles.js channelUploads) */
-const OUTSIDE_WHY = new Set(['profile', 'setup', 'research', 'connection', 'ideas', 'load', 'publish']);
+/* Wave 6: 'money' too: his answer to what a Short earns from (setVideoMoney) changes the disclosure checks */
+const OUTSIDE_WHY = new Set(['profile', 'setup', 'research', 'connection', 'ideas', 'load', 'publish', 'money']);
 let inOutside = false;
 /** Run the final checks of every finished take again at once, in place, where something outside it changed what they say (the
  *  same run as the engine's tick: outsideState, then recheckNow or quietTitle). Returns how many takes ran again. */
@@ -3037,6 +3298,11 @@ export function selfCheck(seed = SEEDS.moon) {
       && hq.short === 'is “Look at this”: scene 1 runs 20 seconds before the first cut' && hEnd?.severity === SEVERITY.WARN && /has 45 words before its question \(“What if the Moon disappeared tonight\?”\), which starts about 15\.9 seconds in/.test(hEnd.message) && !/no question/.test(hEnd.message)
       && [hq, hEnd].every(h => h.message.length <= 300),
       `the hook says what scene 1 really does: a long opener is a look, and the question is measured as said (${hq?.message} | ${hEnd?.message})`);
+    /* R51: a question first, then the disclosure in the same scene: it opens with a question, by the same judge Live uses */
+    const qDisc = 'What if the Moon disappeared tonight? Try it with a plasma ball. I earn a commission if you buy through my link.';
+    const hDisc = hookCheck({ ...takes[0], scenes: [{ ...s0, dur: 8, text: qDisc }, ...takes[0].scenes.slice(1)] }), hStat = hookCheck({ ...takes[0], scenes: [{ ...s0, dur: 8, text: 'The Moon is leaving us. Why?' }, ...takes[0].scenes.slice(1)] });
+    ok(/a 6-word question/.test(hDisc?.message || '') && openingKind(qDisc) === 'question' && /has 5 words before its question/.test(hStat?.message || '') && openingKind('The Moon is leaving us. Why?') === 'statement',
+      `R51 the hook check and Live's opening-line judge (contracts.js openingKind) agree (${hDisc?.message.slice(0, 80)} | ${hStat?.message.slice(0, 80)})`);
     const hooks = chk.map(f => f.filter(x => x.check === 'hook'));
     ok(hooks.every(h => h.length === 1 && h[0].severity === SEVERITY.INFO && /^Hook: passes\. The first caption shows at 0\.0 seconds, and scene 1 runs 3 seconds and (opens with a \d+-word question \(“[^”]+”\)|has \d+ words)\. Whether it grabs a viewer is yours to judge: watch the start\.$/.test(h[0].message) && h[0].message.length <= 300
       && h[0].fix === `Nothing to do. Studio's hook rule: ${HOOK_RULE}.` && HOOK_RULE === 'the first caption by half a second, and scene 1 at most 3 seconds, or 6 if it opens with a question of 8 words or fewer'),
@@ -3062,6 +3328,13 @@ export function selfCheck(seed = SEEDS.moon) {
     ok(runChecks(edited, doc).some(x => x.check === 'number_no_claim' && x.severity === SEVERITY.BLOCK && x.message.includes('99')), 'an edit that adds an unsourced number is a blocking final check (reachable through an edit)');
     const fc1 = factCheck(edited, seed.takes[0]);
     ok(fc1.found.length === 1 && fc1.claims.filter(c => c.id.startsWith(FC)).length === 1 && fc1.links[edited.scenes[0].id].some(id => id.startsWith(FC)), 'the fact check adds the unbacked sentence as a claim without a source, linked to its scene');
+    /* R53: adding only the spoken disclosure (a money line) to a checked scene is not a change to what was checked; a fact added
+     * with it still is */
+    { const ci = seed.takes[0].scenes.findIndex(s => (s.claimIds || []).length), sc0 = seed.takes[0].scenes[ci];
+      const withLine = (extra) => ({ ...seed.takes[0], scenes: seed.takes[0].scenes.map((s, i) => i === ci ? { ...s, text: extra + ' ' + s.text } : s) });
+      const fd = factCheck(withLine('I earn a commission if you buy the moon lamp.'), seed.takes[0]), ff = factCheck(withLine('The Moon weighs a lot more than you think.'), seed.takes[0]);
+      ok(ci >= 0 && !fd.rechecked.length && (sc0.claimIds || []).every(id => fd.links[sc0.id].includes(id)) && ff.rechecked.length === 1,
+        `R53: a disclosure line added to a checked scene keeps its sources and needs no re-check; other new words still do (${fd.rechecked.length}, ${ff.rechecked.length})`); }
     const off = runChecks({ ...takes[1], title: '10 facts about the space station in 13 minutes' }, doc);
     const offB = off.filter(x => x.check === 'title' && x.severity === SEVERITY.BLOCK);
     /* R24: the length and the count a line says are measured against the take (one finding). R26: and the line is yours, which
@@ -3848,6 +4121,103 @@ export function selfCheck(seed = SEEDS.moon) {
       const cc2 = changeCosts({ variants: [{ label: 'A', costs: [nl(666), nl(666, 1)] }, { label: 'C', costs: [nl(671), nl(671, 1)] }] });
       ok(exactSum === 0.17 && roundedSum === 0.18 && cc2.total === 0.11 && /^changes since: \$0\.11 more: Take A \$0\.053, Take C \$0\.054, added before rounding to the cent$/.test(cc2.words),
         `R31: Take A's three narrations (698, 701, 698 characters) add to $${exactSum.toFixed(2)}, not $${roundedSum.toFixed(2)}; two remakes of about 5.3 cents read “${cc2.words}”`); }
+    /* Wave 6 (R50): what this Short earns from (video.money, his answer) and links viewers can't tap. money.js is the one judge
+     * (disclosureFindings, linkWords); the final checks file what it found. Run on copies of the example take, never the store. */
+    { const base = takes[0], P = 'Plasma ball (demo)', mdoc = (money) => ({ ...doc, videos: [{ ...v(), money }] });
+      const sc = (edit) => ({ ...base, scenes: base.scenes.map((x, i) => edit[i] != null ? { ...x, text: edit[i] } : x) });
+      const mf = (t, money, k) => runChecks(t, mdoc(money)).filter(f => f.check === k);
+      const aff = { kind: 'affiliate', product: P }, own = { kind: 'own', product: 'Moon cards (demo)' };
+      const prod = 'This plasma ball lights up when you touch it.', disc = 'I earn a commission if you buy through my link.';
+      const noSay = sc({ 1: prod }), late = sc({ 1: prod, 2: disc }), early = sc({ 0: base.scenes[0].text + ' ' + disc, 1: prod }), alone = sc({ 0: base.scenes[0].text + ' This is my affiliate link.', 1: prod });
+      ok(!runChecks(noSay, mdoc({ kind: '', product: '' })).some(f => MONEY_CHECKS.includes(f.check) && f.check !== 'money-link') && !runChecks(noSay, mdoc({ kind: 'none', product: '' })).some(f => f.check === 'money-said' || f.check === 'money-product'),
+        'R50: a Short not answered, or earning from nothing, has no disclosure check (never filled in for him)');
+      const b0 = mf(noSay, aff, 'money-said').find(f => f.severity === SEVERITY.BLOCK), b1 = mf(sc({ 1: 'This box of cards is mine.' }), own, 'money-said').find(f => f.severity === SEVERITY.BLOCK);
+      /* R52: the line it suggests is the Money route's for a YouTube-only Short, and the link-free one for a Short that also goes to
+       * TikTok (money.js disclosureSay): following it never trips the TikTok link-words look */
+      const ytV = { ...v(), platforms: ['youtube'], money: aff }, ttV = { ...v(), platforms: ['youtube', 'tiktok'], money: aff };
+      const bY = runChecks(noSay, { ...doc, videos: [ytV] }).find(f => f.check === 'money-said' && f.severity === SEVERITY.BLOCK), bT = runChecks(noSay, { ...doc, videos: [ttV] }).find(f => f.check === 'money-said' && f.severity === SEVERITY.BLOCK);
+      ok(!!b0 && /^This Short earns from your affiliate link, but it never says so\. Add a line like “/.test(b0.message) && /^This Short earns from your own offer, but it never says so\./.test(b1?.message || '')
+        && /Add a line like “I earn a commission if you buy it\.”/.test(bY?.message || '') && /Add a line like “I earn a commission if you buy the plasma ball\.”/.test(bT?.message || '') && !LINK_TALK.test(MONEY.disclosureSay(ttV)),
+        `R50/R52: an affiliate (or own offer) Short whose script never says so is blocked; the line it suggests has no link words when the Short also goes to TikTok (${bY?.message} | ${bT?.message} | ${b1?.message})`);
+      const lw = mf(late, aff, 'money-said'), ew = mf(early, aff, 'money-said'), aw = mf(alone, aff, 'money-said');
+      ok(!lw.some(f => f.severity === SEVERITY.BLOCK) && lw.some(f => f.severity === SEVERITY.WARN) && !ew.some(f => f.severity !== SEVERITY.INFO),
+        `R50: the line after the product's first mention is a look (say it earlier); moved earlier it clears (${lw.map(f => f.severity + ': ' + f.message).join(' | ')} || ${ew.map(f => f.severity).join()})`);
+      ok(aw.some(f => f.severity === SEVERITY.WARN && /“affiliate link” alone may not be understood \(FTC\)/.test(f.message)), `R50: “affiliate link” alone is a look (${aw.map(f => f.message).join(' | ')})`);
+      ok(ew.some(f => f.severity === SEVERITY.INFO && /Your captions show the spoken line on screen at the same time/.test(f.message)), `R50: a Short that says it gets the note that captions show the spoken line (${ew.map(f => f.message).join(' | ')})`);
+      const pw = mf(sc({ 0: base.scenes[0].text + ' ' + disc }), { kind: 'affiliate', product: 'Telescope kit (demo)' }, 'money-product'), pOk = mf(early, aff, 'money-product');
+      ok(pw.some(f => f.severity === SEVERITY.WARN && /^Say or show the product's name: TikTok needs viewers to know it without opening your profile\./.test(f.message)) && !pOk.some(f => f.severity !== SEVERITY.INFO),
+        `R50: a product named nowhere in the script or cover is a look; named, it passes (${pw.map(f => f.message).join(' | ')})`);
+      const dl = { ...base, description: 'Moon myths.\nGet the kit: https://shop.example/kit (link below)\n\nSources:\n- NASA Science\n\n#moon' }, ml = runChecks(dl, doc).filter(f => f.check === 'money-link');
+      ok(ml.length === 1 && ml[0].severity === SEVERITY.WARN && ml[0].message.includes(CHANNEL_PAGE_ADVICE) && /https:\/\/shop\.example\/kit/.test(ml[0].message) && /link below/.test(ml[0].message),
+        `R50: a web address and “link below” in the description are a look, with the channel-page advice (${ml[0]?.message})`);
+      ok(chk.every(f => !f.some(x => x.check === 'money-link')) && seed.takes.every(t => !(MONEY.linkWords?.(t.description, 'youtube') || []).length), 'R50: the example takes\' descriptions (Sources lists with publisher names, no addresses) have no link words');
+      const tkOnly = { ...doc, profile: { ...doc.profile, platforms: ['tiktok'] } }, mlT = runChecks(dl, tkOnly).find(f => f.check === 'money-link');
+      ok(mlT?.message.includes(TIKTOK_CAPTION_ADVICE) && !mlT.message.includes('channel page'), `R50: TikTok only: the caption advice, not YouTube's channel page (${mlT?.message})`);
+      /* R52: a web address or "link below" said in the video is a look too (spokenLinkWords), on its scene, on every platform */
+      const ytOnlyD = { ...mdoc(aff), profile: { ...doc.profile, platforms: ['youtube'] } }, vY = ytOnlyD.videos[0];
+      const spk = sc({ 0: base.scenes[0].text + ' I earn a commission if you buy through my link, see https://shop.example/plasma, link below.', 1: prod });
+      const sl = runChecks(spk, ytOnlyD).filter(f => f.check === 'money-link');
+      ok(sl.length === 1 && sl[0].severity === SEVERITY.WARN && sl[0].sceneId === base.scenes[0].id && sl[0].at === 0 && /^Scene 1 says “https:\/\/shop\.example\/plasma” and “link below”\./.test(sl[0].message)
+        && sl[0].message.includes('The link is on my channel page') && sl[0].message.length <= 300 && !runChecks(base, ytOnlyD).some(f => f.check === 'money-link'),
+        `R52: a web address and “link below” said in scene 1 are a look on that scene, with the channel-page advice (${sl[0]?.message})`);
+      const slB = spokenLinkWords(spk, ['youtube', 'tiktok']), slT = spokenLinkWords(spk, ['tiktok']);
+      ok(slB && slT && !slB.message.includes('“The link is on my channel page.”') && /bio/.test(slT.message) && !/channel page/.test(slT.message) && [slB, slT].every(x => x.message.length <= 300 && !/…/.test(x.message))
+        && !spokenLinkWords(sc({ 1: 'The link between tides and the Moon is gravity.' })), 'R52: the spoken-link advice fits each platform mix, whole; “the link between” is not a link');
+      /* R52: a line he wrote that only points at a link is not a fact to check (linkOnlyLine): the link look says it, once */
+      const LO = [['Link in my bio.', true], ['Get the kit: https://shop.example/kit (link below)', true], ['Grab the plasma ball here: shop.example/plasma', true],
+        ['The plasma ball cures headaches, link below.', false], ['Get 50% off at shop.example/plasma', false], ['Moon facts in under a minute.', false], ['Tides follow the Moon.', false]];
+      const loBad = LO.filter(([x, want]) => linkOnlyLine(x, vY) !== want);
+      const ownOf = (d) => metaReview({ ...base, description: d }, seed.takes[0], vY).filter(m => m.own && m.field.k === 'description').map(m => m.sen);
+      const o1 = ownOf(dl.description), o2 = ownOf(base.description + '\nLink in my bio.\nThe plasma ball cures headaches, link below.');
+      ok(!loBad.length && !o1.some(x => /shop\.example/.test(x)) && o2.length === 1 && o2[0] === 'The plasma ball cures headaches, link below.',
+        `R52: link-only lines are not his facts to check; a line with a claim in it still is (${loBad.map(x => x[0]).join(' | ')} / ${o1.join(' | ')} / ${o2.join(' | ')})`);
+      const ybio = runChecks({ ...base, description: base.description + '\nLink in my bio.' }, ytOnlyD).find(f => f.check === 'money-link');
+      ok(!!ybio && /Link in my bio/.test(ybio.message) && !runChecks({ ...base, description: base.description + '\nLink in my bio.' }, mdoc(aff)).some(f => f.check === 'money-link'),
+        'R52: “link in my bio” in a YouTube-only Short\'s description is a look (YouTube has no bio); for both platforms Publishing judges it with the bio link');
+      ok(moneyLineTexts(vY).length === 2 && moneyLineTexts(vY).every(l => !/https?:|www\./.test(l)) && /in my bio/.test(moneyLineTexts(vY)[1]) && !moneyLineTexts({ money: { kind: 'none' } }).length,
+        'R52: moneyLineTexts gives the YouTube line and the TikTok line as it reads once the bio link is on, whatever the bio link is now');
+      /* his answer changes the disclosure checks of a finished take at once (an outside change), named */
+      const fin = { ...noSay, findings: runChecks(noSay, mdoc({ kind: '', product: '' })).map(f => preflightFinding({ ...f, variantId: noSay.id, version: noSay.version })) };
+      ok(outsideState(fin, mdoc(aff)).why === 'Your answer to “What this Short earns from” changed' && outsideState(fin, mdoc({ kind: '', product: '' })).why === '',
+        'R50: answering what the Short earns from runs its final checks again, and says why');
+      /* R51: the open question is a look in Studio too; the product named in the caption counts; Tubeline's own money line is not
+       * a line he wrote; link words in a both-platform Short are pointed out for TikTok while the bio link is not on */
+      const un = runChecks(noSay, mdoc({ kind: '', product: '' })).filter(f => f.check === 'money-unset');
+      ok(un.length === 1 && un[0].severity === SEVERITY.WARN && un[0].message === MONEY_UNSET_STUDIO && !runChecks(noSay, mdoc({ kind: 'none', product: '' })).some(f => f.check === 'money-unset') && moneyUnset({ money: { kind: '' } }) && !moneyUnset({ money: { kind: 'none' } }),
+        `R51: not answered is one “Look at this” in Studio's final checks (never “All clear”); answered, it is gone (${un.map(f => f.message).join(' | ')})`);
+      const inCap = { ...sc({ 0: base.scenes[0].text + ' ' + disc }), description: 'Telescope kit (demo) for the Moon at home.\n\n#moon' };
+      ok(!mf(inCap, { kind: 'affiliate', product: 'Telescope kit (demo)' }, 'money-product').some(f => f.severity !== SEVERITY.INFO) && productNamedIn('A telescope KIT for you', { money: { product: 'Telescope kit (demo)' } }) && !productNamedIn('A telescope', { money: { product: 'Telescope kit (demo)' } }),
+        'R51: the product named in the description (the caption on TikTok) is named: TikTok\'s policy accepts the text caption');
+      const vm = { ...v(), money: aff }, line = MONEY.moneyLine?.(null, vm, 'youtube') || '';
+      const withLine = { ...base, description: base.description.replace(/\n\n#/, `\n\n${line}\n\n#`) }, mine = (t, vv) => metaReview(t, seed.takes[0], vv).filter(m => m.own).map(m => m.sen);
+      const reword = { ...base, description: base.description.replace(/\n\n#/, '\n\nThe plasma ball cures headaches. Paid link: I earn if you buy.\n\n#') };
+      ok(!!line && tubelineMoneyLines(vm).length >= 3 && !mine(withLine, vm).length && mine(withLine, null).length === 2 && mine(reword, vm).length === 1 && mine(reword, vm)[0] === 'The plasma ball cures headaches.'
+        && moneyLinesIn(withLine.description, vm).map(x => x.place).join() === 'channel,',
+        `R51: “Add the money line” puts Tubeline's sentence in, which is not listed as a line he wrote; anything else he types stays his (${mine(withLine, null).join(' | ')} || ${mine(reword, vm).join(' | ')})`);
+      const both = { ...mdoc(aff), profile: { ...doc.profile, platforms: ['youtube', 'tiktok'] }, money: { tiktokAccount: 'personal' }, shortsPlan: { ticks: {} } };
+      const ytOnly = { ...both, profile: { ...both.profile, platforms: ['youtube'] } }, on = { ...both, money: { tiktokAccount: 'business', tiktokVerified: true }, shortsPlan: { ticks: { 'sp-tt-1000': 'x' } } };
+      /* R52: choosing a business account (with the account-type step ticked) does not turn the bio link on: the look stays */
+      const bizOnly = { ...both, money: { tiktokAccount: 'business' }, shortsPlan: { ticks: { 'sp-tt-account': 'x' } } }, bizNoStep = { ...both, money: { tiktokAccount: 'business', tiktokVerified: true }, shortsPlan: { ticks: { 'sp-tt-account': 'x' } } };
+      const where = sc({ 0: base.scenes[0].text + ' The link is on my channel page.', 1: prod }), tlW = tiktokLinkTalk(where, vm, both);
+      const tl = tiktokLinkTalk(early, vm, both), conn = sc({ 1: 'The link between tides and the Moon is gravity.' });
+      ok(tlW?.n === 1 && /^On TikTok, scene 1 says “/.test(tlW.message) && /Your bio link is not on yet/.test(tlW.message) && /say nothing about a link on TikTok/.test(tlW.message) && tlW.message.length <= 300 && !tlW.disclosure
+        && !!tl && !tiktokLinkTalk(early, vm, ytOnly) && !tiktokLinkTalk(early, vm, on) && !tiktokLinkTalk(early, { ...vm, money: { kind: 'none', product: '' } }, both) && !tiktokLinkTalk(conn, vm, both)
+        && !!tiktokLinkTalk(early, vm, ytOnly, { tiktok: true }) && !!tiktokLinkTalk(early, vm, bizOnly) && !!tiktokLinkTalk(early, vm, bizNoStep),
+        `R51/R52: a Short for both platforms whose words talk about a link is pointed out for TikTok while the bio link is not on (a business account alone, or verified without the bio step, is not on), with the Money route's rule (${tlW?.message})`);
+      /* R52: the line that trips it is his disclosure: the look keeps the disclosure and offers it without the link words; following
+       * that advice clears the look and Studio's money-said check still finds the disclosure (never "it never says so") */
+      const fixedT = sc({ 0: base.scenes[0].text + ' ' + (tl?.alt || ''), 1: prod }), fw = mf(fixedT, aff, 'money-said');
+      ok(tl?.disclosure === true && tl.alt === 'I earn a commission if you buy the plasma ball.' && /through my link/.test(tl.message) && /Keep the disclosure, without the link words: “I earn a commission if you buy the plasma ball\.”/.test(tl.message) && tl.message.length <= 300
+        && tl.fix.length <= 200 && tl.reviewFix.length <= 200 && /as above/.test(tl.reviewFix)
+        && !tiktokLinkTalk(fixedT, vm, both) && !fw.some(f => f.severity === SEVERITY.BLOCK) && fw.some(f => f.severity === SEVERITY.INFO) && !mf(fixedT, aff, 'money-product').some(f => f.severity !== SEVERITY.INFO),
+        `R52: a disclosure with link words is offered without them, and that wording clears the TikTok look while still saying so (${tl?.message} || ${fw.map(f => f.severity + ': ' + f.message).join(' | ')})`);
+      { const ownV = { ...v(), money: own }, ownT = sc({ 0: base.scenes[0].text + ' My own moon cards are linked in my bio.', 1: 'Moon cards show every phase.' }), to = tiktokLinkTalk(ownT, ownV, { ...both, videos: [ownV] });
+        const ownFixed = sc({ 0: base.scenes[0].text + ' ' + (to?.alt || ''), 1: 'Moon cards show every phase.' });
+        ok(to?.disclosure === true && to.alt === 'I sell the moon cards myself.' && !tiktokLinkTalk(ownFixed, ownV, { ...both, videos: [ownV] })
+          && !runChecks(ownFixed, { ...doc, videos: [ownV] }).some(f => f.check === 'money-said' && f.severity === SEVERITY.BLOCK),
+          `R52: an own-offer disclosure that says “linked in my bio” is offered as “${to?.alt}”, which clears the look and still says so`); }
+      ok(moneyCheckName(mlT) === 'link viewers may not be able to tap' && moneyCheckName(ml[0]) === 'link viewers can\'t tap' && MONEY_CHECK_NAMES['money-unset'],
+        'R51: a TikTok caption\'s link words are named “may not be able to tap”, as their message says (no TikTok page confirms it)'); }
     // R20: no brackets inside brackets in anything the checks write (they read as a sum, not as words)
     const nested =[...chk.flat().flatMap(f => [f.message, f.fix]), ...api.said].filter(x => /\([^()]*\(/.test(x));
     ok(!nested.length, `no finding has brackets inside brackets (${api.said.length} written in the journeys${nested.length ? ': ' + [...new Set(nested)].slice(0, 3).map(x => x.slice(0, 140)).join(' | ') : ''})`);

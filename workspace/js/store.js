@@ -4,7 +4,7 @@
  * - Live mode hands saving to an adapter (js/live.js) that talks to Supabase under row-level security.
  * - All changes go through ACTIONS. RICHARD may only call actions, and consequential ones need a confirmed proposal.
  */
-import { migrate, workspace, auditEvent, channelProfile, providerConnection, CONN, MODE, SETUP_FIELDS, research as researchRec, idea as ideaRec, ideaBatch, video as videoRec, variant as variantRec, stageState, scene as sceneRec, claim as claimRec, costLine, preflightFinding, feedback as feedbackRec, STAGES, DEPENDS, JOB, SEVERITY, publishJob as publishJobRec, reviewItem as reviewItemRec, automation as automationRec, analyticsSnapshot as snapRec, experiment as experimentRec, liveState as liveRec, metaEdit as metaEditRec, LIVE_PROBLEMS, PUB_OPEN, PUB_MOVING, PUB_ACTIONS, PLATFORMS, PLATFORM_NAMES } from './contracts.js';
+import { migrate, workspace, auditEvent, channelProfile, providerConnection, CONN, MODE, SETUP_FIELDS, research as researchRec, idea as ideaRec, ideaBatch, video as videoRec, variant as variantRec, stageState, scene as sceneRec, claim as claimRec, costLine, preflightFinding, feedback as feedbackRec, STAGES, DEPENDS, JOB, SEVERITY, publishJob as publishJobRec, reviewItem as reviewItemRec, automation as automationRec, analyticsSnapshot as snapRec, experiment as experimentRec, liveState as liveRec, metaEdit as metaEditRec, LIVE_PROBLEMS, PUB_OPEN, PUB_MOVING, PUB_ACTIONS, PLATFORMS, PLATFORM_NAMES, shortsPlan as shortsPlanRec, money as moneyRec, moneyCheck as moneyCheckRec, videoMoney, MONEY_KINDS, SHORTS_STEP_ID, setDemoExperimentRule, applyDemoExperimentRule } from './contracts.js';
 import { demoWorkspace } from './fixtures.js';
 
 const KEY = 'tl-workspace-v1', LEGACY = 'autopilot-v1';
@@ -20,16 +20,43 @@ document.addEventListener('visibilitychange', () => { if (document.visibilitySta
 function readJSON(k) { try { return JSON.parse(localStorage.getItem(k) || 'null'); } catch { return null; } }
 function writeJSON(k, v) { try { localStorage.setItem(k, JSON.stringify(v)); return true; } catch { return false; } }
 
+/* L2 (Wave 6): the demo's sample experiment gets its baseline and result words from the Live engine's one rule (live-demo.js:
+ * baselineFor, the rule Create experiment uses, read at the moment it was created; then experimentResult). contracts.js cannot import
+ * the engine (the engine imports it), so the rule is registered here, before the first load. live-demo.js may export its own
+ * demoExperimentRule(doc, x), which then wins. Nothing else in the document changes. */
+async function registerDemoRule() {
+  let L = null; try { L = await import('./live-demo.js'); } catch (e) { console.warn('Live engine not loaded: the demo experiment keeps its numbers', e); return; }
+  if (typeof L.demoExperimentRule === 'function') { setDemoExperimentRule(L.demoExperimentRule); return; }
+  setDemoExperimentRule((d, x) => {
+    if (!x.videoId || typeof L.baselineFor !== 'function') return;
+    const made = Date.parse(x.createdAt) || Date.now(), tr = typeof L.xpTrait === 'function' ? L.xpTrait(x) : null;
+    /* read as the workspace stood when it was created: only the numbers taken by then (a Short that went out later is never in it) */
+    const then = { ...d, analytics: d.analytics.filter(a => Date.parse(a.fetchedAt) <= made), videos: d.videos.filter(v => v.id === x.videoId || !v.publishedAt || Date.parse(v.publishedAt) <= made) };
+    const b = L.baselineFor(then, { trait: tr, platform: x.platform, age: x.age, metric: x.metric || 'views', videoId: x.videoId, now: made });
+    x.baseline = { middle: b.middle, low: b.low, high: b.high, n: b.n, videoIds: [...b.videoIds] };
+    if (x.status !== 'done' || typeof L.experimentResult !== 'function') return;
+    const r = L.experimentResult(d, x, { now: Date.now() }), was = x.result?.words || '';
+    if (!r?.result) return;
+    x.result = { ...r.result };
+    /* the sample's own activity line says the same words (it is the demo's sample, labelled so; the owner's lines are never touched) */
+    for (const e of d.audit) if (e.actor === 'system' && e.action === 'experiment.update' && e.link === '#/live?xp=' + x.id && was && e.detail.includes(was))
+      e.detail = e.detail.replace(was, x.result.words);
+  });
+}
+/** Fresh demo data: the sample, through the migrations, with the sample experiment worked out by the engine's rule. */
+function freshDemo(legacy) { return applyDemoExperimentRule(migrate(demoWorkspace(), legacy)); }
+
 /** Load the workspace. Demo: browser storage, seeded with clearly-labelled demo records. Live: the adapter. */
 export async function load({ mode = MODE.DEMO, liveAdapter = null } = {}) {
   adapter = mode === MODE.LIVE ? liveAdapter : null;
+  await registerDemoRule();
   const legacy = readJSON(LEGACY);
   if (adapter) {
     const remote = await adapter.load();                 // throws on auth failure; caller shows sign-in
     doc = migrate(remote, legacy); doc.mode = MODE.LIVE;
   } else {
     const local = readJSON(KEY);
-    doc = local ? migrate(local, legacy) : migrate(demoWorkspace(), legacy);
+    doc = local ? migrate(local, legacy) : freshDemo(legacy);
     doc.mode = MODE.DEMO;
   }
   emit('load'); return doc;
@@ -83,7 +110,7 @@ export const ACTIONS = {
   setUi(patch) { doc.ui = { ...doc.ui, ...patch }; commit('ui'); },
   setBaseline(min) { doc.beta.baselineMinutesPerVideo = min == null || min === '' ? null : Math.max(0, Math.min(6000, Number(min) || 0)); commit('beta'); },
   /** Demo only: start over with fresh demo data. */
-  resetDemo() { if (doc.mode !== MODE.DEMO) return; doc = migrate(demoWorkspace(), null); commit('load'); },
+  resetDemo() { if (doc.mode !== MODE.DEMO) return; doc = freshDemo(null); commit('load'); },
   logAudit(actor, action, target, detail, link) { audit(actor, action, target, detail, link); commit('audit'); },
 
   /* ---- Wave 2: research and ideas ---- */
@@ -381,6 +408,104 @@ export const ACTIONS = {
     commit('meta'); return '';
   },
 
+  /* ---- Wave 6: the Shorts plan (Plan > Your 10 weeks) and the Money route. Days are calendar days in his time zone. ----
+   * Each returns '' when done, or the reason it was refused (the screen shows it). Ticks add no activity line; everything else does. */
+  /** Start the 10 weeks: on `date` (YYYY-MM-DD, today or earlier) or today. Refused once started (change the start date instead). */
+  startShortsPlan(date = '', actor = 'owner') {
+    const sp = doc.shortsPlan; if (sp.start) return 'Your 10 weeks have already started. Change the start date under Plan settings.';
+    const d = date || todayYmd(), why = startWhy(d); if (why) return why;
+    sp.start = d; sp.startedAt = new Date().toISOString();
+    audit(actor, 'plan.start', 'shortsPlan', `Started your 10 weeks of Shorts${d === todayYmd() ? ' today' : ` on ${d}`}`, '#/plan'); commit('plan'); return '';
+  },
+  /** Tick or untick one step. Only plan step ids (sp-...). The first tick starts the 10 weeks today (that start is logged). */
+  tickShortsPlan(id, on, actor = 'owner') {
+    if (typeof id !== 'string' || !/^sp-/.test(id) || !SHORTS_STEP_ID.test(id)) return 'That is not a step of your 10 weeks.';
+    const sp = doc.shortsPlan;
+    if (on && !sp.start) { sp.start = todayYmd(); sp.startedAt = new Date().toISOString(); audit(actor, 'plan.start', 'shortsPlan', 'Started your 10 weeks of Shorts today (with your first tick)', '#/plan'); }
+    if (on) { if (sp.ticks[id]) return ''; sp.ticks[id] = new Date().toISOString(); } else { if (!sp.ticks[id]) return ''; delete sp.ticks[id]; }
+    commit('plan'); return '';
+  },
+  /** Change the day week 1 began (today or earlier). Ticks are kept. */
+  setShortsPlanStart(date, actor = 'owner') {
+    const sp = doc.shortsPlan, why = startWhy(date); if (why) return why;
+    if (sp.start === date) return '';
+    const was = sp.start; sp.start = date; sp.startedAt ||= new Date().toISOString();
+    audit(actor, 'plan.start_change', 'shortsPlan', was ? `Changed the start of your 10 weeks from ${was} to ${date}` : `Started your 10 weeks of Shorts on ${date}`, '#/plan'); commit('plan'); return '';
+  },
+  /** Start over: clears the ticks of the 10 weeks (and only those) and the start; date (optional) starts them again on that day.
+   *  The old guide's ticks (doc.plan) are not touched. */
+  restartShortsPlan(date = '', actor = 'owner') {
+    if (date) { const why = startWhy(date); if (why) return why; }
+    const sp = doc.shortsPlan, n = Object.keys(sp.ticks).length;
+    doc.shortsPlan = shortsPlanRec({ start: date || '', ticks: {}, startedAt: date ? new Date().toISOString() : null, restartedAt: new Date().toISOString() });
+    audit(actor, 'plan.restart', 'shortsPlan', `Started your 10 weeks over: ${n} ${n === 1 ? 'tick' : 'ticks'} cleared${date ? `, week 1 starts ${date}` : ''}`, '#/plan'); commit('plan'); return '';
+  },
+  /** Change the Money route: {link, tiktokAccount, tiktokVerified, offer} (each merged into what is there). A change to the money
+   *  link, the TikTok account type, the "TikTok has verified my business" answer or the offer adds an activity line (typing in a
+   *  field again within a minute updates that same line). R52: tiktokVerified is kept only with a business account; a change of
+   *  account type clears it (TikTok does not keep a business verification across a switch), and the activity line says so. */
+  setMoney(patch = {}, actor = 'owner') {
+    const was = doc.money, p = patch || {};
+    const acct = 'tiktokAccount' in p ? p.tiktokAccount : was.tiktokAccount;
+    const verified = acct !== was.tiktokAccount ? false : 'tiktokVerified' in p ? p.tiktokVerified === true : was.tiktokVerified;
+    const next = moneyRec({ ...was, ...('link' in p ? { link: { ...was.link, ...(p.link || {}) } } : {}), tiktokAccount: acct, tiktokVerified: verified,
+      ...('offer' in p ? { offer: { ...was.offer, ...(p.offer || {}) } } : {}), hub: was.hub, checks: was.checks, demo: was.demo });
+    const lines = [];
+    if (JSON.stringify(next.link) !== JSON.stringify(was.link)) lines.push(['money.link', 'Your money link: ' + linkWords(next.link)]);
+    if (next.tiktokAccount !== was.tiktokAccount) lines.push(['money.tiktok_account', (next.tiktokAccount ? `Your TikTok account type: ${next.tiktokAccount === 'business' ? 'business' : 'personal'}` : 'Your TikTok account type: not chosen')
+      + (was.tiktokVerified && !next.tiktokVerified ? '. Your answer that TikTok verified your business was cleared' : '')]);
+    else if (next.tiktokVerified !== was.tiktokVerified) lines.push(['money.tiktok_verified', next.tiktokVerified ? 'Your answer: TikTok has verified your business' : 'Your answer: TikTok has not verified your business yet']);
+    if (JSON.stringify(next.offer) !== JSON.stringify(was.offer)) lines.push(['money.offer', `Your own small offer: ${next.offer.name ? `"${next.offer.name}"` : 'no name yet'}${next.offer.price ? `, ${next.offer.price}` : ''}`]);
+    if (!lines.length) return '';
+    doc.money = next;
+    for (const [a, d] of lines) auditSoon(actor, a, 'money', d + (next.demo && !/\(demo\)\W*$/.test(d) ? ' (demo)' : ''), '#/plan?tab=money');
+    commit('money'); return '';
+  },
+  /** What one Short earns from (Studio and Publishing, the same field): kind '' (not answered), 'none', 'affiliate' or 'own'. */
+  setVideoMoney(videoId, { kind, product } = {}, actor = 'owner') {
+    const v = vid(videoId); if (!v) return 'That Short is no longer in the workspace.';
+    if (kind !== undefined && kind !== '' && !MONEY_KINDS.includes(kind)) return 'That is not one of the answers.';
+    const next = videoMoney({ kind: kind === undefined ? v.money.kind : kind, product: product === undefined ? v.money.product : product });
+    if (next.kind === v.money.kind && next.product === v.money.product) return '';
+    v.money = next; v.updatedAt = new Date().toISOString();
+    const W = { '': 'not answered', none: 'nothing', affiliate: 'an affiliate link (paid link)', own: 'your own offer' };
+    const words = `"${v.title}" earns from: ${W[next.kind]}${next.product && next.kind !== 'none' ? ` (${next.product})` : ''}`;
+    auditSoon(actor, 'video.money', v.id, words + (v.demo && !/\(demo\)\W*$/.test(words) ? ' (demo)' : ''), `#/studio/${v.id}`);
+    commit('money'); return '';
+  },
+  /** Add a money check (his numbers: source 'owner'). Returns '' or why not. */
+  addMoneyCheck(x = {}, actor = 'owner') {
+    const c = moneyCheckRec({ ...x, id: undefined, source: 'owner', at: new Date().toISOString() }), why = checkWhy(c); if (why) return why;
+    doc.money.checks.push(c); if (doc.money.checks.length > 60) doc.money.checks.shift();
+    audit(actor, 'money.check_add', 'money', `Added a money check for ${c.from} to ${c.to}: ${checkWords(c)}`, '#/plan?tab=money&sec=checks'); commit('money'); return '';
+  },
+  /** Change a money check. A demo row whose numbers he changes becomes his (source 'owner'). Returns '' or why not. */
+  updateMoneyCheck(id, patch = {}, actor = 'owner') {
+    const i = doc.money.checks.findIndex(c => c.id === id); if (i < 0) return 'That money check is no longer there.';
+    const o = doc.money.checks[i], keys = ['from', 'to', 'earned', 'spent', 'clicks', 'sales', 'note'];
+    const c = moneyCheckRec({ ...o, ...Object.fromEntries(keys.filter(k => k in patch).map(k => [k, patch[k]])), id: o.id, at: o.at });
+    if (['earned', 'spent', 'clicks', 'sales'].some(k => c[k] !== o[k])) c.source = 'owner';
+    const why = checkWhy(c); if (why) return why;
+    if (JSON.stringify(c) === JSON.stringify(o)) return '';
+    doc.money.checks[i] = c;
+    audit(actor, 'money.check_update', 'money', `Changed the money check for ${c.from} to ${c.to}: ${checkWords(c)}`, '#/plan?tab=money&sec=checks'); commit('money'); return '';
+  },
+  /** Delete a money check (the screen asks first). */
+  deleteMoneyCheck(id, actor = 'owner') {
+    const c = doc.money.checks.find(x => x.id === id); if (!c) return 'That money check is no longer there.';
+    doc.money.checks = doc.money.checks.filter(x => x !== c);
+    audit(actor, 'money.check_delete', 'money', `Deleted the money check for ${c.from} to ${c.to} (${checkWords(c)})`, '#/plan?tab=money&sec=checks'); commit('money'); return '';
+  },
+  /** Replace the link page draft's list (at most 12). Addresses are text only: never fetched or checked. */
+  setHubItems(items = [], actor = 'owner') {
+    const next = moneyRec({ ...doc.money, hub: { items: Array.isArray(items) ? items : [] } }).hub;
+    if (JSON.stringify(next) === JSON.stringify(doc.money.hub)) return '';
+    doc.money.hub = next;
+    const own = next.items.filter(i => i.kind === 'own').length, paid = next.items.length - own;
+    auditSoon(actor, 'money.hub', 'money', `Changed your link page draft: ${own} of your own, ${paid} paid ${paid === 1 ? 'link' : 'links'}${doc.money.demo ? ' (demo)' : ''}`, '#/plan?tab=money&sec=hub');
+    commit('money'); return '';
+  },
+
   /** Engine only: automation ran (when, for the "last run" line). */
   automationRan() { doc.automation.lastRunAt = new Date().toISOString(); commit('automation'); },
 
@@ -493,6 +618,37 @@ export const ACTIONS = {
   unapproveTake(videoId, actor = 'owner') { const v = vid(videoId); if (!v?.approvedVariantId) return; const t = take(v, v.approvedVariantId); v.approvedVariantId = ''; v.approvedAt = null; v.stage = 'review';
     audit(actor, 'studio.unapprove', v.id, `Took back approval of take ${t?.label || ''}`, `#/studio/${v.id}`); commit('studio'); }
 };
+
+/* ---- Wave 6 helpers ---- */
+/** Today's calendar date in his time zone, YYYY-MM-DD. */
+function todayYmd(t = Date.now()) {
+  const zone = doc?.profile?.timezone || undefined;
+  try { const f = new Intl.DateTimeFormat('en-CA', { timeZone: zone, year: 'numeric', month: '2-digit', day: '2-digit' }).formatToParts(new Date(t)), g = (k) => f.find(x => x.type === k)?.value;
+    return `${g('year')}-${g('month')}-${g('day')}`; } catch { return new Date(t).toISOString().slice(0, 10); }
+}
+function startWhy(d) {
+  if (typeof d !== 'string' || !/^\d{4}-\d\d-\d\d$/.test(d) || Number.isNaN(Date.parse(d + 'T00:00:00Z'))) return 'Pick a date.';
+  return d > todayYmd() ? 'Pick today or an earlier day.' : '';
+}
+function checkWhy(c) {
+  if (!c.from || !c.to) return 'Pick the first and last day of the period.';
+  if (c.from > c.to) return 'The first day must come before the last day.';
+  if (c.earned == null && c.spent == null) return 'Type what was earned or what was spent (or both).';
+  return '';
+}
+const usd = (n) => n == null ? 'not given' : '$' + n.toFixed(2);
+function checkWords(c) { return `earned ${usd(c.earned)}, spent ${usd(c.spent)}${c.source === 'demo' ? ' (demo numbers, made up)' : ''}`; }
+function linkWords(l) {
+  if (!l.kind) return 'not decided yet';
+  if (l.kind === 'own') return `your own small offer${l.name ? ` "${l.name}"` : ''}`;
+  return `an affiliate program (paid links)${l.program === 'amazon' ? ': Amazon Associates' : l.program === 'other' ? `: ${l.programName || 'another program'}` : ''}${l.name ? `, "${l.name}"` : ''}`;
+}
+/** An activity line that typing would repeat: the same action on the same thing within a minute updates the last line instead. */
+function auditSoon(actor, action, target, detail, link) {
+  const e = doc.audit[doc.audit.length - 1];
+  if (e && e.action === action && e.target === target && e.actor === actor && Date.now() - Date.parse(e.at) < 60e3) { e.detail = String(detail).slice(0, 400); e.at = new Date().toISOString(); return; }
+  audit(actor, action, target, detail, link);
+}
 
 /* ---- Wave 5 words ---- */
 const XP_FIELD = { hook: 'hook', cover: 'cover', title: 'title', description: 'description', timing: 'posting time', cadence: 'posting rhythm', setup: 'channel setup' };

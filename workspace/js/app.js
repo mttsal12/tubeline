@@ -20,9 +20,10 @@ export const ROUTES = {
   studio:     { label: 'Studio',     nav: true },
   publishing: { label: 'Publishing', nav: true },
   live:       { label: 'Live',       nav: true },
-  /* R17: no 'plan' route. The Channel plan was the free public guide's 10 weeks for LONG videos (end screens, thumbnails,
-   * "cut Shorts from this week's videos"); Tubeline makes only short vertical videos (owner, 2026-12-07). #/plan now opens
-   * Overview like any unknown address. Saved plan ticks stay in the workspace; nothing is deleted. */
+  /* Wave 6: Plan, the Shorts plan (Your 10 weeks) and the Money route, at #/plan (?tab=weeks | money). nav: the side bar's main
+   * group only; on phones and tablets it is the first item in More (the tab bar keeps its 5 pages and More). It replaces R17's
+   * redirect of #/plan to Overview: the old guide's long-video weeks are gone, and their saved ticks stay unused in doc.plan. */
+  plan:       { label: 'Plan',       nav: true },
   setup:      { label: 'Setup' },
   settings:   { label: 'Settings' },
   privacy:    { label: 'Privacy' }

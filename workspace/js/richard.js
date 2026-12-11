@@ -23,7 +23,17 @@ import('./shell.js').then(m => { SHELL = m; }).catch(() => {});
  * drivers, in the same words Live shows them; until it is loaded the card says only what the page shows. */
 let LIVE = null;
 import('./live-demo.js').then(m => { LIVE = m; }).catch(() => {});
+/* Wave 6: the Money route's engine and words (money.js placesFor, money-data.js PLACES and SOURCES), loaded on the side as above, for
+ * the help topic "Where can my link go?" (topic 'money-link'). Until they are there the card says so and links to the Money route. */
+let MONEY = null, MDATA = null;
+import('./money.js').then(m => { MONEY = m; }).catch(() => {});
+import('./money-data.js').then(m => { MDATA = m; }).catch(() => {});
+/** The help topics anyone can ask from the panel ("Questions you can ask"), by key: open(key) or the 'richard:open' event with it. */
+export const HELP_TOPICS = Object.freeze({ 'money-link': 'Where can my link go?' });
 const PN = { youtube: 'YouTube Shorts', tiktok: 'TikTok' };
+/* R51: what one platform's uploads are called in RICHARD's Live answers, the same nouns as Live's own lists (a TikTok post is never
+ * called a Short) */
+const LV_NOUN = { youtube: 'Shorts', tiktok: 'TikTok posts' }, LV_NOUN1 = { youtube: 'Short', tiktok: 'TikTok post' };
 const LV_AGE_WORDS = { '1h': 'first hour', '24h': 'first 24 hours', '7d': 'first 7 days' };
 const LV_AGE_AT = { '1h': 'at 1 hour', '24h': 'at 24 hours', '7d': 'at 7 days' };
 /* R49: no field-word list of its own here: what an experiment changes is the Live engine's experimentView changeName */
@@ -43,6 +53,111 @@ function driverCard(doc, d, i, est, link) {
     evW.length ? `Videos in this group: ${evW.join('; ')}${best.length > evW.length ? `; and ${best.length - evW.length} more on Live` : ''}.` : '',
     alts.length ? alts.join(' ') : '', ch?.words ? `One change to test: ${ch.words}` : '', est];
   return { title: `${i + 1}. ${d.words || d.title || d.label || 'A possible driver'}`, why: parts.filter(Boolean).join(' '), link, linkLabel: ch ? 'See it on Live, to test it' : 'See the numbers on Live', kind: 'info' };
+}
+
+/** L7: the length band and kind picked on Live, in Live's own words ("30 to 60 seconds, of the kind “Countdown”"), or ''. */
+function viewNarrowing(fo) {
+  const band = fo?.band ? (LIVE?.BANDS || []).find(b => b.id === fo.band)?.words || '' : '';
+  let kind = ''; try { kind = fo?.kind ? (typeof LIVE?.kindWords === 'function' ? LIVE.kindWords(fo.kind) : fo.kind) : ''; } catch { kind = ''; }
+  const kw = !kind ? '' : fo.kind === LIVE?.KIND_UNKNOWN ? 'whose kind is not known' : `of the kind “${kind}”`;
+  return [band, kw].filter(Boolean).join(', ');
+}
+/** L7: what Live is showing, as one key (to notice a change) and in words (to say it to a screen reader once it changed). */
+function liveView(doc, q) {
+  try {
+    if (typeof LIVE?.liveFocus !== 'function') return null;
+    const fo = LIVE.liveFocus(doc, q), p = fo.video ? fo.videoPlatform : fo.platform;
+    const key = [fo.pf, fo.age, fo.band, fo.kind, fo.metric, fo.videoId].join('|');
+    const words = [fo.video ? `“${nowTitle(doc, fo.video)}”` : '', PN[p], LV_AGE_WORDS[fo.age], String(LIVE.metricAbout(p, fo.metric).label || '').toLowerCase(), viewNarrowing(fo) ? `${LV_NOUN[p] || LV_NOUN.youtube} ${viewNarrowing(fo)}` : ''].filter(Boolean).join(', ');
+    return { key, words };
+  } catch (e) { console.warn('Live engine: liveFocus', e); return null; }
+}
+
+/* ---------- Wave 6 help topic: "Where can my link go?" ----------
+ * Answers only from the Money route's data: money.js placesFor(doc) (the one judge of which places he sees, for his platforms),
+ * else money-data.js PLACES for his platforms. Each place keeps its Checked or Not confirmed label, the day it was read and its
+ * first-party source link(s), as the Money route shows them. Nothing is fetched; the source links are plain links he can press. */
+const DAY_MS = 864e5;
+const pick = (o, ...ks) => { for (const k of ks) { const v = o?.[k]; if (v != null && v !== '') return v; } return ''; };
+const READ_WORDS = (ymd) => { const t = Date.parse(String(ymd || '') + 'T12:00:00Z'); return Number.isFinite(t) ? new Date(t).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric', timeZone: 'UTC' }) : ''; };
+const PUBLISHER = { youtube: 'YouTube', tiktok: 'TikTok', amazon: 'Amazon', ftc: 'the FTC', FTC: 'the FTC' };
+function placePlatform(x) {
+  const p = pick(x, 'platform'); if (p === 'youtube' || p === 'tiktok') return p;
+  return /^tt-/.test(x?.id || '') ? 'tiktok' : /^yt-/.test(x?.id || '') ? 'youtube' : '';
+}
+function placeSources(x) {
+  const S = MDATA?.SOURCES || {}, raw0 = x?.sources || x?.source || x?.src || [];
+  return (Array.isArray(raw0) ? raw0 : [raw0]).map(s => typeof s === 'string' ? (S[s] ? { key: s, ...S[s] } : null) : s).filter(s => s && /^https:\/\//.test(s.url || ''));
+}
+/** The Checked or Not confirmed words for a place, with the day read (money.js's own words when it gives them). */
+function placeStatus(x, srcs) {
+  const st = String(pick(x, 'status', 'check', 'state')).toLowerCase().replace(/\s+/g, '_');
+  const read = pick(x, 'read') || srcs.map(s => s.read).filter(Boolean).sort()[0] || MDATA?.READ || '';
+  const conf = /not|unconfirmed/.test(st) ? false : /checked|confirmed/.test(st) ? true : null;
+  /* money.js statusFor is the one judge of these words (Checked / Not confirmed, the day read, the 3-months line) when it is there */
+  let viaEngine = '';
+  try {
+    if (typeof MONEY?.statusFor === 'function') { const r = MONEY.statusFor(x);
+      if (typeof r === 'string') viaEngine = r;
+      else if (r?.words) { const ok = r.status === (MDATA?.CHECKED || 'checked');
+        /* Checked words carry the day read; Not confirmed adds it; the 3-months line when the page was read long ago */
+        viaEngine = [r.words + (ok || !r.readWords ? '' : ` · ${r.readWords}`), r.staleWords || ''].filter(Boolean).join('. ');
+        return { words: viaEngine, kind: ok ? 'ok' : 'warn' }; } }
+  } catch (e) { console.warn('Money route: statusFor', e); }
+  if (viaEngine) return { words: viaEngine, kind: conf === true ? 'ok' : conf === false ? 'warn' : 'idle' };
+  const own = pick(x, 'statusWords', 'statusLabel');
+  const s0 = srcs[0] || {}, p0 = pick(s0, 'publisher'), pub = PUBLISHER[p0] || p0 || PUBLISHER[placePlatform(x)] || '', kind = pick(s0, 'kind') || 'help page';
+  let words = typeof own === 'string' && own ? own
+    : conf === true ? `Checked on ${pub ? `${pub}'s` : 'the platform\'s'} own ${kind}${read ? `, ${READ_WORDS(read)}` : ''}`
+    : conf === false ? `Not confirmed${pick(x, 'statusWhy', 'why', 'reason') ? `: ${pick(x, 'statusWhy', 'why', 'reason')}` : ''}` : '';
+  if (read && !/\bread\b/i.test(words) && conf !== true) words += `${words ? ' · ' : ''}read ${READ_WORDS(read)}`;
+  const t = Date.parse(read + 'T12:00:00Z'), stale = Number.isFinite(t) && Date.now() - t > 90 * DAY_MS;
+  if (stale) words += `${words ? '. ' : ''}Read more than 3 months ago: check the page again before you rely on it.`;
+  return { words, kind: conf === true ? 'ok' : conf === false ? 'warn' : 'idle' };
+}
+/** The line for one platform answered (money.js hiddenPlatformLine, the Money route's own words), with a leading space, or ''. */
+function hidden(doc, mine) {
+  try { if (typeof MONEY?.hiddenPlatformLine === 'function') { const w = MONEY.hiddenPlatformLine(doc); return w ? ` ${w}` : ''; } } catch (e) { console.warn('Money route: hiddenPlatformLine', e); }
+  return mine.length === 1 ? ` You post on ${PN[mine[0]]} only, so ${mine[0] === 'youtube' ? 'TikTok' : 'YouTube'}'s places are hidden. Change this in Settings.` : '';
+}
+function moneyLinkCards(doc) {
+  const mine = doc?.profile?.platforms?.length ? doc.profile.platforms : ['youtube', 'tiktok'];
+  let list = null;
+  try { const r = typeof MONEY?.placesFor === 'function' ? MONEY.placesFor(doc) : null; if (Array.isArray(r) && r.length) list = r; } catch (e) { console.warn('Money route: placesFor', e); }
+  if (!list && Array.isArray(MDATA?.PLACES) && MDATA.PLACES.length) list = MDATA.PLACES.filter(x => mine.includes(placePlatform(x)));
+  const link = '#/plan?tab=money&sec=places';
+  const intro = { title: HELP_TOPICS['money-link'], kind: 'idle', focus: true, link, linkLabel: 'Open the Money route',
+    why: `Each place your money link could go, for where you post (${platformsLabel(mine)}), from the Money route's list. Every answer says whether Tubeline checked it on the platform's own page, and the day it was read.${hidden(doc, mine)}` };
+  if (!list || !list.length) return [{ ...intro, why: 'The Money route\'s list of places is not loaded yet. Open the Money route to read it there, or ask again in a moment.' }];
+  const out = [intro];
+  for (const p of ['youtube', 'tiktok']) {
+    const xs = list.filter(x => placePlatform(x) === p); if (!xs.length || !mine.includes(p)) continue;
+    /* R52: each group reads as the Money route's does: when no place there can be tapped for him yet, money.js placesSummary's
+     * line comes first ("No place on TikTok can be tapped for you yet. Your next goal on TikTok: ..."), with the number it rests
+     * on, its source and date; then the places he can use; then, apart, the places he cannot use yet or that are not for him
+     * (`secondary`, the same split as the Money route's "Not now, or not for you") */
+    let sum = null; try { sum = typeof MONEY?.placesSummary === 'function' ? MONEY.placesSummary(doc, p) : null; } catch (e) { console.warn('Money route: placesSummary', e); }
+    const later = (x) => (typeof x.secondary === 'boolean' ? x.secondary : !!x.mark);
+    const now = xs.filter(x => !later(x)), notNow = xs.filter(later), n = sum?.goal?.you?.number;
+    /* no summary from money.js (not loaded yet) and nothing he can use: the Money route's own fallback words */
+    const why = sum?.line ? [sum.line, n?.words && !sum.line.includes(n.words) ? n.words : ''].filter(Boolean).join(' ')
+      : !now.length ? `No place on ${PN[p]} can be tapped for you yet: the reasons are below.` : '';
+    const toItem = (x) => {
+      const srcs = placeSources(x), st = placeStatus(x, srcs);
+      const tap = pick(x, 'tapWords', 'tap', 'canTap'), say = pick(x, 'sayWords', 'say'), who = pick(x, 'whoWords', 'who'), note = pick(x, 'note', 'mark', 'later');
+      /* a caveat with its own status (e.g. links without advanced features: Not confirmed) keeps its own label */
+      const notes = (Array.isArray(x.notes) ? x.notes : []).filter(n => n && n.text).map(n => ({ text: n.text, status: placeStatus({ ...n, id: x.id, platform: x.platform }, placeSources(n)) }));
+      return { name: pick(x, 'name', 'place', 'title', 'label') || x.id, tap: typeof tap === 'string' ? tap : tap === true ? 'Yes' : tap === false ? 'No' : '',
+        who: typeof who === 'string' ? who : '', say: typeof say === 'string' ? say : '', todo: pick(x, 'todo', 'what') || '', note: pick(x, 'markWords') || (typeof note === 'string' && note.length > 12 ? note : ''),
+        /* where he stands there, in money.js's words (youAt): a number Tubeline has comes with its source and date; one it does not
+         * read says "Check this in YouTube Studio" */
+        count: [x.you?.words || '', x.you?.number?.words && !String(x.you.words || '').includes(x.you.number.words) ? x.you.number.words : ''].filter(Boolean).join(' '), notes, status: st,
+        sources: srcs.slice(0, 2).map(s => ({ title: pick(s, 'title', 'publisher') || 'Source', url: s.url })) };
+    };
+    out.push({ title: PN[p], kind: 'idle', why, link, linkLabel: `What to do, on the Money route`, items: now.map(toItem),
+      itemsLater: notNow.map(toItem), laterLabel: `Not now, or not for you: ${notNow.length} ${notNow.length === 1 ? 'place' : 'places'} on ${PN[p]}` });
+  }
+  return out;
 }
 
 const PROVIDER = { youtube: 'YouTube', tiktok: 'TikTok', elevenlabs: 'ElevenLabs' };
@@ -444,7 +559,7 @@ function selectedTakeOf(v, r) {
 const studioKey = () => location.hash + '|' + (document.querySelector('.st-tabs .st-tab.sel[data-take]')?.dataset.take || '');
 
 export function mountRichard(el, { store, go, toast }) {
-  let isOpen = false, topic = null, pending = null, lastFocus = null, uid = 0;
+  let isOpen = false, topic = null, pending = null, lastFocus = null, uid = 0, lastLive = '';
 
   el.classList.add('rs-panel');
   el.setAttribute('role', 'complementary');
@@ -476,6 +591,7 @@ export function mountRichard(el, { store, go, toast }) {
     if (topic && typeof topic === 'object' && !topic.live) cards.push({ title: topic.title, why: topic.why, link: topic.link, linkLabel: topic.linkLabel || 'Open it' });
     else if (topic && FIELD[topic]) { const f = FIELD[topic]; cards.push({ title: `Why "${f.label}" matters`, why: whyFor(f.k), link: '#/setup/' + f.k, linkLabel: 'Answer or change it' }); }
     else if (topic === 'connections') cards.push(...connCards(health));
+    else if (topic === 'money-link') cards.push(...moneyLinkCards(doc));
 
     switch (r.id) {
       case 'setup': {
@@ -628,14 +744,18 @@ export function mountRichard(el, { store, go, toast }) {
     const o = v ? { videoId: v.id, platform: fo.videoPlatform, age, metric: fo.metric } : { platform: fo.platform, age, metric: fo.metric };
     const sp = new URLSearchParams(); for (const k of LV_LIVE_KEYS) if (q[k]) sp.set(k, q[k]);
     const link = '#/live' + (sp.toString() ? '?' + sp : '');
-    const cmp = [PN[o.platform], LV_AGE_WORDS[age], `measured by ${String(LIVE.metricAbout(o.platform, o.metric).label).toLowerCase()}`, 'all your Shorts there (the length and kind choices on Live do not narrow RICHARD\'s reading)'].join(' · ') + (fo.metricNote ? ` (${fo.metricNote})` : '');
+    /* L7 (Wave 6): the answer follows Live's view as it changes (the panel re-draws on every change of the address): a length or
+     * kind picked on Live is named, with what it means for RICHARD's reading, so the answer always matches the view beside it */
+    const narrow = viewNarrowing(fo), many = LV_NOUN[o.platform] || LV_NOUN.youtube, one = LV_NOUN1[o.platform] || LV_NOUN1.youtube;
+    const cmp = [PN[o.platform], LV_AGE_WORDS[age], `measured by ${String(LIVE.metricAbout(o.platform, o.metric).label).toLowerCase()}`,
+      narrow ? `Live now shows only ${many} ${narrow}; RICHARD's reading still uses all your ${many} there, every length and kind` : `all your ${many} there (the length and kind choices on Live do not narrow RICHARD's reading)`].join(' · ') + (fo.metricNote ? ` (${fo.metricNote})` : '');
     if (q.video && !v) { out.push({ title: 'That Short is not in your workspace any more', why: 'Pick another Short on Live to ask about it.', kind: 'warn' }); return out; }
     const name = v ? nowTitle(doc, v) : '';
     out.push(v ? { title: `You asked about “${name}”`, why: `Read the same way as on Live: ${cmp}. ${on.length ? '' : 'It has no numbers on that platform. '}Each reading below is RICHARD's, in the same words as Live.`, kind: 'idle' }
-      : { title: 'The comparison on Live', why: `${cmp}. For one Short, open it on Live and press Ask RICHARD about this Short.`, kind: 'idle' });
+      : { title: 'The comparison on Live', why: `${cmp}. For one ${one}, open it on Live and press its Ask RICHARD button.`, kind: 'idle' });
     const list = liveDrivers(doc, o);
     if (list === null) { out.push({ title: 'RICHARD\'s reading is loading', why: 'Ask again in a moment.', kind: 'idle' }); return out; }
-    if (!list.length) { out.push({ title: 'No reading yet', why: `RICHARD has no reading for this yet: too few comparable Shorts with numbers. ${est}`, kind: 'idle' }); return out; }
+    if (!list.length) { out.push({ title: 'No reading yet', why: `RICHARD has no reading for this yet: too few comparable ${many} with numbers. ${est}`, kind: 'idle' }); return out; }
     list.slice(0, 5).forEach((d, i) => out.push(driverCard(doc, d, i, i === 0 ? est : '', link)));
     if (list.length > 5) out.push({ title: `${list.length - 5} more on Live`, why: 'Live lists every reading, with the numbers behind each.', link, linkLabel: 'Open Live', kind: 'idle' });
     return out;
@@ -724,10 +844,33 @@ export function mountRichard(el, { store, go, toast }) {
   function card(c) {
     const kind = c.kind || 'idle';
     return html`<li class="rs-card rs-k-${kind}">
-      <h3>${c.title}</h3>
+      <h3${raw(c.focus ? ' tabindex="-1" data-k="topic-h"' : '')}>${c.title}</h3>
       ${raw(c.why ? `<p>${esc(c.why)}</p>` : '')}
+      ${raw(c.items?.length ? `<ul class="rs-places">${c.items.map(placeItem).join('')}</ul>` : '')}
+      ${raw(c.itemsLater?.length ? `<p class="rs-later-h">${esc(c.laterLabel || 'Not now, or not for you')}</p><ul class="rs-places rs-places-later">${c.itemsLater.map(placeItem).join('')}</ul>` : '')}
       ${raw(c.link || c.link2 ? `<p class="rs-links">${c.link ? `<a class="btn btn-ghost rs-sm" href="${esc(c.link)}" data-go data-k="l:${esc(c.link)}">${esc(c.linkLabel || 'Open')}</a>` : ''}${c.link2 ? `<a class="rs-textlink" href="${esc(c.link2)}" data-go data-k="l2:${esc(c.link2)}">${esc(c.link2Label || 'Open')}</a>` : ''}</p>` : '')}
     </li>`;
+  }
+  /** One place in "Where can my link go?": its name, can viewers tap a link there, who can use it, what to say, the Checked or Not
+   *  confirmed words (always in words, not colour only) and its source link(s). */
+  function placeItem(x) {
+    return `<li class="rs-place"><p class="rs-place-n">${esc(x.name)}</p>
+      ${x.tap ? `<p><span class="rs-place-k">Can viewers tap a link here?</span> ${esc(x.tap)}</p>` : ''}
+      ${x.who ? `<p><span class="rs-place-k">Who can use it:</span> ${esc(x.who)}</p>` : ''}
+      ${x.note ? `<p class="rs-place-mark">${esc(x.note)}</p>` : ''}
+      ${x.count ? `<p><span class="rs-place-k">Where you stand:</span> ${esc(x.count)}</p>` : ''}
+      ${x.todo ? `<p><span class="rs-place-k">What to do:</span> ${esc(x.todo)}</p>` : ''}
+      ${x.say ? `<p><span class="rs-place-k">What to say in the Short:</span> ${esc(x.say)}</p>` : ''}
+      ${x.status?.words ? `<p class="rs-place-st rs-st-${esc(x.status.kind)}">${esc(x.status.words)}</p>` : ''}
+      ${(x.notes || []).map(n => `<p class="rs-place-note">${esc(n.text)}${n.status?.words ? ` <span class="rs-place-st rs-st-${esc(n.status.kind)}">${esc(n.status.words)}</span>` : ''}</p>`).join('')}
+      ${x.sources?.length ? `<p class="rs-place-src">${x.sources.map(s => `<a class="rs-textlink" href="${esc(s.url)}" target="_blank" rel="noopener noreferrer">${esc(s.title)}<span class="rs-vh"> (opens the source page in a new tab)</span></a>`).join(' · ')}</p>` : ''}
+    </li>`;
+  }
+  /** "Questions you can ask": the help topics, as buttons (not on setup, and not the one already answered). */
+  function asksHtml(r) {
+    if (r.id === 'setup' || pending) return '';
+    const qs = Object.entries(HELP_TOPICS).filter(([k]) => topic !== k); if (!qs.length) return '';
+    return `<h3 class="rs-sub">Questions you can ask</h3><ul class="rs-offers">${qs.map(([k, label]) => `<li><button type="button" class="rs-offer" data-ask="${esc(k)}" data-k="ask:${esc(k)}">${esc(label)}<span aria-hidden="true">›</span></button></li>`).join('')}</ul>`;
   }
   function proposalHtml(p) {
     return html`<section class="rs-proposal" aria-labelledby="rs-prop-h" role="group">
@@ -747,6 +890,14 @@ export function mountRichard(el, { store, go, toast }) {
     paintedKey = studioKey();
     const r = parseHash(), { cards, general } = contextCards(doc, r), offer = pending ? [] : offers(doc);
     const keep = el.contains(document.activeElement) ? document.activeElement.dataset.k : null;
+    /* L7: where focus was among the panel's controls, for when its own key changed with the view (a "See it on Live" link carries
+     * Live's address): the control in the same place gets it back */
+    const ctlSel = 'a[data-k], button[data-k], [data-k="topic-h"]', keepAt = keep ? [...el.querySelectorAll(ctlSel)].indexOf(document.activeElement) : -1;
+    /* L7: Live's view changed while the panel answers about it: say so once to a screen reader (focus stays on Live's control) */
+    const lv = r.id === 'live' ? liveView(doc, { ...r.query, ...(topic && typeof topic === 'object' && topic.live && (!topic.hash || topic.hash === location.hash) ? topic.live : {}) }) : null;
+    if (lv && lastLive && lv.key !== lastLive) announce(`RICHARD's answer now follows Live: ${lv.words}.`);
+    if (!lv) unsay();
+    lastLive = lv ? lv.key : '';
     const m = html`<div class="rs-head">
         <span class="rs-av" aria-hidden="true">R</span>
         <div><h2 id="rs-title" tabindex="-1">RICHARD</h2><p class="rs-mode">${doc.mode === MODE.DEMO ? 'Demo workspace' : 'Your workspace'}</p></div>
@@ -758,13 +909,22 @@ export function mountRichard(el, { store, go, toast }) {
         ${raw(cards.length ? `<h3 class="rs-sub">On this screen</h3><ul class="rs-cards">${cards.map(card).join('')}</ul>` : '')}
         ${raw(general.length ? `<h3 class="rs-sub">Elsewhere in your workspace</h3><ul class="rs-cards">${general.map(card).join('')}</ul>` : '')}
         ${raw(offer.length ? `<h3 class="rs-sub">I can do this for you</h3><ul class="rs-offers">${offer.map((o, i) => `<li><button type="button" class="rs-offer" data-offer="${i}" data-k="offer${i}">${esc(o.label)}<span aria-hidden="true">›</span></button></li>`).join('')}</ul>` : '')}
+        ${raw(asksHtml(r))}
       </div>`;
     el._offers = offer;
     if (el._html === m) return;   // the production engine saves often: do not rebuild (and lose focus) when nothing changed
     el._html = m; el.innerHTML = m;
     el.setAttribute('aria-labelledby', 'rs-title');
-    if (keep) el.querySelector(`[data-k="${keep}"]`)?.focus();
+    if (keep) (el.querySelector(`[data-k="${CSS.escape(keep)}"]`) || (keepAt >= 0 ? el.querySelectorAll(ctlSel)[keepAt] : null) || el.querySelector('#rs-title'))?.focus({ preventScroll: true });
   }
+  /* L7: one polite announcer outside the panel (the panel's own content is rebuilt, and a rebuilt live region is not read out) */
+  const said = document.createElement('p'); said.className = 'rs-vh'; said.setAttribute('aria-live', 'polite'); said.dataset.rsSaid = '';
+  document.body.append(said);
+  let saidT = 0;
+  function announce(text) { clearTimeout(saidT); said.textContent = ''; saidT = setTimeout(() => { said.textContent = text; }, 60); }
+  /* R52: the Live line belongs to Live: it is taken away as soon as the address leaves Live or the panel closes, so no other page
+   * (Plan, Overview) is left carrying "RICHARD's answer now follows Live" */
+  function unsay() { clearTimeout(saidT); said.textContent = ''; }
 
   el.addEventListener('click', (e) => {
     const t = e.target.closest('button, a'); if (!t) return;
@@ -774,6 +934,8 @@ export function mountRichard(el, { store, go, toast }) {
       if (/^#\/setup\/\w/.test(h) && !/^#\/setup/.test(location.hash)) h += '?from=' + encodeURIComponent(location.hash || '#/overview');   // come back here after answering
       if (innerWidth < 760) api.close(); go(h); return;
     }
+    /* a help topic: answered here, in this panel; focus moves to the answer's heading */
+    if (t.matches('[data-ask]')) { topic = t.dataset.ask; paint(); el.querySelector('[data-k="topic-h"]')?.focus(); return; }
     if (t.matches('[data-offer]')) { api.propose(el._offers[Number(t.dataset.offer)].change); return; }
     if (t.matches('[data-confirm]') && pending) {
       const p = pending; pending = null;
@@ -789,7 +951,7 @@ export function mountRichard(el, { store, go, toast }) {
     e.preventDefault(); api.close();
   });
   document.addEventListener('richard:open', (e) => api.open(e.detail));
-  addEventListener('hashchange', () => { topic = null; paint(); setTimeout(syncLauncher, 60); });
+  addEventListener('hashchange', () => { if (!/^#\/live(?:[/?]|$)/.test(location.hash)) unsay(); topic = null; paint(); setTimeout(syncLauncher, 60); });
   addEventListener('resize', syncLauncher);
   /* Restart setup keeps a question skipped on purpose (still unanswered) and a connection still not made as skipped: since R20
    * store.setupRestart does that itself, so this panel no longer puts them back afterwards. */
@@ -799,13 +961,13 @@ export function mountRichard(el, { store, go, toast }) {
     open(t) {
       if (!isOpen) lastFocus = document.activeElement;
       if (t && typeof t === 'object' && t.live && !t.hash) t = { ...t, hash: location.hash };   // the question is about the view it was asked from
-      topic = t ?? null; isOpen = true; el.hidden = false; document.documentElement.classList.add('rs-open');
+      topic = t ?? null; isOpen = true; lastLive = ''; el.hidden = false; document.documentElement.classList.add('rs-open');
       paint(); syncLauncher();
       requestAnimationFrame(() => el.querySelector(pending ? '[data-confirm]' : '#rs-title')?.focus());
     },
     close() {
       if (!isOpen) return;
-      isOpen = false; pending = null; el.hidden = true; document.documentElement.classList.remove('rs-open'); syncLauncher();
+      isOpen = false; pending = null; el.hidden = true; unsay(); document.documentElement.classList.remove('rs-open'); syncLauncher();
       const back = lastFocus && document.contains(lastFocus) ? lastFocus : (document.querySelector('[data-richard], [data-act="richard"]') || launcher);
       back?.focus?.();
     },

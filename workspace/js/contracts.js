@@ -3,9 +3,9 @@
  * Shapes are plain JSON so the same records live in the demo (browser storage) and in Supabase (jsonb + columns).
  * Bump SCHEMA and add a step to MIGRATIONS whenever a shape changes. Never delete a field that saved data may hold.
  */
-export const SCHEMA = 9;
+export const SCHEMA = 11;
 
-import { demoHistory, DEMO_KINDS } from './fixtures.js';
+import { demoHistory, DEMO_KINDS, demoMoney, demoShortsPlan, demoVideoMoney } from './fixtures.js';
 import { SEED as MOON_SEED } from './seed/moon.js';
 
 /* ---- enums ---- */
@@ -57,6 +57,10 @@ export const EXPERIMENT_FIELDS = Object.freeze(['hook', 'cover', 'title', 'descr
 /* a drafted change to a video that is already out: never sent by the demo; the owner confirms or drops it */
 export const META_FIELDS = Object.freeze(['title', 'description', 'cover']);
 export const META_STATUS = Object.freeze(['staged', 'confirmed', 'dropped']);
+/* Wave 6 (docs/WAVE6-BRIEF.md): what a Short earns from. video.money.kind '' = not answered (never filled in from anything else). */
+export const MONEY_KINDS = Object.freeze(['none', 'affiliate', 'own']);
+/* a step of the Shorts plan (js/plan-data.js): ids are kept forever, so saved ticks always match */
+export const SHORTS_STEP_ID = /^sp-[a-z0-9-]{1,30}$/;
 /* What has to be made again when something changes. A change bumps the take's version and re-queues these stages only. */
 export const DEPENDS = Object.freeze({
   scene:        ['facts', 'storyboard', 'narration', 'captions', 'assembly', 'preflight'],   // a line of the script was edited (its scene is re-timed to its words)
@@ -83,6 +87,15 @@ export const SETUP_FIELDS = Object.freeze([
 
 /* ---- record factories (always build records through these) ---- */
 const now = () => new Date().toISOString();
+/* R51: what an opening line opens with: ONE judge for Live (live-demo.js lineKind: experiments, baselines, the Change and What changed
+ * rows, Studio's draft box) and Studio's hook check (production-demo.js hookCheck). The kind is the kind of its FIRST sentence, so a
+ * scene that opens with a question and then says "I earn a commission if you buy through my link." still opens with a question.
+ * sentencesOf: a line break ends a sentence, and so do . ! ? (a full stop before a digit, as in "3.5 km", does not).
+ * endsWithQuestion: a sentence that ends with a question mark (closing quotes or brackets after it allowed).
+ * openingKind: 'question' | 'statement' | '' (no words). Pure. */
+export const sentencesOf = (s) => String(s || '').split(/\s*\n\s*/).flatMap(l => l.match(/(?:[^.!?]|[.](?=\d))+[.!?]*/g) || []).map(x => x.trim()).filter(Boolean);
+export const endsWithQuestion = (sentence) => /\?["”’')\]\s]*$/.test(String(sentence || '').trim());
+export const openingKind = (line) => { const first = sentencesOf(line)[0] || ''; return !first ? '' : endsWithQuestion(first) ? 'question' : 'statement'; };
 export const uid = (p = 'id') => p + '_' + Math.random().toString(36).slice(2, 10) + Date.now().toString(36).slice(-4);
 
 /** Channel profile: the owner's answers. Every field editable later in Settings. */
@@ -168,8 +181,15 @@ export function video(x = {}) {
      * RICHARD can read the hook and the cover like a take's. A video with an approved take reads them from that take. */
     hook: str(x.hook, 240), coverText: str(x.coverText, 40),
     /* R48: its kind of Short (VIDEO_KINDS, '' = not known) for Live's "Kind of video"; a video with an approved take reads the take's */
-    kind: oneOf(x.kind, VIDEO_KINDS, '')
+    kind: oneOf(x.kind, VIDEO_KINDS, ''),
+    /* Wave 6: what this Short earns from (Studio and Publishing ask; store.ACTIONS.setVideoMoney). kind '' = not answered */
+    money: videoMoney(x.money)
   };
+}
+/** Wave 6: what one Short earns from: kind '' (not answered) | MONEY_KINDS, and the product or offer's name. */
+export function videoMoney(m) {
+  const o = m && typeof m === 'object' ? m : {};
+  return { kind: oneOf(o.kind, MONEY_KINDS, ''), product: str(o.product, 80) };
 }
 
 /** One of three takes. `stages` is per-stage status so a failed stage retries alone. */
@@ -339,6 +359,39 @@ export function metaEdit(x = {}) {
     from: str(x.from, 5000), to: str(x.to, 5000), status: oneOf(x.status, META_STATUS, 'staged'), experimentId: str(x.experimentId, 40), demo: !!x.demo, at: x.at || now() };
 }
 
+/** Wave 6: the Shorts plan (Plan > Your 10 weeks). start: the day week 1 began, in his time zone ('' = not started).
+ *  ticks: step id -> when it was ticked (ISO). Only ids that match SHORTS_STEP_ID are kept. The old guide's ticks stay in `plan`. */
+export function shortsPlan(x = {}) {
+  const t = x && typeof x.ticks === 'object' && x.ticks ? x.ticks : {}, ticks = {};
+  for (const [k, v] of Object.entries(t)) if (SHORTS_STEP_ID.test(k) && v) ticks[k] = isoOr(v);
+  return { start: ymd(x?.start), ticks, startedAt: x?.startedAt || null, restartedAt: x?.restartedAt || null };
+}
+/** Wave 6: one money check (Plan > Money route > Money checks): a period, what was earned and spent in it, optional link page clicks
+ *  and sales, a note. Numbers are null when not given (never 0 by default). source: 'owner' (typed by him) or 'demo' (made up). */
+export function moneyCheck(x = {}) {
+  return { id: str(x.id, 40) || uid('mc'), from: ymd(x.from), to: ymd(x.to),
+    earned: cash(x.earned), spent: cash(x.spent), clicks: count(x.clicks), sales: count(x.sales),
+    note: str(x.note, 300), source: oneOf(x.source, ['owner', 'demo'], 'owner'), at: x.at || now() };
+}
+/** Wave 6: the Money route. link: his one money link; tiktokAccount: his TikTok account type ('' = not chosen); tiktokVerified (R52,
+ *  schema 11): his answer that TikTok has verified his business (business accounts only, false otherwise); offer: his own small
+ *  offer; hub: his link page draft (addresses are text only, never fetched); checks: money checks, newest last. demo: the sample's. */
+export function money(x = {}) {
+  const l = x.link && typeof x.link === 'object' ? x.link : {}, o = x.offer && typeof x.offer === 'object' ? x.offer : {};
+  const items = Array.isArray(x.hub?.items) ? x.hub.items : [];
+  return {
+    link: { kind: oneOf(l.kind, ['own', 'affiliate'], ''), name: str(l.name, 80), program: oneOf(l.program, ['amazon', 'other'], ''), programName: str(l.programName, 80), hubUrl: str(l.hubUrl, 200) },
+    tiktokAccount: oneOf(x.tiktokAccount, ['personal', 'business'], ''),
+    /* R52: his answer "TikTok has verified my business" (Tubeline cannot see it). Only with a business account: TikTok gives a business
+     * account its bio link once it has verified the business, and does not keep the verification across a switch of account type */
+    tiktokVerified: oneOf(x.tiktokAccount, ['personal', 'business'], '') === 'business' && x.tiktokVerified === true,
+    offer: { name: str(o.name, 80), promise: str(o.promise, 160), price: str(o.price, 20), where: str(o.where, 200) },
+    hub: { items: items.slice(0, 12).map(i => ({ id: str(i?.id, 40) || uid('hub'), label: str(i?.label, 80), kind: oneOf(i?.kind, ['own', 'paid'], 'paid'), url: str(i?.url, 300) })) },
+    checks: Array.isArray(x.checks) ? x.checks.slice(-60).map(moneyCheck) : [],
+    demo: !!x.demo
+  };
+}
+
 /** Audit event: every consequential action, by the owner or by RICHARD. Append-only. */
 export function auditEvent(x = {}) {
   return { id: str(x.id, 40) || uid('ev'), at: x.at || now(), actor: oneOf(x.actor, ['owner', 'richard', 'system'], 'system'),
@@ -353,7 +406,9 @@ export function workspace(x = {}) {
     profile: channelProfile(x.profile || {}),
     setup: { step: num(x.setup?.step, 0, SETUP_FIELDS.length + 3, 0), done: !!x.setup?.done, skipped: arr(x.setup?.skipped, 20, 30), startedAt: x.setup?.startedAt || null },
     connections: Object.fromEntries(PROVIDERS.map(p => [p, providerConnection(p, conns[p] || {})])),
-    plan: { start: str(x.plan?.start, 10), ticks: x.plan?.ticks && typeof x.plan.ticks === 'object' ? x.plan.ticks : {} },
+    plan: { start: str(x.plan?.start, 10), ticks: x.plan?.ticks && typeof x.plan.ticks === 'object' ? x.plan.ticks : {} },   // the old guide's ticks: kept, unused since Wave 6
+    shortsPlan: shortsPlan(x.shortsPlan || {}),
+    money: money(x.money || {}),
     ideas: Array.isArray(x.ideas) ? x.ideas.slice(-300).map(idea) : [],
     ideaBatches: Array.isArray(x.ideaBatches) ? x.ideaBatches.slice(-60).map(ideaBatch) : [],
     research: research(x.research || {}),
@@ -486,8 +541,45 @@ export const MIGRATIONS = [
   },
   /* 8 -> 9 (R49): experiment.atStart, what its Short's takes were when it was given that Short. Experiments saved before have none
    * (null: not recorded, so the older rule applies to them); nothing is guessed for them and nothing else changes. */
-  (old) => { const w = workspace(old); w.schema = 9; return w; }
+  (old) => { const w = workspace(old); w.schema = 9; return w; },
+  /* 9 -> 10 (Wave 6): shortsPlan, money and video.money (all empty: '' = not answered); the old guide's `plan` is kept as it is.
+   * Demo documents only (the sample channel's vid_d1 is there), and only where the document has none yet: the sample's plan started
+   * 45 days before the history's "today" (week 7), its money route, link page, TikTok account and one money check (fixtures.js
+   * demoShortsPlan, demoMoney), and what the sample's Shorts earn from (DEMO_VIDEO_MONEY: vid_d12 an affiliate link, with its
+   * disclosure in its YouTube record's description; the sample's other Shorts that are out or scheduled: nothing). The example
+   * project and its copies stay unanswered. L2: the demo experiments' baselines and result words are worked out again by the Live
+   * engine's one rule (registered by store.js, demoExperimentRule); the owner's experiments keep theirs. Nothing he made changes. */
+  (old) => {
+    const w = workspace(old);
+    const d1 = w.mode === MODE.DEMO && w.videos.find(v => v.id === 'vid_d1' && v.demo && v.publishedAt);
+    if (d1) {
+      const ref = new Date(d1.publishedAt); ref.setDate(ref.getDate() + 12);
+      if (!old?.shortsPlan) w.shortsPlan = shortsPlan(demoShortsPlan(ref.getTime()));
+      if (!old?.money) w.money = money(demoMoney(ref.getTime()));
+      demoVideoMoney(w.videos, w.publishJobs, (v) => !!(old?.videos || []).find(x => x && x.id === v.id)?.money);
+      for (const v of w.videos) v.money = videoMoney(v.money);
+    }
+    if (w.mode === MODE.DEMO) applyDemoExperimentRule(w);
+    w.schema = 10; return w;
+  },
+  /* 10 -> 11 (R52): money.tiktokVerified, his answer that TikTok has verified his business (false until he ticks it). A business
+   * account's bio link counts as on only with that answer and the plan's step that adds the link (money.js bioLinkOn); choosing
+   * "business" alone no longer turns it on. Nothing else changes. */
+  (old) => { const w = workspace(old); w.schema = 11; return w; }
 ];
+/* L2 (Wave 6): ONE baseline rule for every experiment, the demo's finished one included. The rule lives in the Live engine
+ * (live-demo.js), which cannot be imported here (it imports this file). store.js registers it before the first load; a demo
+ * experiment's baseline and result words are worked out again by it once: by migration 9 -> 10, and when fresh demo data is made. */
+let demoXpRule = null;
+export function setDemoExperimentRule(fn) { demoXpRule = typeof fn === 'function' ? fn : null; }
+/** Work out the demo experiments' baselines and result words again with the registered rule (nothing when none is registered).
+ *  The owner's experiments (demo: false) are never touched. Returns the document. */
+export function applyDemoExperimentRule(w) {
+  if (!demoXpRule || !w || w.mode !== MODE.DEMO) return w;
+  /* only the experiments that come with the demo (ids xp_demo...): one the owner created while trying the demo is his, and keeps its own */
+  for (const x of w.experiments || []) if (x.demo && /^xp_demo/.test(x.id)) { try { demoXpRule(w, x); } catch (e) { console.warn('demo experiment rule', e); } }
+  return w;
+}
 /* fixtures.js imports this file too; the cycle is safe because neither file calls the other while it loads */
 export function migrate(doc, legacy) {
   let d = doc && typeof doc === 'object' ? doc : null, v = d ? (Number(d.schema) || 0) : 0;
@@ -503,4 +595,8 @@ function arr(v, n, len) { return Array.isArray(v) ? v.filter(s => typeof s === '
 function oneOf(v, list, d) { return list.includes(v) ? v : d; }
 function tri(v) { return v === true || v === false ? v : null; }   // yes, no, or not answered yet
 function platformsOf(v) { const l = Array.isArray(v) ? PLATFORMS.filter(p => v.includes(p)) : []; return l.length ? l : [...PLATFORMS]; }
+function ymd(v) { return typeof v === 'string' && /^\d{4}-\d\d-\d\d$/.test(v) ? v : ''; }
+function isoOr(v) { return typeof v === 'string' && !Number.isNaN(Date.parse(v)) ? v : now(); }
+function cash(v) { if (v == null || v === '') return null; v = Number(v); return Number.isFinite(v) ? Math.round(Math.min(1e7, Math.max(0, v)) * 100) / 100 : null; }
+function count(v) { if (v == null || v === '') return null; v = Number(v); return Number.isFinite(v) ? Math.round(Math.min(1e9, Math.max(0, v))) : null; }
 function guessTz() { try { return Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC'; } catch { return 'UTC'; } }

@@ -14,16 +14,14 @@ import { DEMO_CHANNEL } from './fixtures.js';
 /* Wave 5: the Live engine is the one judge of how fresh the numbers are (live-demo.js freshness). A namespace import, so a name
  * the engine does not export yet reads as undefined instead of stopping the page. */
 import * as LD from './live-demo.js';
+import { setPaceJudge } from './money.js';
 
 /* The skip link (index.html, href="#main") must move focus to the page without changing the route: the router reads the
  * hash, so following "#main" would drop the owner out of setup or Studio onto Overview. A "#main" left over in the address
  * (pressed before the workspace opened) is cleared before the first route, so the usual start page opens. */
 if (location.hash === '#main') history.replaceState(null, '', location.pathname + location.search);
-/* R17: the Channel plan (#/plan, the public guide's long-video weeks) is gone from the workspace. An old link or bookmark
- * opens Overview (app.js has no 'plan' route), and the address says #/overview to match. This runs before the router's own
- * hashchange listener (app.js adds it after loading this module), so the router only ever sees #/overview. */
-const goneRoute = () => { if (/^#\/plan(?:[/?]|$)/.test(location.hash)) history.replaceState(null, '', location.pathname + location.search + '#/overview'); };
-goneRoute(); addEventListener('hashchange', goneRoute);
+/* Wave 6: #/plan opens Plan again (the Shorts plan and the Money route), so R17's redirect of #/plan to Overview is gone: an old
+ * bookmark now opens the new plan, which is the right place. */
 document.addEventListener('click', (e) => {
   const a = e.target.closest?.('a.skip'); if (!a) return;
   e.preventDefault();
@@ -47,7 +45,7 @@ document.addEventListener('click', (e) => {
  * - the router's paint of the new page (paintShell with no `why`) opens #main again. A page drawn for an address that is no
  *   longer the current one (a slow first visit finishing after a quicker page opened) stays shut, and the current address is
  *   drawn again. A page that failed to load (the router's "This page did not load") is never left busy. */
-const PAGE_WORDS = { overview: 'Overview', research: 'Research', studio: 'Studio', publishing: 'Publishing', live: 'Live', setup: 'Setup', settings: 'Settings', privacy: 'Privacy' };
+const PAGE_WORDS = { overview: 'Overview', research: 'Research', studio: 'Studio', publishing: 'Publishing', live: 'Live', plan: 'Plan', setup: 'Setup', settings: 'Settings', privacy: 'Privacy' };
 function hashRoute(h = location.hash) {   // the router's own reading of an address (app.js parseRoute)
   const [path, qs] = String(h || '').replace(/^#\/?/, '').split('?');
   const [id, ...params] = (path || '').split('/').filter(Boolean);
@@ -124,6 +122,9 @@ export const ICONS = {
   publishing: P('<path d="M12 15V4"/><path d="m7.5 8.5 4.5-4.5 4.5 4.5"/><path d="M4 15v3a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-3"/>'),
   live: P('<path d="M3 17l5-5 4 4 8-9"/><path d="M15 7h5v5"/>'),
   plan: P('<path d="M8 6h12M8 12h12M8 18h12"/><path d="m3 6 1 1 2-2M3 12l1 1 2-2M3 18l1 1 2-2"/>'),
+  /* L5 (Wave 6): RICHARD's mark, the same "R" orb as the top bar's Ask RICHARD (app.css .btn-richard .r-orb), static: no rays, nothing
+   * that turns, so it never reads as "loading" the way ICONS.sparkle did. Sized like the other icons by the slot it sits in. */
+  richard: '<svg class="ic-richard" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="10.5" style="fill:var(--red-btn)"/><circle cx="12" cy="12" r="10.5" fill="none" style="stroke:var(--red-soft)" stroke-width="1.5"/><text x="12" y="16.4" text-anchor="middle" style="fill:#fff;font:800 12px var(--display),sans-serif">R</text></svg>',
   settings: P('<circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/>'),
   privacy: P('<path d="M12 3 5 6v5c0 4.5 3 8.5 7 10 4-1.5 7-5.5 7-10V6z"/><path d="m9 12 2 2 4-4"/>'),
   more: P('<circle cx="5" cy="12" r="1.3" fill="currentColor"/><circle cx="12" cy="12" r="1.3" fill="currentColor"/><circle cx="19" cy="12" r="1.3" fill="currentColor"/>'),
@@ -283,13 +284,13 @@ export function draftTarget(v, field, trait = null, carrier = null) {
     const pick = (ap && lacks(ap) ? ap : null) || [...ts.filter(t => stageMade(t, s)), ...ts].find(lacks) || null;
     /* R49: a take already changed for the experiment (live-demo.js carrierOf) is where more words go, before a take still to change */
     if (car && !(ap && lacks(ap))) { take = car; why = 'carries';
-      note = `Take ${car.label} already ${tf.f.is(tf.key, false)}: it was changed for this experiment.${ap && ap.id !== car.id ? ` Take ${ap.label} is approved; approve take ${car.label} to make the change.` : ''}`; }
+      note = `Take ${car.label} already ${tf.f.is(tf.key, false)}: ${LD.CARRIER_WHY}.${ap && ap.id !== car.id ? ` Take ${ap.label} is approved; approve take ${car.label} to make the change.` : ''}`; }
     else if (pick) { take = pick; why = pick === ap ? 'approved' : 'lacks';
       if (ap && pick !== ap) note = `Take ${ap.label} is approved, but it already ${tf.f.is(tf.key, false)}, so your words go to take ${pick.label}. Approve take ${pick.label} once it carries them.`; }
     else if (ts.every(t => keyOf(t) === tf.key)) { why = 'all_have'; note = `Every take already ${tf.f.is(tf.key, false)}, so no take can carry this change: a new version would not test it.`; }
   }
   const made = !!take && stageMade(take, s), now = made ? draftWords(take, field) : '', has = !!tf && !!take && keyOf(take) === tf.key;
-  const who = !take ? '' : `take ${take.label}${why === 'approved' ? ', the approved take' : why === 'carries' ? ', the take changed for this experiment' : why === 'lacks' ? `, the first take that does not ${tf.f.words(tf.key)} yet` : why === 'made' && ts.length > 1 ? `, the first take with its ${name} made` : ''}`;
+  const who = !take ? '' : `take ${take.label}${why === 'approved' ? ', the approved take' : why === 'carries' ? `, the take that ${tf.f.is(tf.key, false)} now (${LD.CARRIER_WHY})` : why === 'lacks' ? `, the first take that does not ${tf.f.words(tf.key)} yet` : why === 'made' && ts.length > 1 ? `, the first take with its ${name} made` : ''}`;
   const line = !take ? 'Now: it has no takes yet, so there are no words to change.'
     : made ? `Now (${who}): ${now ? `“${now}”` : '(none)'}`
     : `Now: no take has reached the ${STAGE_WORDS[s]} step yet (step ${stepN} of ${of}), so there is no ${name} yet. Your words go to ${who}.`;
@@ -770,6 +771,7 @@ function connWhenParts(c, doc) {
 export function videoRowLink(doc, v) { return isOpenDraft(v) ? { href: draftLink(doc, v), label: 'Continue this draft' } : { href: `#/studio/${v.id}`, label: '' }; }
 /** "just now" / "3 hours ago" / "2 days ago": calendar days in the owner's time zone (relTime). */
 export const ago = (t, doc) => relTime(t, doc || store.get());
+/* the OLD guide's week (doc.plan), kept for old readers only. Wave 6: the Shorts plan's week is money.js planWeek (doc.shortsPlan). */
 export function weekNow(doc) {
   const s = doc.plan?.start;
   if (!/^\d{4}-\d\d-\d\d$/.test(s || '')) return { n: 1, started: false, of: 10 };
@@ -1708,6 +1710,8 @@ export function cadenceOwn(doc) {
 }
 /** Where a filled-in weekly target came from, in words: "filled in for the made-up channel" (demo) or "filled in by Tubeline". */
 export const cadenceFilledWords = (doc) => doc?.mode === 'demo' ? 'filled in for the made-up channel' : 'filled in by Tubeline';
+/* Wave 6: the plan's upload steps say "your setup answer" only when this judge says the number is his (money.js paceFor) */
+setPaceJudge((doc) => ({ own: cadenceOwn(doc), filledWords: cadenceFilledWords(doc) }));
 /** A setup question in the "answers still missing" list: "Goals and upload cadence" with only the main goal left (the uploads
  *  a week saved by him) is named by the part that is left, so it never reads as if his saved number were missing. */
 const missingWords = (doc, f) => f.k === 'goals' && cadenceOwn(doc) && partAnswer(doc.profile, 'goals') ? `${partAnswer(doc.profile, 'goals').left.toLowerCase()} (part of ${f.label.toLowerCase()})` : f.label.toLowerCase();
@@ -1984,11 +1988,15 @@ export function saveState() {
 }
 
 /* ---------- painting ---------- */
+/* MAIN: the phone and tablet tab bar's pages (five plus More: six columns). Wave 6: the side bar (1024px and wider) has room for a
+ * sixth, Plan (the Shorts plan and the Money route), after Live; on narrower screens Plan is the FIRST item in the More sheet. */
 const MAIN = ['overview', 'research', 'studio', 'publishing', 'live'];
-/* The Channel plan (#/plan) is the free public guide's 10-week plan, written for long videos. Tubeline makes short vertical
- * videos only (owner, 2026-12-07), so the workspace no longer links to it (R16). Its ticks stay saved; nothing is deleted. */
-const SECOND = [['settings', 'Settings'], ['privacy', 'Privacy']];
-const LABEL = { overview: 'Overview', research: 'Research', studio: 'Studio', publishing: 'Publishing', live: 'Live' };
+const NAV_MAIN = [...MAIN, 'plan'];
+/* the More sheet (phones and tablets): Plan first, then Settings and Privacy. The side bar's second group: Settings and Privacy. */
+const SECOND = [['plan', 'Plan'], ['settings', 'Settings'], ['privacy', 'Privacy']];
+const NAV_SECOND = SECOND.filter(([k]) => !NAV_MAIN.includes(k));
+const MORE_LABEL = 'More: Plan, Settings, Privacy, connections';
+const LABEL = { overview: 'Overview', research: 'Research', studio: 'Studio', publishing: 'Publishing', live: 'Live', plan: 'Plan' };
 const last = new Map();
 let built = false;
 
@@ -2114,12 +2122,12 @@ export function paintShell(doc, route, why) {
 
   patch(document.getElementById('nav'), 'nav', `
     <a class="brand" href="#/overview" aria-label="Tubeline workspace, Overview">${markSvg()}<span>Tubeline<small>Workspace</small></span></a>
-    ${MAIN.map(k => { const n = NEED[k] || 0, need = n ? `${n} ${n === 1 ? 'needs' : 'need'} you` : '';
+    ${NAV_MAIN.map(k => { const n = NEED[k] || 0, need = n ? `${n} ${n === 1 ? 'needs' : 'need'} you` : '';
       /* R24: every link names itself (aria-label = its visible words), so tools that read only a link's own label never list
        * a nameless link; the badge's count is part of the name */
       return `<a class="nav-link" href="#/${k}"${cur(k, id)} aria-label="${LABEL[k]}${need ? ', ' + need : ''}">${ICONS[k]}<span>${LABEL[k]}</span>${need ? `<span class="badge" title="${need}" aria-hidden="true">${n}</span>` : ''}</a>`; }).join('')}
     <div class="nav-sep" role="presentation"></div>
-    ${SECOND.map(([k, l]) => `<a class="nav-link" href="#/${k}"${cur(k, id)} aria-label="${l}">${ICONS[k]}<span>${l}</span></a>`).join('')}
+    ${NAV_SECOND.map(([k, l]) => `<a class="nav-link" href="#/${k}"${cur(k, id)} aria-label="${l}">${ICONS[k]}<span>${l}</span></a>`).join('')}
     <div class="nav-foot">${demo ? `<div class="nav-demo"><strong>Demo mode</strong>Sample channel and numbers. Nothing is posted and nothing is paid for.</div>` : ''}</div>`);
 
   patch(document.querySelector('[data-p=brand]'), 'brand', `<a class="brand" href="#/overview" aria-label="Tubeline workspace, Overview">${markSvg()}<span class="brand-text">Tubeline</span></a>`);
@@ -2150,6 +2158,6 @@ export function paintShell(doc, route, why) {
 
   patch(document.getElementById('tabbar'), 'tabbar',
     MAIN.map(k => `<a class="tab" href="#/${k}"${cur(k, id)} aria-label="${LABEL[k]}">${ICONS[k]}<span>${LABEL[k]}</span></a>`).join('') +
-    `<button type="button" class="tab" data-act="more" aria-haspopup="dialog" aria-label="More: Settings, Privacy, connections"${SECOND.some(([k]) => k === id) ? ' aria-current="page"' : ''}>${ICONS.more}<span>More</span></button>`);
+    `<button type="button" class="tab" data-act="more" aria-haspopup="dialog" aria-label="${MORE_LABEL}"${SECOND.some(([k]) => k === id) ? ' aria-current="page"' : ''}>${ICONS.more}<span>More</span></button>`);
   placeToasts();   // the page under a toast may have changed (a new page drawn after the toast that announced it)
 }

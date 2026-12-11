@@ -165,7 +165,10 @@ export function demoHistory(ref = Date.now()) {
   /* R45: one finished sample experiment, so the demo shows the loop closed: two days before "Why static electricity makes your hair
    * stand up" went out, an experiment "open with a question" was made for it (it did open with one), measured at 24 hours against
    * the uploads that had their 24-hour number by then. The result words are the Live engine's template (live-demo.js
-   * experimentResult; its selfCheck checks they match). Made up for the sample channel, like every number here. */
+   * experimentResult; its selfCheck checks they match). Made up for the sample channel, like every number here.
+   * L2 (Wave 6): these hand-worked numbers are only the fallback. store.js works the baseline and the result words out again with the
+   * Live engine's one rule (baselineFor, read as the workspace stood when the experiment was created; then experimentResult) whenever
+   * fresh demo data is made, and migration 9 -> 10 does the same for a saved demo (contracts.js applyDemoExperimentRule). */
   const xs = SHORTS.find(s => s.id === 'vid_d1'), xCreated = at(xs.d - 2, 10), xPub = at(xs.d, xs.h);
   const base = SHORTS.filter(s => s.id !== xs.id && s.yt[1] != null && Date.parse(plus(at(s.d, s.h), DAY)) <= Date.parse(xCreated));
   const bv = base.map(s => s.yt[1]).sort((a, b) => a - b), bn = bv.length, bmid = bn % 2 ? bv[(bn - 1) / 2] : Math.round((bv[bn / 2 - 1] + bv[bn / 2]) / 2);
@@ -184,6 +187,60 @@ export function demoHistory(ref = Date.now()) {
     auditEvent({ at: at(newest.d, newest.h), actor: 'system', action: 'publish.live', target: newest.id, detail: `Published "${newest.title}" (demo)`, link: '#/publishing/' + newest.id })
   ];
   return { videos, publishJobs, analytics, audit, experiments, experimentAudit, live: { lastOkAt: refreshed, lastTryAt: refreshed, status: 'ok', error: '', problem: '' } };
+}
+
+/* ---------- Wave 6 (docs/WAVE6-BRIEF.md "Data"): the sample's Shorts plan and Money route. Made up for the sample channel. ----------
+ * Placed relative to `ref` (the history's "today"), like demoHistory, so a migrated document's dates stay where the owner saw them. */
+/** Shorts plan steps the sample ticked, by plan week (js/plan-data.js ids). Weeks 1 to 5 are done except sp-related (so week 3 shows
+ *  Catch up) and sp-amazon-when (shown only to an Amazon Associates link; the sample's link is its own offer). Week 6: two of four. */
+const DEMO_TICKS = [
+  ['sp-pick-link', 'sp-hub', 'sp-advanced', 'sp-yt-link', 'sp-tt-account', 'sp-ideas'],
+  ['sp-first-short', 'sp-post-w2', 'sp-money-line', 'sp-labels'],
+  ['sp-hub-short', 'sp-post-w3', 'sp-clean-file'],
+  ['sp-post-w4', 'sp-baseline', 'sp-first-xp', 'sp-clicks'],
+  ['sp-own-offer', 'sp-offer-short', 'sp-post-w5'],
+  ['sp-xp-read', 'sp-money-check-1']
+];
+export const DEMO_PLAN_DAYS = 45;   // the sample's plan started 45 days before "today": week 7 of 10
+/** The sample's Shorts plan: {start, ticks, startedAt, restartedAt}. Ticks fall on days of their own week, all in the past. */
+export function demoShortsPlan(ref = Date.now()) {
+  const day0 = -DEMO_PLAN_DAYS, ticks = {};
+  DEMO_TICKS.forEach((ids, w) => ids.forEach((id, i) => { ticks[id] = calAt(ref, day0 + w * 7 + Math.min(6, w === 5 ? 2 + i * 2 : i), 19, 30); }));
+  return { start: localYmd(calAt(ref, day0, 12)), ticks, startedAt: calAt(ref, day0, 9), restartedAt: null };
+}
+/** The sample's Money route: its own small offer as the money link, one paid link on its link page, a personal TikTok account (286
+ *  followers in an_tk_acct, so its bio link is not on yet) and one money check for days -36..-7 that is NOT profitable. Addresses
+ *  end in .example (they never open anything) and are kept as plain text. */
+export function demoMoney(ref = Date.now()) {
+  const cards = 'Pocket Physics experiment cards (demo)';
+  return {
+    link: { kind: 'own', name: cards, program: '', programName: '', hubUrl: 'pocketphysics.example/links (demo)' },
+    tiktokAccount: 'personal',
+    offer: { name: cards, promise: 'Twelve printable cards, each a two-minute experiment with things from your kitchen (demo).', price: '$4 (demo)', where: 'pocketphysics.example/cards (demo)' },
+    hub: { items: [
+      { id: 'hub_demo_own', label: cards, kind: 'own', url: 'pocketphysics.example/cards (demo)' },
+      { id: 'hub_demo_paid1', label: 'Plasma ball (demo)', kind: 'paid', url: 'shop.example/plasma-ball (demo)' }] },
+    checks: [{ id: 'mc_demo1', from: localYmd(calAt(ref, -36, 12)), to: localYmd(calAt(ref, -7, 12)), earned: 6.40, spent: 9.00, clicks: 38, sales: 2,
+      note: 'Made up for the sample channel (demo).', source: 'demo', at: calAt(ref, -6, 19, 30) }],
+    demo: true
+  };
+}
+/** What the sample's Shorts earn from (video.money). vid_d12 earns from an affiliate link: its YouTube record's description carries the
+ *  money line, and its paid product placement answer is Yes. The sample's other Shorts that are out or scheduled earn from nothing
+ *  (contracts.js migration 9 -> 10 and demoWorkspace); the example project and its practice copies stay unanswered. */
+export const DEMO_VIDEO_MONEY = Object.freeze({
+  vid_d12: { kind: 'affiliate', product: 'Plasma ball (demo)', description: 'The plasma ball from this Short is linked on my channel page. Paid link: I earn if you buy.\n\n#science #lightning #physics' }
+});
+/** Fill in video.money for the sample's records (and vid_d12's YouTube description): demoWorkspace and migration 9 -> 10.
+ *  keep(v): true for a video whose answer must stay as it is (migration: one that already had an answer). */
+export function demoVideoMoney(videos, publishJobs, keep = () => false) {
+  for (const v of videos) {
+    if (!v.demo || keep(v)) continue;
+    const m = DEMO_VIDEO_MONEY[v.id] || (['published', 'scheduled'].includes(v.stage) && !v.seed && !v.copyOf ? { kind: 'none', product: '' } : null);
+    if (!m) continue;
+    v.money = { kind: m.kind, product: m.product };
+    if (m.description) for (const j of publishJobs) if (j.videoId === v.id && j.platform === 'youtube' && j.demo && !j.description) { j.description = m.description; if (m.kind === 'affiliate') j.paidPlacement = true; }
+  }
 }
 
 export function demoWorkspace() {
@@ -215,8 +272,10 @@ export function demoWorkspace() {
     auditEvent({ at: at(-2, 15, 5), actor: 'system', action: 'idea.save_draft', target: 'idea_d1', detail: 'Example draft "What if the Moon disappeared tonight?" added with the demo (demo)', link: '#/research?tab=ideas&idea=idea_d1' }),
     auditEvent({ at: ago(3.2), actor: 'system', action: 'analytics.refresh', target: 'channel', detail: 'Channel numbers refreshed for the last 28 days (demo)', link: '#/live?range=28d' })
   ];
+  demoVideoMoney(videos, publishJobs);
   return workspace({
     mode: 'demo',
+    shortsPlan: demoShortsPlan(ref), money: demoMoney(ref),
     profile: { name: '', niche: 'Everyday science explained', subtopics: ['physics', 'biology', 'space'], audience: 'Curious adults, English', format: 'short', platforms: ['youtube', 'tiktok'], lengthSec: 45, cadencePerWeek: 2, budgetPerVideo: 5, budgetPerMonth: 40 },
     setup: { step: 0, done: false, skipped: [] },
     connections: {

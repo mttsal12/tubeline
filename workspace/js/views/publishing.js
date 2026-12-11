@@ -25,6 +25,8 @@ import * as PD from '../production-demo.js';
  * never works these out itself; it only draws what the engine says. */
 import * as PUB from '../publish-demo.js';
 import * as TITLES from '../titles.js';
+/* Wave 6: money.js is the one judge of the Checked / Not confirmed labels (ruleLabel) */
+import * as MONEY from '../money.js';
 /* R47: a planned experiment from Live on this Short, said before he sends, in the Live engine's own words (sendNotes: the same rule
  * the experiment card uses, so Publishing and Live never disagree about what a send does to it) */
 import * as LE from '../live-demo.js';
@@ -45,12 +47,23 @@ const SRC = {
   ttAi: [PUB.SOURCES.ttAiLabel, 'TikTok Community Guidelines, AI-generated content'],
   ttCreator: [PUB.SOURCES.ttCreatorInfo, 'TikTok creator info reference'],
   /* docs/PROVIDERS.md 4b, "Audit outlook": not one of the engine's sources */
-  ttReview: ['https://developers.tiktok.com/doc/app-review-guidelines', 'TikTok App Review guidelines']
+  ttReview: ['https://developers.tiktok.com/doc/app-review-guidelines', 'TikTok App Review guidelines'],
+  /* Wave 6 (docs/WAVE6-BRIEF.md "Sources", read 11 Dec 2026) */
+  ytLinks: [PUB.SOURCES.ytLinks, 'YouTube Help, links on YouTube'],
+  ytBranded: [PUB.SOURCES.ytBranded, 'YouTube Help, paid product placements'],
+  ttBio: [PUB.SOURCES.ttBio, 'TikTok Help, the website link in your bio'],
+  ttBranded: [PUB.SOURCES.ttBranded, 'TikTok Branded Content Policy'],
+  ttCommercial: [PUB.SOURCES.ttCommercial, 'TikTok Help, the commercial content setting']
 };
 const PRIVACY_WORDS = PUB.PRIVACY_WORDS;
 const KIND_WORDS = { rights: 'Rights', music: 'Music', voice: 'Voice', metadata: 'Title and description', claims: 'Claims', platform: 'Platform rule', account: 'Account', automation: 'Automation' };
 /* a review item's label by its id, where the kind alone would mislead (the engine files "the take changed" under claims) */
-const ID_WORDS = { 'take-changed': 'Approved take', 'send-now': 'How it goes out', 'claims-none': 'Claims' };
+const ID_WORDS = { 'take-changed': 'Approved take', 'send-now': 'How it goes out', 'claims-none': 'Claims',
+  /* Wave 6 */ 'money-unset': 'What this Short earns from', 'money-link': 'A link viewers can\'t tap', 'money-bio': 'Your bio link', 'money-paid': 'Paid product placement', 'money-commercial': 'Commercial content',
+  /* R51 */ 'money-where': 'Where your link is', 'money-tt-link': 'Link words on TikTok', 'money-product': 'The product\'s name' };
+/** A review item's label (R51: on TikTok no TikTok page confirms that a link in the caption can't be tapped, so the TikTok item says
+ *  "may not be able to tap", the words its own message gives). */
+const itemLabel = (r, j) => r.id === 'money-link' && j?.platform === 'tiktok' ? 'A link viewers may not be able to tap' : ID_WORDS[r.id];
 const ACTION_NAMES = { upload_private: 'Upload privately', schedule: 'Schedule', publish: 'Publish', phone: 'Post from your phone', inbox: 'Send to your TikTok inbox', private_post: 'Post privately (only you)' };
 const ACTION_BUTTON = { upload_private: 'Upload privately…', schedule: 'Schedule…', publish: 'Publish…', phone: 'Get it ready for my phone…', private_post: 'Post as Only you…' };
 const PREFLIGHT = PUB.PREFLIGHT;
@@ -587,7 +600,7 @@ const FIELD_IDS = { title: 'pub-f-title', description: 'pub-f-desc', caption: 'p
   captionFile: 'pub-f-capfile', captions: 'pub-sec-captions', madeForKids: 'pub-g-kids', audience: 'pub-g-kids', kids: 'pub-g-kids', synthetic: 'pub-g-syn',
   paidPlacement: 'pub-g-paid', paid: 'pub-g-paid', action: 'pub-g-action', visibility: 'pub-g-action', publishAt: 'pub-f-time', time: 'pub-f-time', tz: 'pub-f-time',
   privacy: 'pub-f-privacy', allowComment: 'pub-f-comment', allowDuet: 'pub-f-duet', allowStitch: 'pub-f-stitch', interactions: 'pub-f-comment',
-  commercial: 'pub-f-comm', yourBrand: 'pub-f-brand', branded: 'pub-f-branded', aigc: 'pub-g-aigc', account: 'pub-sec-account', checks: 'pub-checks' };
+  commercial: 'pub-f-comm', yourBrand: 'pub-f-brand', branded: 'pub-f-branded', aigc: 'pub-g-aigc', account: 'pub-sec-account', checks: 'pub-checks', money: 'pub-g-money' };
 function fieldOf(go) {
   const g = String(go || '');
   const m = /^field:([\w.]+)$/.exec(g) || /[?&]field=([\w.]+)/.exec(g) || /^#(pub-[\w-]+)$/.exec(g);
@@ -1381,7 +1394,8 @@ function formRegions(doc, v, t, j, info) {
     <div class="pub-lab"><label id="pub-lb-desc" for="pub-f-desc">${yt ? 'Description' : 'Caption'}</label>${raw(count('pub-f-desc', (S.drafts.description ?? j.description).length, capMax))}</div>
     ${raw(yt ? whyHtml('Shown under the Short. Tubeline adds nothing to it: no “made with Tubeline”, and no #Shorts, which no YouTube page Tubeline found says a Short needs.', 'policies')
       : whyHtml('TikTok has no separate title: the caption is what viewers read. Up to 2,200 characters; hashtags and mentions work. You can edit it here.', 'ttDirect'))}
-    <textarea class="pub-in" id="pub-f-desc" data-f="description" rows="${yt ? 7 : 5}" maxlength="${capMax}" aria-describedby="pub-f-desc-n"></textarea>${raw(restoreHtml(t, j, 'description'))}${raw(suggestHtml(doc, v, j, 'description'))}${raw(yt ? '' : suggestHtml(doc, v, j, 'title'))}${raw(fieldItemsHtml(j, 'description', doc))}</div></section>`);
+    ${raw(linkHelpHtml(yt))}
+    <textarea class="pub-in" id="pub-f-desc" data-f="description" rows="${yt ? 7 : 5}" maxlength="${capMax}" aria-describedby="pub-f-desc-n pub-f-desc-links"></textarea>${raw(moneyLineHtml(doc, v, j))}${raw(restoreHtml(t, j, 'description'))}${raw(suggestHtml(doc, v, j, 'description'))}${raw(yt ? '' : suggestHtml(doc, v, j, 'title'))}${raw(fieldItemsHtml(j, 'description', doc))}</div></section>`);
   out.set('f-cover', coverHtml(doc, v, t, j));
   out.set('f-captions', html`<section class="card pub-sec" id="pub-sec-captions" aria-labelledby="pub-cap-h" tabindex="-1"><h2 id="pub-cap-h">Captions</h2>
     <p class="pub-fixed">${raw(chip('Always on', 'ok'))} Drawn into the video, so they show on every phone, in the safe area clear of the app's buttons.</p>
@@ -1391,6 +1405,7 @@ function formRegions(doc, v, t, j, info) {
     out.set('f-audience', html`<section class="card pub-sec" aria-labelledby="pub-g-kids-l"><h2 class="sr-only">Audience</h2>${raw(triHtml('pub-g-kids', 'madeForKids', 'Audience: is it made for kids?', j.madeForKids,
       'Sent with the upload as your answer. There is no default: Tubeline does not pick one for you.', 'videos', [['yes', 'Yes, it is made for kids'], ['no', 'No, it is not made for kids']], fromStanding(j).has('madeForKids')))}</section>`);
     out.set('f-disclose', html`<section class="card pub-sec" aria-labelledby="pub-disc-h"><h2 id="pub-disc-h">Disclosures</h2>
+      ${raw(moneyFieldHtml(doc, v, j))}
       ${raw(triHtml('pub-g-syn', 'synthetic', 'Altered or synthetic content', j.synthetic,
         'YouTube asks for this when a realistic scene that never happened is generated, or a real person seems to say or do something they did not. It is not needed for clearly animated content or AI help with a script. YouTube\'s page does not say whether a generic AI voice needs it.', 'synthetic',
         [['yes', 'Yes, it has realistic altered or generated content'], ['no', 'No']], fromStanding(j).has('synthetic')))}
@@ -1398,7 +1413,7 @@ function formRegions(doc, v, t, j, info) {
         /* R40: never a reason he did not give (it said "your plan earns from affiliate links" to an owner whose goal says nothing of
          * them): YouTube's own change is the reason it is asked on every upload, and the choices use YouTube's term only */
         'Asked on every upload. Since 16 Nov 2026 YouTube no longer assumes “no”, so Tubeline always sends your answer. There is no default: Tubeline does not pick one for you.', 'revisions',
-        [['yes', 'Yes, it has paid product placement'], ['no', 'No']], fromStanding(j).has('paidPlacement')))}</section>`);
+        [['yes', 'Yes, it has paid product placement'], ['no', 'No']], fromStanding(j).has('paidPlacement')))}${raw(paidHintHtml(v, j))}</section>`);
   } else {
     out.set('f-disclose', ttDiscloseHtml(doc, v, j, info));
     out.set('f-privacy', ttPrivacyHtml(doc, j, info));
@@ -1409,6 +1424,110 @@ function formRegions(doc, v, t, j, info) {
   out.set('f-time', !yt || j.action === 'schedule' ? timeHtml(doc, j) : '');
   if (!yt) out.set('f-preview', ttPreviewHtml(doc, v, t, j, info));
   return out;
+}
+/* ---------- Wave 6: links, the money line and what this Short earns from (docs/WAVE6-BRIEF.md section 3) ----------
+ * The answer is the video's (video.money, store.ACTIONS.setVideoMoney): the same field as Studio's, both platforms read it, never
+ * filled in for him. money.js (through publish-demo.js) judges the link words, the money line and whether his bio link is on. */
+/** "Checked on YouTube's own help page, 11 Dec 2026" with its link, or "Not confirmed: …" (the reason in plain words): words, never
+ *  colour only. money.js ruleLabel (statusFor on the Money route's own rule, by id) is the one judge of the words, the day read
+ *  and the 3-months line, so this hint and the Money route never say different things about the same rule. */
+function ruleLabel(id) {
+  let r = null; try { r = MONEY.ruleLabel(id); } catch (e) { console.warn('money.js ruleLabel', e); }
+  if (!r) return '';
+  const s = r.source, ok = r.label === 'Checked';
+  const link = s?.url ? ` <a class="pub-src" href="${esc(s.url)}" target="_blank" rel="noopener noreferrer">${ok ? 'Open the page' : 'Source'}<span class="sr-only">: ${esc(s.publisher || '')}, ${esc(s.title || s.kind || 'page')} (opens in a new tab)</span></a>` : '';
+  const old = r.staleWords ? ` ${esc(r.staleWords)}` : '', rest = esc(r.words.slice(r.label.length).replace(/^:\s*/, ' '));
+  const read = ok ? '' : ` ${esc(r.readWords.replace(/^r/, 'R'))}.`;
+  return `<span class="pub-rule ${ok ? 'pub-rule-ok' : 'pub-rule-nc'}"><strong>${esc(r.label)}${ok ? '' : ':'}</strong>${rest}${/[.]$/.test(r.words) ? '' : '.'}${read}${old}${link}</span>`;
+}
+/** The help line under the description (YouTube) or caption (TikTok): can viewers tap a link typed here? */
+function linkHelpHtml(yt) {
+  return yt ? `<p class="pub-why pub-links" id="pub-f-desc-links">Links here can't be tapped on a Short. Your money link goes on your channel page (<a href="#/plan?tab=money&amp;sec=places">Plan › Money route</a>). ${ruleLabel('yt-desc')}</p>`
+    : `<p class="pub-why pub-links" id="pub-f-desc-links">Links typed here can't be relied on. Use your bio link once it is on (<a href="#/plan?tab=money&amp;sec=places">Plan › Money route</a>). ${ruleLabel('tt-caption')}</p>`;
+}
+/** "Add the money line" under the description or caption: only when the Short earns from something. TikTok's needs the bio link
+ *  on; without it the button is not offered and the line says why. It changes the box only when pressed, with Undo. */
+function moneyLineHtml(doc, v, j) {
+  if (!open(j)) return '';
+  const ml = PUB.moneyLineFor(j, doc), w = j.platform === 'tiktok' ? 'caption' : 'description';
+  const now = String(S.drafts.description ?? j.description ?? '');
+  /* R51: once it is in, a button that stays as long as the line is in the box takes it out (the message's Undo goes after a few
+   * seconds, and Ctrl+Z / ⌘Z in the box has no visible control). R52: "in the box" is judged by PUB.moneyLineIn, which finds
+   * Tubeline's line whether or not it could be added now: when the TikTok bio link goes off after it was added (account type
+   * changed, a step unticked), the line stays in the caption and so does this button, with the reason it would not be offered now */
+  const inBox = PUB.moneyLineIn ? PUB.moneyLineIn(j, doc, now) : (ml.line && now.includes(ml.line) ? ml.line : '');
+  if (inBox) return html`<div class="pub-ml" id="pub-ml-in"><p class="pub-hint">${raw(icon('info'))}<span>The money line is in the ${w}: “${inBox}”</span></p>
+    ${raw(!ml.line && ml.why ? html`<p class="pub-hint" id="pub-ml-why">${raw(icon('alert'))}<span>${j.platform === 'tiktok' && !PUB.bioOn(doc) ? `${PUB.BIO_NOT_ON} This line says your link is in your bio, so it is not true yet: the review below asks you to take it out or mark it as fine.` : ml.why}</span></p>` : '')}
+    <p class="row-flex"><button type="button" class="btn btn-ghost btn-sm" data-act="money-line-out" aria-describedby="pub-ml-out-s">Take the money line out</button></p>
+    <p class="xs faint" id="pub-ml-out-s">Takes only that line out of the ${w}; the rest stays as it is.</p></div>`;
+  if (!ml.line && !ml.why) return '';
+  if (!ml.line) return html`<p class="pub-hint pub-ml" id="pub-ml-why">${raw(icon('info'))}<span>${ml.why}</span></p>`;
+  const where = j.platform === 'tiktok' ? 'your bio link is on' : 'your link page is on your channel page (your plan\'s step)';
+  return html`<div class="pub-ml"><p class="row-flex"><button type="button" class="btn btn-ghost btn-sm" data-act="money-line" aria-describedby="pub-ml-s">Add the money line</button></p>
+    <p class="xs faint" id="pub-ml-s">Adds “${ml.line}” at the end of the ${w}, before the hashtags. It has no web address. Once it is in, “Take the money line out” stays here to take it out again (so does Undo in the box: Ctrl+Z or ⌘Z). It is Tubeline's line, so it is not listed as a line you wrote; it says where your link is, so the checks look at whether ${where}.</p></div>`;
+}
+/** The press: the line typed into the box (so the browser's own undo takes it out), saved like anything he types, and a message
+ *  with Undo that puts his words back while the box still holds the line. */
+function addMoneyLine(v, j) {
+  const doc = S.ctx.store.get(), ml = PUB.moneyLineFor(j, doc), box = document.getElementById('pub-f-desc');
+  if (!ml.line || !box || !open(j)) { S.ctx.toast(ml.why || 'There is no money line to add now.', { kind: 'warn' }); return; }
+  const before = box.value, next = PUB.withMoneyLine(before, ml.line);
+  if (!next) { S.ctx.toast('The money line is already there.', { kind: 'info' }); return; }
+  box.focus({ preventScroll: true }); box.select();
+  let typed = false; try { typed = document.execCommand('insertText', false, next); } catch { typed = false; }
+  if (!typed || box.value !== next) box.value = next;
+  S.drafts.description = box.value; flushText('description');
+  const w = j.platform === 'tiktok' ? 'caption' : 'description', jid = j.id;
+  S.ctx.toast(`Added the money line to the ${w}. Nothing is sent until you send it. “Take the money line out” under the ${w} takes it out again.`, { kind: 'ok', action: { label: 'Undo', run: () => {
+    const jj = (S.ctx.store.get().publishJobs || []).find(x => x.id === jid); if (!jj || !open(jj)) return;
+    /* R51: changed since: only the line comes out (the same as "Take the money line out"), his other words stay */
+    if (String(jj.description) !== next) { const vv = (S.ctx.store.get().videos || []).find(x => x.id === jj.videoId); if (vv) moneyLineOut(vv, jj); return; }
+    S.ctx.store.ACTIONS.setPublishFields(jid, { description: before }); delete S.drafts.description;
+    const b2 = document.getElementById('pub-f-desc'); if (b2) b2.value = before;
+    paint(); S.ctx.toast(`The money line is out. The ${w} is as it was.`, { kind: 'info' }); } } });
+}
+/** R51: "Take the money line out": only that line comes out of the box (typed in, so the browser's own undo puts it back), saved
+ *  like anything he types. The button stays as long as the line is in the box; focus moves to "Add the money line". */
+function moneyLineOut(v, j) {
+  const doc = S.ctx.store.get(), box = document.getElementById('pub-f-desc'), w = j.platform === 'tiktok' ? 'caption' : 'description';
+  const before = box ? box.value : String(S.drafts.description ?? j.description ?? '');
+  /* R52: the line in the box (PUB.moneyLineIn), not only the one that could be added now */
+  const line = PUB.moneyLineIn ? PUB.moneyLineIn(j, doc, before) : PUB.moneyLineFor(j, doc).line, next = line ? PUB.withoutMoneyLine(before, line) : '';
+  if (!line || !before.includes(line) || !open(j)) { S.ctx.toast(`The money line is not in the ${w}.`, { kind: 'info' }); return; }
+  if (box) {
+    box.focus({ preventScroll: true }); box.select();
+    let typed = false; try { typed = document.execCommand('insertText', false, next); } catch { typed = false; }
+    if (!typed || box.value !== next) box.value = next;
+    S.drafts.description = box.value; flushText('description');
+  } else { S.ctx.store.ACTIONS.setPublishFields(j.id, { description: next }); paint(); }
+  /* R52: focus goes to "Add the money line"; when it is not offered now (the TikTok bio link went off), to the box itself */
+  const refocus = () => (document.querySelector('[data-act="money-line"]') || document.getElementById('pub-f-desc'))?.focus({ preventScroll: true });
+  refocus(); setTimeout(() => { if (!document.activeElement || document.activeElement === document.body) refocus(); }, 0);
+  S.ctx.toast(`Took the money line out of the ${w}. Nothing else changed.`, { kind: 'info' });
+}
+const EARN_OPTS = [['none', 'Nothing'], ['affiliate', 'An affiliate link (paid link)'], ['own', 'My own offer']];
+/** What this Short earns from: the same question and answer as Studio's. */
+function moneyFieldHtml(doc, v, j) {
+  const m = v.money || { kind: '', product: '' }, k = m.kind || '', earns = k === 'affiliate' || k === 'own';
+  return html`<fieldset class="pub-field pub-tri" id="pub-g-money" aria-describedby="pub-g-money-s"><legend id="pub-g-money-l">What this Short earns from${raw(k ? '' : ` ${chip('Not answered yet', 'warn')}`)}</legend>
+    <p class="pub-why" id="pub-g-money-s">Your answer for this Short, the same one Studio asks, for YouTube and TikTok alike. It decides the disclosures below. Tubeline never fills it in for you.</p>
+    <div class="pub-choices">${EARN_OPTS.map(([x, w]) => raw(html`<label class="pub-choice" for="pub-g-money-${x}"><input type="radio" name="pub-g-money" id="pub-g-money-${x}" value="${x}" data-money-kind${raw(k === x ? ' checked' : '')} aria-labelledby="pub-g-money-${x}-t"><span><strong id="pub-g-money-${x}-t">${w}</strong></span></label>`))}</div>
+    ${raw(earns ? html`<div class="pub-money-p"><label class="pub-lab-p" for="pub-f-money-prod">${k === 'own' ? 'Name of your offer' : 'Name of the product'}</label>
+      <input class="pub-in" id="pub-f-money-prod" type="text" maxlength="80" autocomplete="off" data-money-product aria-describedby="pub-f-money-prod-s"><span class="xs faint" id="pub-f-money-prod-s">80 characters at most. The money line names it. The checks look for it in the script, the cover text and the ${j.platform === 'tiktok' ? 'caption' : 'description'}.</span></div>` : '')}
+    ${raw(fieldItemsHtml(j, 'money', doc))}</fieldset>`;
+}
+/** YouTube: a hint beside "Paid product placement" from his own answer above (nothing is ticked for him). */
+function paidHintHtml(v, j) {
+  const k = v.money?.kind || '';
+  if (k === 'affiliate') return html`<p class="pub-hint" id="pub-g-paid-m">${raw(icon('info'))}<span>You said this Short earns from an affiliate link (paid link). Tubeline suggests Yes, and saying it in the Short, but never answers it for you. ${raw(ruleLabel('aff-yt-paid'))}</span></p>`;
+  if (k === 'own') return html`<p class="pub-hint" id="pub-g-paid-m">${raw(icon('info'))}<span>You said this Short is about your own offer. Tubeline suggests nothing: it is your answer. ${raw(ruleLabel('own-yt-paid'))}</span></p>`;
+  return '';
+}
+/** TikTok: what the commercial content setting needs for his answer above (nothing is turned on for him). */
+function commercialHintHtml(v, j) {
+  const k = v.money?.kind || ''; if (k !== 'affiliate' && k !== 'own') return '';
+  const box = k === 'affiliate' ? 'Branded content' : 'Your brand', label = k === 'affiliate' ? '“Paid partnership”' : '“Promotional content”';
+  return html`<p class="pub-hint" id="pub-f-comm-m">${raw(icon('info'))}<span>You said this Short earns from ${k === 'affiliate' ? 'an affiliate link (paid link)' : 'your own offer'}: TikTok requires commercial content on, with ${box} ticked (TikTok labels it ${label}). ${PUB.LABEL_FIXED} ${raw(ruleLabel(k === 'affiliate' ? 'aff-tt-commercial' : 'own-tt'))}</span></p>`;
 }
 /** Review items about one field, shown under it (the full list is in "Before you send"). */
 /** R37: once the title or the description (TikTok: the caption) differs from the take's own, one button puts the take's words back.
@@ -1545,11 +1664,13 @@ function ttDiscloseHtml(doc, v, j, info) {
    * only: nothing is turned on for him */
   const yj = c.on ? null : PUB.otherPlatformJob(doc, j), paidYes = yj?.paidPlacement === true, yt0 = yj ? takeOf(v, yj) : null;
   return html`<section class="card pub-sec" aria-labelledby="pub-disc-h"><h2 id="pub-disc-h">Disclosures</h2>
+    ${raw(moneyFieldHtml(doc, v, j))}
     ${raw(triHtml('pub-g-aigc', 'aigc', 'AI-generated content label', j.tiktok.aigc,
       [['TikTok requires creators to label AI-generated or significantly edited content that shows realistic-looking scenes or people.', 'ttAi'], ['With Yes, the post shows “Creator labeled as AI-generated”.', 'ttDirect']], '',
       [['yes', 'Yes, label it as AI-generated'], ['no', 'No label']]))}
     <fieldset class="pub-field" id="pub-g-comm"><legend>Commercial content</legend>
       ${raw(whyHtml('Off by default. Turn it on if the video promotes a brand, a product or a service, your own included.', 'ttGuide'))}
+      ${raw(commercialHintHtml(v, j))}
       ${raw(c.on ? '' : clearedNoteHtml(doc, j, 'Commercial content', 'pub-f-comm-was'))}
       <label class="pub-check" for="pub-f-comm"><input type="checkbox" id="pub-f-comm" data-tt="commercial.on"${raw(c.on ? ' checked' : '')}${raw(paidYes ? ' aria-describedby="pub-f-comm-h"' : '')} aria-labelledby="pub-f-comm-t"><span><strong id="pub-f-comm-t">This video is commercial content</strong></span></label>
       ${raw(paidYes ? html`<p class="pub-hint" id="pub-f-comm-h">${raw(icon('info'))}<span>${fromStanding(yj).has('paidPlacement') ? 'For YouTube, your standing answer (Settings › Automation) to paid product placement is Yes, and automation used it.' : `For YouTube you answered Yes to paid product placement for ${yt0 ? `take ${yt0.label}, version ${yj.version}` : `version ${yj.version}`}, the same take as this post.`} If this post promotes a brand or product, turn this on: Tubeline does not do it for you.</span></p>` : '')}
@@ -1676,7 +1797,7 @@ function checksHtml(doc, v, j) {
     const fineB = canFix && r.canMarkFine && !r.resolved ? html`<button type="button" class="btn btn-quiet btn-sm" data-fine="${r.id}">Mark as fine with a reason<span class="sr-only">: ${r.message}</span></button>` : '';
     const res = String(r.resolution || ''), srcd = res.startsWith(SOURCE_MARK);
     return html`<li class="pub-item" data-sev="${sev}" data-id="${r.id}" id="pub-it-${i}" tabindex="-1">
-      <div class="pub-item-h">${raw(ch)}<span class="pub-item-k">${r.xp ? 'Planned experiment' : ID_WORDS[r.id] || KIND_WORDS[r.kind] || 'Check'}</span>${raw(r.source ? srcLinkUrl(r.source) : '')}</div>
+      <div class="pub-item-h">${raw(ch)}<span class="pub-item-k">${r.xp ? 'Planned experiment' : itemLabel(r, j) || KIND_WORDS[r.kind] || 'Check'}</span>${raw(r.source ? srcLinkUrl(r.source) : '')}</div>
       <p class="pub-item-m">${zoneFix(r.message, doc)}</p>
       ${raw(r.id === 'title-same' ? sameNamesHtml(doc, j, r.message) : '')}
       ${raw(ttTitleItem(j, r) ? html`<p class="pub-item-f">TikTok has no title, so this line is not posted on TikTok. Tubeline's review still reads the take's title for every platform, so it is listed here; it goes out with the YouTube upload only.</p>` : '')}
@@ -2625,6 +2746,7 @@ function fillValues(doc, j) {
   const set = (id, val) => { const n = document.getElementById(id); if (!n) return; if ((!n.dataset.filled || document.activeElement !== n) && n.value !== val) n.value = val; n.dataset.filled = '1'; };
   set('pub-f-title', S.drafts.title ?? j.title);
   set('pub-f-desc', S.drafts.description ?? j.description);
+  { const vv = (doc.videos || []).find(x => x.id === j.videoId); set('pub-f-money-prod', S.drafts.moneyProduct ?? vv?.money?.product ?? ''); }
   if (!('publishAt' in S.drafts)) set('pub-f-time', toLocalInput(j.publishAt, zone));
   const said = document.getElementById('pub-time-said'), sh = said ? timeSaidHtml(doc, j) : '';
   if (said && said.dataset.h !== sh) { said.dataset.h = sh; said.innerHTML = sh; }
@@ -2796,8 +2918,19 @@ function flushTime(leaving = false) {
   if ((iso || null) !== (j.publishAt || null)) setFields({ publishAt: iso, tz: tz(doc) });
   paint();
 }
+/* Wave 6: what this Short earns from (the video's answer, store.ACTIONS.setVideoMoney); the name a moment after typing stops */
+function saveMoney(patch) {
+  const why = S.ctx.store.ACTIONS.setVideoMoney(S.vid, patch);
+  if (why) S.ctx.toast(why, { kind: 'warn' });
+}
+function flushMoney() {
+  clearTimeout(S.timers.moneyProduct); S.timers.moneyProduct = 0;
+  if (!('moneyProduct' in S.drafts)) return;
+  const val = S.drafts.moneyProduct; delete S.drafts.moneyProduct; saveMoney({ product: val }); paint();
+}
 function onInput(e) {
   const n = e.target;
+  if (n.matches?.('[data-money-product]')) { S.drafts.moneyProduct = n.value; clearTimeout(S.timers.moneyProduct); S.timers.moneyProduct = setTimeout(flushMoney, 700); return; }
   if (n.id === 'pub-f-ttlink') { S.drafts.ttlink = n.value; if (S.posted) { S.posted = ''; paint(); } return; }
   if (n.dataset.f === 'publishAt') { S.drafts.publishAt = n.value; clearTimeout(S.timers.publishAt); S.timers.publishAt = setTimeout(flushTime, 700); return; }
   if (n.dataset.f === 'title' || n.dataset.f === 'description') {
@@ -2816,6 +2949,8 @@ function onInput(e) {
 }
 function onChange(e) {
   const n = e.target, f = n.dataset.f, tt = n.dataset.tt, doc = S.ctx.store.get();
+  if (n.matches?.('[data-money-kind]')) { saveMoney({ kind: n.value }); return; }
+  if (n.matches?.('[data-money-product]')) return flushMoney();
   if (f === 'title' || f === 'description') return flushText(f);
   if (tt === 'coverMs') return flushCover();
   if (f === 'madeForKids' || f === 'synthetic' || f === 'paidPlacement') {
@@ -2892,6 +3027,8 @@ function onClick(e) {
   if ((act === 'restore-title' || act === 'restore-desc') && v && j && open(j)) return restoreField(v, j, act === 'restore-title' ? 'title' : 'description');
   /* Wave 5: a suggestion from Live, applied or dropped only by his press */
   if (act === 'sg-apply' && v && j && b.dataset.me) return applySuggestion(v, j, b.dataset.me);
+  if (act === 'money-line' && v && j && open(j)) return addMoneyLine(v, j);
+  if (act === 'money-line-out' && v && j && open(j)) return moneyLineOut(v, j);
   if (act === 'sg-drop' && b.dataset.me) return dropSuggestion(b.dataset.me);
   /* the list's own Put it back (demo), for the job its banner names */
   if (act === 'put-back' && (b.dataset.job || b.dataset.p)) {
@@ -3082,7 +3219,7 @@ export default {
     paint();
   },
   destroy() {
-    if (S.root) { for (const k of ['title', 'description']) if (k in S.drafts) { try { flushText(k); } catch { /* leaving */ } } if ('coverMs' in S.drafts) { try { flushCover(); } catch { /* leaving */ } } if ('publishAt' in S.drafts) { try { flushTime(true); } catch { /* leaving */ } } }
+    if (S.root) { for (const k of ['title', 'description']) if (k in S.drafts) { try { flushText(k); } catch { /* leaving */ } } if ('coverMs' in S.drafts) { try { flushCover(); } catch { /* leaving */ } } if ('publishAt' in S.drafts) { try { flushTime(true); } catch { /* leaving */ } } if ('moneyProduct' in S.drafts) { try { clearTimeout(S.timers.moneyProduct); const val = S.drafts.moneyProduct; delete S.drafts.moneyProduct; saveMoney({ product: val }); } catch { /* leaving */ } } }
     for (const k of Object.keys(S.timers)) { clearTimeout(S.timers[k]); clearInterval(S.timers[k]); }
     S.timers = {}; S.root = null;
     S.here?.io.disconnect(); S.here = null;

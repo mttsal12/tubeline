@@ -46,7 +46,7 @@ export function privacyHtml(ctx = {}) {
     <h2>Tracking</h2>
     <ul>
       <li>The workspace sends no analytics and no visit logs. There is nothing to switch off.</li>
-      <li>Fonts load from Google Fonts, so Google sees that a page asked for them (your address and browser, as with any web page). Nothing else loads from other sites${raw(live ? ', apart from the sign-in code from cdn.jsdelivr.net' : '')}.</li>
+      <li>The two fonts are stored with the workspace's own files, so opening it asks no other site for anything${raw(live ? ', apart from the sign-in code from cdn.jsdelivr.net' : '')}.</li>
       <li>The free public guide has its own, separate visit log; it is described on that site's Privacy page.</li>
     </ul>
     ${raw(ctx?.go ? '<p><a class="btn btn-ghost" href="#/settings">Back to Settings</a></p>' : '')}

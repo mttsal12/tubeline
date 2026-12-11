@@ -16,7 +16,8 @@
  *   startLiveEngine(store), refreshTick(store), refreshNow(store), tryProblem(name, store), putBack(name, store), onBusy(fn),
  *   planRefresh(doc), freshness(doc), sevenDayWindow(publishedAt, tz), metricInfo, metricAbout(platform, key), numberAt(...),
  *   equalAge(doc, opts), addPlatforms(doc, videoId, opts), velocity(doc, videoId, platform), drivers(doc, opts),
- *   driverGaps(doc, opts), experimentFromDriver(doc, driver, opts), postingWindows(doc, opts), experimentBaseline(doc, opts),
+ *   driverGaps(doc, opts), experimentFromDriver(doc, driver, opts), driverBaseline and compareWords (R51: a reading's "then compare"
+ *   is the Create experiment dialog's baseline), postingWindows(doc, opts), experimentBaseline(doc, opts),
  *   experimentResult(doc, experiment), settleExperiments(store), selfCheck().
  *   Join (2026-12-11): channel28, accountTotals, changeVsPrev, audienceOf, LIVE_YOUTUBE_NOTES, metricChoice, liveFocus, XP_CHIPS,
  *   experimentView: one answer each for what Live, Overview and RICHARD's panel all show.
@@ -41,7 +42,7 @@
  *   before" rule is gone); videoKind is a real kind name (contracts.js VIDEO_KINDS, from the take or the record) or KIND_UNKNOWN,
  *   with kindWords, kindParam and kindChoices (what "Kind of video" offers); equalAge carries kindWords.
  *   R48 (fixer): readAll (one set of readings for drivers, driverGaps and the posting windows): a reading whose "did better" group
- *   changes with the age is held back as a gap that says so ("No reading by the topic: it changes with the age ..."); mergeSame: two
+ *   changes with the age is held back as a gap that says so ("No reading by the topic, under any number. In views, ..."); mergeSame: two
  *   readings over exactly the same Shorts are one ("evening and at the weekend (the same 5 Shorts)"; drivers carry same[]);
  *   baselineWho and resultWords: a baseline and a result name the Shorts ("your 8 earlier YouTube Shorts, of any length"; "better
  *   than 7 of the 8 Shorts it was compared with"), never "similar uploads"; a stored result is said in these words from its counts.
@@ -54,7 +55,7 @@
  *   windowFromLive's words; planRefresh.keep and otherFreshness (TikTok's account totals are handed to the store while YouTube is held
  *   or failing).
  */
-import { PLATFORMS, PLATFORM_NAMES, EXPERIMENT_FIELDS, LIVE_PROBLEMS, MODE, AUDIENCE_AGES, CONN, VIDEO_KINDS } from './contracts.js';
+import { PLATFORMS, PLATFORM_NAMES, EXPERIMENT_FIELDS, LIVE_PROBLEMS, MODE, AUDIENCE_AGES, CONN, VIDEO_KINDS, openingKind } from './contracts.js';
 import { DEMO_SOURCE_WORDS, TIKTOK_PRIVATE_WHY, MISSED_PC_OFF, demoWorkspace } from './fixtures.js';
 import { numbersHold, channelSnapshot, relTime, inSentence, DAY_NAMES, hourWords, windowWords, zoneWords, outTitle, attention, videoTarget, isSent, draftTarget } from './shell.js';
 import { platformRecord } from './publish-demo.js';
@@ -290,9 +291,10 @@ export function lengthWords(doc, v) {
 }
 /** What the video opens with: the approved take's first line, else the record's hook. */
 export function hookOf(v) { const t = takeOf(v); return String(t?.scenes?.[0]?.text || v?.hook || '').trim(); }
-/** 'question' (the opening line ends with a question mark), 'statement', or '' (not known). */
-/** 'question' (a line ends with a question mark), 'statement', or '' (no line). */
-export const lineKind = (line) => { const h = String(line || '').trim(); return !h ? '' : /\?["”’')\s]*$/.test(h) ? 'question' : 'statement'; };
+/** 'question' (the line's FIRST sentence ends with a question mark), 'statement', or '' (no line). R51: contracts.js openingKind, the
+ *  judge Studio's hook check uses too, so "What if the Moon disappeared tonight? Try it with a plasma ball." opens with a question on
+ *  Live and in Studio alike (it was judged by its last sentence here). */
+export const lineKind = (line) => openingKind(line);
 export const hookKind = (v) => lineKind(hookOf(v));
 /** The words on the cover: the approved take's cover text, else the record's. */
 export function coverTextOf(v) { const t = takeOf(v); return String(t?.thumbnail?.text || v?.coverText || '').trim(); }
@@ -551,7 +553,7 @@ function analyse(doc, f, ok, rows, metric, platform, age) {
    * groups of 3, so evening (7) against morning 2 and midday 2 was "too few" while the same 7 against 5 others was compared. The
    * reading always compares a group with all the others, so that is what the rule counts. */
   const big = stats.filter(g => g.n >= MIN_GROUP && used.length - g.n >= MIN_GROUP);
-  if (!big.length) return { gap: { id: f.id, name: f.name, words: `Too few to compare by ${f.name}: ${stats.map(g => countThat(f, g.key, g.n, platform)).join(', ')} (n = ${used.length}). It takes at least ${MIN_GROUP} in one group and at least ${MIN_GROUP} others to compare it with.`, n: used.length } };
+  if (!big.length) return { gap: { id: f.id, name: f.name, words: `Too few to compare by ${f.name} at ${AGE_WORDS[age] || age}: ${stats.map(g => countThat(f, g.key, g.n, platform)).join(', ')} (n = ${used.length}). It takes at least ${MIN_GROUP} in one group and at least ${MIN_GROUP} others to compare it with.`, n: used.length } };
   const best = big[0], rest = used.filter(r => r.keys[f.id] !== best.key), restSp = spread(rest.map(r => r.value), 'number');
   const lead = restSp.middle > 0 ? best.middle / restSp.middle : Infinity;
   if (!(lead >= 1.1)) return { gap: { id: f.id, name: f.name, words: `No clear difference by ${f.name}: ${noun} that ${f.words(best.key)} have a middle of ${fmt(best.middle)} ${ml} ${atAge(age, metric, platform)} (n = ${best.n}), against ${fmt(restSp.middle)} for the others (n = ${rest.length}).`, n: used.length } };
@@ -633,14 +635,16 @@ function alternativesFor(doc, f, a, ok, { metric, platform, age, topicGap, band 
 function readAll(doc, { platform, age, metric, now, zone = '', band = '', format = '' }) {
   const dr = driverRows(doc, { platform, age, metric, now, zone, band, format });
   const results = FEATURES.map(f => ({ f, a: analyse(doc, f, dr.ok, dr.rows, metric, platform, age) }));
-  if (results.some(x => !x.a.gap)) {
-    const flips = ageFlips(doc, { platform, now, zone, band, format, first: metric });
-    results.forEach(x => { const fl = !x.a.gap && flips.get(x.f.id); if (fl) x.a = { gap: { ...fl, n: x.a.n, words: fl.metric === metric ? fl.words : fl.otherWords(metric), otherWords: undefined } }; });
-  }
+  /* L3 (Wave 6): a thing that flips with the age is held back with ONE reason under every number, whether or not the number picked
+   * would have read it on its own ("No clear difference" under likes, the flip under views, at the same platform and age). The flip
+   * is looked for in one fixed order (views first, never the number picked), and its words name the number it flips in, so picking
+   * views, likes, engaged views and so on shows the same sentence. */
+  const flips = ageFlips(doc, { platform, now, zone, band, format });
+  results.forEach(x => { const fl = flips.get(x.f.id); if (fl) x.a = { gap: { ...fl, n: x.a.gap ? x.a.gap.n : x.a.n } }; });
   return { ...dr, results };
 }
 /** R49: the things RICHARD reads whose "did better" group changes with the age, for one platform and one set of Shorts (band,
- *  format): Map(feature id -> {id, name, flip: true, metric, ages, words, otherWords}). ONE answer for every number and every age:
+ *  format): Map(feature id -> {id, name, flip: true, metric, ages, words}). ONE answer for every number and every age:
  *  readAll holds such a thing back under all of them. The numbers checked are the ones that exist at more than one age (views, likes
  *  and comments; on TikTok shares too), the number being read first, then views. Pure. */
 export function ageFlips(doc, { platform = 'youtube', now = Date.now(), zone = '', band = '', format = '', first = 'views' } = {}) {
@@ -658,22 +662,22 @@ export function ageFlips(doc, { platform = 'youtube', now = Date.now(), zone = '
   }
   return out;
 }
-/* R48: the words for a reading that changes with the age: "No reading by the topic: it changes with the age. At 1 hour and at 24
- * hours, your YouTube Shorts that are about biology did better; at 7 days (168 hours), the ones that are about physics did. ..."
- * R49: otherWords, for a number that flips nowhere itself (engaged views has only 7 days): it names the number that flips. */
+/* R48: the words for a reading that changes with the age. R52: "No reading by the topic, under any number. In views, which ones
+ * did better changes with the age: at 1 hour and at 24 hours, your YouTube Shorts that are about biology did better; at 7
+ * days (168 hours), the ones that are about physics did. ..."
+ * R49: it names the number that flips. L3 (Wave 6): one sentence for every number (otherWords is gone). */
 function flipGap(f, says, { platform, metric, n = 0 }) {
   const groups = []; for (const g of COMPARE_AGES) { const s = says.find(x => x.age === g); if (!s) continue; const last = groups[groups.length - 1];
     if (last && last.key === s.key) last.ages.push(g); else groups.push({ key: s.key, ages: [g] }); }
   const w = (k) => (f.brief || f.words)(k), noun = NOUNS[platform] || 'videos';
+  const ml =lower(metricAbout(platform, metric).label), note = f.briefNote ? ` (${f.briefNote})` : '';
   const parts = groups.map((g, i) => { const a = andList(g.ages.map(x => atAge(x, metric, platform)));
-    return i ? `${a}, the ones that ${w(g.key)} did` : `${a.charAt(0).toUpperCase()}${a.slice(1)}, your ${noun} that ${w(g.key)} did better`; });
-  const ml = lower(metricAbout(platform, metric).label), note = f.briefNote ? ` (${f.briefNote})` : '';
+    return i ? `${a}, the ones that ${w(g.key)} did` : `${a}, your ${noun} that ${w(g.key)} did better`; });
+  /* L3 (Wave 6): ONE sentence for every number picked, so the reason never changes with the number. R52: it says first that it holds
+   * for every number, then names the number it flipped in, so under views a flip in comments reads as the rule it is ("In comments,
+   * ...: a reading that flips in one number is not trusted in the others"), not as a comments reading mixed into a views comparison */
   return { id: f.id, name: f.name, flip: true, n, ages: says, metric,
-    words: `No reading by ${f.name}: it changes with the age. ${parts.join('; ')}. RICHARD makes no suggestion from a reading that flips like this, under any number${note}.`,
-    /* R49: under another number (cur): which number it flips in, and, for a number that exists at one age only, that this is a weak,
-     * single-age reading */
-    otherWords: (cur) => { const cm = metricAbout(platform, cur), one = (cm.ages || []).length < 2;
-      return `No reading by ${f.name}: it changes with the age in ${ml}. In ${ml}: ${lower(parts.join('; '))}. So RICHARD makes no suggestion from ${f.name} under any number, ${lower(cm.label)} included${one ? `: ${lower(cm.label)} exists only ${atAge(cm.ages?.[0] || '7d', cur, platform)}, so it alone would be a weak, single-age reading` : ''}${note}.`; } };
+    words: `No reading by ${f.name}, under any number. In ${ml}, which ones did better changes with the age: ${parts.join('; ')}. A reading that flips like this in one number is not trusted in the others, so RICHARD makes no suggestion from it${note}.` };
 }
 /** RICHARD's plausible drivers for the comparison (or for one video), strongest lead first. Deterministic rules over the numbers;
  *  every driver is an estimate: {id, feature, group, words, strength, strengthWords ("weak: 12 videos"), n, best, others,
@@ -693,7 +697,9 @@ export function drivers(doc, { videoId = '', platform = 'youtube', age = '24h', 
     const { best, rest, restSp, n, level, beat } = a, z = f.time ? zone : '';
     const mine = me?.keys?.[f.id] || '';
     const others = `${f.others(best.key)}${narrowed ? ` (${narrowed})` : ''}`;
-    const changeWords = `${f.change(best.key, z)}, then compare its ${ml} ${atAge(age, metric, platform)} with the middle of ${others}: ${fmt(restSp.middle)} (n = ${rest.length}).`;
+    /* R51: the "then compare ..." half is NOT the reading's others any more (835, n = 6, while Create experiment showed and stored 905,
+     * n = 4, 30 to 60 s only): compareWords, below, reads it from driverBaseline, the very baseline that dialog shows and stores */
+    const act = f.change(best.key, z);
     /* Stage a metadata edit: only on a Short out on YouTube Shorts, for a trait its title or cover can carry, and only when it does not
      * already have the trait (the top Short that already opens with a question has nothing to change) */
     const stage = !me ? { ok: false, why: '' } : !outOn(doc, meV, 'youtube', now) ? { ok: false, why: 'It is not out on YouTube Shorts, so there is nothing there to change.' }
@@ -709,7 +715,7 @@ export function drivers(doc, { videoId = '', platform = 'youtube', age = '24h', 
       others: { n: rest.length, middle: restSp.middle, low: restSp.low, high: restSp.high, words: others },
       supports: [...best.rows.map(r => ({ videoId: r.videoId, platform, metric, age, value: r.value, side: 'best' })), ...rest.map(r => ({ videoId: r.videoId, platform, metric, age, value: r.value, side: 'others' }))],
       alternatives: alternativesFor(doc, f, a, ok, { metric, platform, age, topicGap, band }),
-      change: { field: f.field, thing: f.thing, what: f.what, from: '', to: f.words(best.key), plan: f.plan(best.key, z), words: changeWords },   // from: the chosen Short's real state, set when the experiment is made
+      change: { field: f.field, thing: f.thing, what: f.what, from: '', to: f.words(best.key), plan: f.plan(best.key, z), act, words: '' },   // from: the chosen Short's real state, set when the experiment is made; words: compareWords, after mergeSame
       stage,
       forVideo: me ? (!mine ? `RICHARD cannot tell ${f.name} for this video.` : mine === best.key ? `This video ${oneWords(f, mine)}, like the ones that did better.` : `This video ${oneWords(f, mine)}; the ones that ${f.words(best.key)} did better.`) + (me.state === 'ok' ? '' : ` Its own number: ${inSentence(me.why)}.`) : '',
       metric, age, platform, band, format, zone: z, estimate: true, label, lead: Math.round(a.lead * 100) / 100
@@ -717,7 +723,9 @@ export function drivers(doc, { videoId = '', platform = 'youtube', age = '24h', 
   }
   /* moderate before weak, then the bigger lead */
   out.sort((x, y) => ((y.strength === 'moderate') - (x.strength === 'moderate')) || (y.lead - x.lead) || (x.id < y.id ? -1 : 1));
-  return mergeSame(out);
+  const kept = mergeSame(out);
+  for (const d of kept) d.change.words = compareWords(doc, d, { videoId: null, now });
+  return kept;
 }
 /* R48: two readings over EXACTLY the same Shorts (the same group that did better and the same others: at 7 days the 5 evening Shorts
  * are the 5 weekend ones) are one reading, not two: the stronger one stays and says plainly that it is the same Shorts, so RICHARD
@@ -847,6 +855,9 @@ const startKey = (s, feature) => !s ? '' : feature === 'hook' ? lineKind(s.hook)
  *  the Short (x.atStart), or it is new since. ONE answer for madeOf ("Take B carries the change: approve take B"), and for shell.js
  *  draftTarget (Live's "Draft it in Studio" and Studio's box name it as the take the words go to). null when none, or nothing was
  *  recorded. Pure. */
+/** R51: why a take is the carrier, in facts only. Tubeline records when a take changed, not why, so it never says a change was made
+ *  "for this experiment": the owner may have changed it for any reason (Live, shell.js draftTarget and Studio all use these words). */
+export const CARRIER_WHY = 'it did not when this experiment was given this Short';
 export function carrierOf(x, v, tr = xpTrait(x)) {
   if (!x?.atStart || !v || !tr || !['hook', 'cover'].includes(tr.feature)) return null;
   return (v.variants || []).find(k => takeKey(k, tr.feature) === tr.key && startKey((x.atStart.takes || []).find(y => y.variantId === k.id), tr.feature) !== tr.key) || null;
@@ -874,7 +885,7 @@ export function howToMake(doc, x, v, { platform = 'youtube', now = Date.now() } 
   const t = traitNow(doc, v, tr.feature, { platform, now, zone: tr.zone }); if (t.out || t.fixed) return '';
   /* R49: a take already changed for it (carrierOf) only needs approving */
   const car = !takeOf(v) ? carrierOf(x, v, tr) : null;
-  if (car) return `Take ${car.label} ${tr.f.is(tr.key, false)} now (changed for this experiment): approve take ${car.label} to make the change.`;
+  if (car) return `Take ${car.label} ${tr.f.is(tr.key, false)} now (${CARRIER_WHY}): approve take ${car.label} to make the change.`;
   const how = tr.f.how(tr.key, tr.f.time ? (tr.zone || zoneOf(doc)) : '');
   const where = tr.f.time ? (t.release === 'private' || t.release === 'scheduled' ? ' in YouTube Studio' : ' when you send it on Publishing (choose Schedule)')
     : (v.variants || []).length ? inTake(v, tr, x) : ' when its takes are made in Studio';
@@ -906,6 +917,21 @@ export function experimentFit(doc, trait, v, { platform = 'youtube', now = Date.
   const how = howToMake(doc, { createdFrom: { driverId: `${trait.feature}:${trait.key}` }, zone: trait.zone }, v, { platform, now });
   return { ok: true, why: '', words: `${t.known ? `${T} ${t.words} now; the experiment changes that.` : `${T}: ${t.words}.`}${how ? ` ${how}` : ''}`, now: t };
 }
+/** L8 (Wave 6): the Change row of "Create this experiment?" and "Choose its Short", for the Short chosen in it: that Short's state now
+ *  (traitNow, the same answer Choose its Short records as "from") and the change: "The opening line of “Moon”: now it opens with a
+ *  statement (take A, the approved take). Change to: open with a question." With no Short chosen ("My next Short"): the general
+ *  words ("The opening line of your next Short: you make the change when you make it. Change to: open with a question."), never a
+ *  number (L1: the dialog's only numbers are its Baseline row). general: other words to use instead. Pure. */
+export function changeRowWords(doc, trait, v, { platform = 'youtube', now = Date.now(), general = '' } = {}) {
+  if (!trait) return general;
+  const z = trait.f.time ? (trait.zone || zoneOf(doc)) : '', to = trait.f.plan(trait.key, z), Thing = `The ${trait.f.thing}`;
+  if (!v) return general || `${Thing} of your next Short: you make the change when you make it. Change to: ${to}.`;
+  const t = traitNow(doc, v, trait.feature, { platform, now, zone: trait.zone });
+  const ts = v.variants || [], ap = takeOf(v), inTakes = ['hook', 'cover', 'length'].includes(trait.feature) && ts.length;
+  const which = !inTakes || !t.known ? '' : ap ? ` (take ${ap.label}, the approved take)` : ts.length === 1 ? ` (take ${ts[0].label}, its only take)` : ` (all ${ts.length} of its takes)`;
+  const nowW = t.known ? `now it ${t.words}${which}` : `not known yet (${t.words})`;
+  return `${Thing} of “${outTitle(v)}”: ${nowW}. Change to: ${to}.`;
+}
 /** R49: the other experiments still going on one Short (any platform: its opening line, cover and length go out on both), never done,
  *  dropped or "Can't run": ONE answer for experimentFit (one change per Short), experimentView's clashWords and Publishing's notes
  *  (sendNotes). except: an experiment id left out (its own). Pure. */
@@ -916,6 +942,37 @@ export function experimentsOnShort(doc, videoId, { except = '', now = Date.now()
     return madeOf(doc, o, v, p, now).state !== 'cannot' && experimentResult(doc, { ...o, platform: p }, { now, platform: p }).status !== 'cannot';
   });
 }
+/** R52: an experiment's idea, ONE sentence for every experiment made from a reading (experimentFromDriver: the dialog's "Idea to test"
+ *  and the stored hypothesis) and for the demo's sample experiment (demoExperimentRule), so the same change never reads as two tests:
+ *  "Shorts that open with a question may get more views at 24 hours". What it is compared with is the Baseline row's job (baselineLine),
+ *  never repeated here (the reading's others and the stored baseline can differ in length, which read as two tests). Pure. */
+export function ideaSentence(plan, { platform = 'youtube', metric = 'views', age = '24h' } = {}) {
+  return `Shorts that ${String(plan || '').trim()} may get more ${lower(metricAbout(platform, metric).label)} ${atAge(age, metric, platform)}`;
+}
+/** R52: the idea an experiment tests, as ideaSentence says it: from its trait (xpTrait) when it was made from a reading, else its own
+ *  saved words (ideaWords). Pure. */
+export function ideaOfExperiment(x) {
+  const tr = xpTrait(x), p = PLATFORMS.includes(x?.platform) ? x.platform : 'youtube';
+  return tr ? ideaSentence(tr.f.plan(tr.key, tr.zone), { platform: p, metric: x.metric || 'views', age: x.age || '24h' }) : ideaWords(x?.hypothesis);
+}
+const ideaKey = (x) => { const tr = xpTrait(x); return tr ? [tr.feature, tr.key, PLATFORMS.includes(x.platform) ? x.platform : 'youtube', x.metric || 'views', x.age || '24h'].join(':') : ''; };
+/** R52: the other experiments that test the same change, on the same platform, measured by the same number at the same age as x (an
+ *  experiment, or a reading about to become one): newest first, dropped ones left out (they never ran). The demo's finished one and a
+ *  new one made from the same reading are the same test run twice, each against the Shorts that were out when it was set up, so
+ *  their baselines can differ; every screen that shows both says so from this. Pure. */
+export function sameIdeaAs(doc, x, { except = '' } = {}) {
+  const k = ideaKey(x); if (!k) return [];
+  return (doc?.experiments || []).filter(o => o.id !== except && o.id !== x.id && o.status !== 'dropped' && ideaKey(o) === k).sort((a, b) => a.createdAt < b.createdAt ? 1 : -1);
+}
+/** R52: those experiments in words, for the Create experiment dialog ("Tested before") and each card ("Same idea"), each in its own
+ *  status sentence (experimentView statusWords, the words Live, Overview and the activity list use): "Another experiment tests the
+ *  same change: Done: “Moon” did better than all 4 Shorts it was compared with at 24 hours (n = 4; small sample). Each is compared
+ *  with the Shorts that were out when it was set up, so their baselines can differ." '' when there is none. Pure. */
+export function sameIdeaWords(doc, x, { except = '', now = Date.now() } = {}) {
+  const l = sameIdeaAs(doc, x, { except }); if (!l.length) return '';
+  const said = l.map(o => { const w = experimentView(doc, o, { now }).statusWords; return /[.!?]$/.test(w) ? w : `${w}.`; });
+  return `${l.length === 1 ? 'Another experiment tests the same change' : `${l.length} other experiments test the same change`}: ${said.join(' ')} Each is compared with the Shorts that were out when it was set up, so their baselines can differ.`;
+}
 /** The experiment a driver proposes, ready for store.ACTIONS.createExperiment when the owner presses the button (nothing is saved
  *  here). change.from is the chosen Short's real state now ('' when there is none or it is not known), never another Short's.
  *  R45: the baseline is the uploads the reading compared against (the others: the ones WITHOUT the trait, in the same narrowed
@@ -923,15 +980,74 @@ export function experimentsOnShort(doc, videoId, { except = '', now = Date.now()
  *  an idea ("may get more"), and a time names the time zone it was read in. */
 export function experimentFromDriver(doc, d, { videoId = null, now = Date.now() } = {}) {
   /* R49: baselineFor, the one baseline rule (this, Try it on the next Short and Choose its Short): the reading's others, of the same
-   * length as the Short it runs on when there are enough of them */
+   * length as the Short it runs on when there are enough of them. R51: through driverBaseline, which the reading's own "then compare"
+   * (compareWords) reads too */
   const v = videoId ? videoById(doc, videoId) : null, tr = xpTrait(d), t = v && tr ? traitNow(doc, v, tr.feature, { platform: d.platform, now, zone: tr.zone }) : null;
-  const baseline = baselineFor(doc, { trait: tr, platform: d.platform, age: d.age, metric: d.metric, videoId: v?.id || null, band: d.band || '', format: d.format || '', now });
-  const plan = d.change.plan || d.change.to, othersWords = d.others?.words || 'your other Shorts';
-  return { hypothesis: `Shorts that ${plan} may get more ${lower(metricAbout(d.platform, d.metric).label)} ${atAge(d.age, d.metric, d.platform)} than ${othersWords}`, change: { field: EXPERIMENT_FIELDS.includes(d.change.field) ? d.change.field : 'setup', from: t?.known ? t.words : '', to: plan },
+  const baseline = driverBaseline(doc, d, { videoId: v?.id || null, now });
+  const plan = d.change.plan || d.change.to;
+  return { hypothesis: ideaSentence(plan, { platform: d.platform, metric: d.metric, age: d.age }), change: { field: EXPERIMENT_FIELDS.includes(d.change.field) ? d.change.field : 'setup', from: t?.known ? t.words : '', to: plan },
     metric: d.metric, age: d.age, videoId, platform: d.platform, createdFrom: { videoId: d.videoId || '', driverId: d.id },
-    baseline: { middle: baseline.middle, low: baseline.low, high: baseline.high, n: baseline.n, videoIds: baseline.videoIds },
-    /* R48: the same words the saved experiment's Baseline line will show (baselineWho), never "similar" */
-    baselineWords: baseline.n ? `${baselineWho(doc, { videoIds: baseline.videoIds, platform: d.platform, trait: tr, forVideoId: v?.id || null, now })}: ${lower(baseline.words)}` : baseline.words };
+    baseline: storedBaseline(baseline),
+    /* R48: the same words the saved experiment's Baseline line will show (baselineWho), never "similar". L1 (Wave 6): word for word
+     * the card's Baseline row (baselineLine, the one function both call), from the very object the card will store */
+    baselineWords: baselineLine(doc, { baseline: storedBaseline(baseline), platform: d.platform, metric: d.metric, age: d.age, trait: tr, forVideoId: v?.id || null, now }) };
+}
+/** R51: the baseline an experiment made from reading d would store, for the Short videoId (null = "your next Short", the Create
+ *  experiment dialog's first choice): baselineFor with the reading's trait, platform, age, number and narrowing. ONE answer for
+ *  experimentFromDriver (the dialog's Baseline row, the stored baseline, the card) and compareWords (the reading's own "then compare").
+ *  Pure. */
+export function driverBaseline(doc, d, { videoId = null, now = Date.now() } = {}) {
+  return storedBaseline(baselineFor(doc, { trait: xpTrait(d), platform: d.platform, age: d.age, metric: d.metric, videoId: videoId || null, band: d.band || '', format: d.format || '', now }));
+}
+/** R51: a reading's one change and how it is measured, in words: "Open your next Short with a question, then compare its views at 24
+ *  hours with the middle of your 4 earlier YouTube Shorts that open with a statement, all 30 to 60 seconds, like your next Short at your
+ *  45 s target: 905 (n = 4; small sample)." The Shorts, the middle and n are driverBaseline's and the who is baselineWho's, so the
+ *  reading's card, At a glance, RICHARD's panel and the Create experiment dialog's Baseline row (baselineLine) can never name two
+ *  baselines. drivers() fills each reading's change.words from this (videoId null: "your next Short"). Pure. */
+export function compareWords(doc, d, { videoId = null, now = Date.now() } = {}) {
+  const b = driverBaseline(doc, d, { videoId, now }), p = d.platform, ml = lower(metricAbout(p, d.metric).label), act = d.change?.act || '';
+  if (!b.n) return `${act}. There are no earlier ${NOUNS[p] || 'videos'} to compare it with yet.`;
+  const tail = `compare its ${ml} ${atAge(d.age, d.metric, p)} with the middle of ${baselineWho(doc, { videoIds: b.videoIds, platform: p, trait: xpTrait(d), n: b.n, forVideoId: videoId || null, now })}: ${fmtValue(b.middle, d.metric, p)} (n = ${b.n}${b.n < 3 ? '; too few to compare' : b.n < SMALL_SAMPLE ? '; small sample' : ''})`;
+  return `${act}, then ${tail}.`;
+}
+/** L1/L2 (Wave 6): the part of baselineFor an experiment stores: {middle, low, high, n, videoIds}. ONE shape for Create experiment,
+ *  Choose its Short, Try it on the next Short and the demo's sample experiment (demoExperimentRule). Pure. */
+export function storedBaseline(b) { return { middle: b?.middle ?? null, low: b?.low ?? null, high: b?.high ?? null, n: b?.n || 0, videoIds: [...(b?.videoIds || [])] }; }
+/** L1 (Wave 6): an experiment's Baseline row in words, ONE function for the "Create this experiment?" dialog (experimentFromDriver)
+ *  and the saved card (experimentView): which Shorts (baselineWho: how many, the trait they share, their length band), then the
+ *  middle, lowest and highest at its age, and n. "your 4 earlier YouTube Shorts that open with a statement, of any length (...):
+ *  middle 610 views at 24 hours, lowest 160 to highest 1,120 (n = 4; small sample)". Never "similar". Pure. */
+export function baselineLine(doc, { baseline: b = {}, platform = 'youtube', metric = 'views', age = '24h', trait = null, forVideoId = null, now = Date.now() } = {}) {
+  if (!b.n) return 'no earlier Shorts to compare with yet';
+  const f = (val) => fmtValue(val, metric, platform), who = baselineWho(doc, { videoIds: b.videoIds || [], platform, trait, n: b.n, forVideoId, now });
+  return `${who}: middle ${f(b.middle)} ${lower(metricAbout(platform, metric).label)} ${atAge(age, metric, platform)}, lowest ${f(b.low)} to highest ${f(b.high)} (n = ${b.n}${b.n < 3 ? '; too few to compare' : b.n < SMALL_SAMPLE ? '; small sample' : ''})`;
+}
+/** L2 (Wave 6): ONE baseline rule for every experiment, the demo's finished one included. store.js registers this (it wins over its
+ *  own copy) and runs it once on the sample's own experiments (ids xp_demo...): when fresh demo data is made, and in migration 9 to
+ *  10. The baseline is the one Create experiment would have shown and stored at the moment it was created (baselineFor, read as the
+ *  workspace stood then: only the numbers taken by then, only the Shorts out by then; storedBaseline), then its result words again
+ *  (experimentResult, resultWords). The sample's own "finished" activity line gets the same words. Changes x (and that line) in place:
+ *  it is called on a document being made or migrated, before it is shown, never by a screen. */
+export function demoExperimentRule(doc, x) {
+  if (!doc || !x || !x.videoId) return;
+  const made = Date.parse(x.createdAt) || Date.now(), tr = xpTrait(x), p = PLATFORMS.includes(x.platform) ? x.platform : 'youtube';
+  const then = { ...doc, analytics: (doc.analytics || []).filter(a => Date.parse(a.fetchedAt) <= made),
+    videos: (doc.videos || []).filter(v => v.id === x.videoId || !v.publishedAt || Date.parse(v.publishedAt) <= made) };
+  x.baseline = storedBaseline(baselineFor(then, { trait: tr, platform: p, age: x.age || '24h', metric: x.metric || 'views', videoId: x.videoId, now: made }));
+  /* R52: its idea in the words a new experiment from the same reading gets (ideaOfExperiment, through ideaSentence), and the sample's
+   * own activity lines that quote it, so the same change never reads as two different tests */
+  const idea = tr ? ideaOfExperiment({ ...x, platform: p }) : '', oldIdea = String(x.hypothesis || '').replace(/[.\s]+$/, '');
+  if (idea && oldIdea && idea !== oldIdea) {
+    x.hypothesis = idea;
+    for (const e of doc.audit || []) if (e.actor === 'system' && /^experiment\./.test(e.action || '') && e.link === '#/live?xp=' + x.id && String(e.detail || '').includes(oldIdea))
+      e.detail = String(e.detail).split(oldIdea).join(idea);
+  }
+  if (x.status !== 'done') return;
+  const r = experimentResult(doc, x, { now: Date.now(), platform: p }), was = x.result?.words || '';
+  if (!r?.result) return;
+  x.result = { ...r.result };
+  for (const e of doc.audit || []) if (e.actor === 'system' && e.action === 'experiment.update' && e.link === '#/live?xp=' + x.id && was && String(e.detail || '').includes(was))
+    e.detail = e.detail.replace(was, x.result.words);
 }
 /** The owner pressed Create experiment: the SAME fit rule the dialog shows (experimentFit) decides, then store.ACTIONS.createExperiment.
  *  {id, why}: id '' and why when refused. */
@@ -956,7 +1072,7 @@ export function chooseShortFor(store, id, videoId, { now = Date.now() } = {}) {
   if (!fit.ok) return { ok: false, why: fit.why };
   const t = tr ? traitNow(doc, v, tr.feature, { platform: p, now, zone: tr.zone }) : null;
   const b = tr ? baselineFor(doc, { trait: tr, platform: p, age: x.age || '24h', metric: x.metric || 'views', videoId: v.id, now }) : null;
-  const w = store.ACTIONS.updateExperiment(x.id, { videoId: v.id, change: { from: t?.known ? t.words : '' }, ...(b ? { baseline: { middle: b.middle, low: b.low, high: b.high, n: b.n, videoIds: b.videoIds } } : {}) }, 'owner');
+  const w = store.ACTIONS.updateExperiment(x.id, { videoId: v.id, change: { from: t?.known ? t.words : '' }, ...(b ? { baseline: storedBaseline(b) } : {}) }, 'owner');
   return { ok: !w, why: w || '' };
 }
 /** R47: "Try it on the next Short", for an experiment that can't run (experimentView status 'cannot', the one judge): the owner pressed
@@ -975,7 +1091,7 @@ export function tryOnNext(store, id, { now = Date.now(), any = false } = {}) {
   const b = tr ? baselineFor(doc, { trait: tr, platform: p, age: x.age || '24h', metric: x.metric || 'views', videoId: null, now }) : null;
   const nid = A.createExperiment({ hypothesis: ideaWords(x.hypothesis), change: { field: x.change?.field, from: '', to: x.change?.to || '' }, metric: x.metric, age: x.age, platform: x.platform,
     videoId: null, createdFrom: { videoId: x.createdFrom?.videoId || '', driverId: x.createdFrom?.driverId || '' },
-    baseline: b ? { middle: b.middle, low: b.low, high: b.high, n: b.n, videoIds: b.videoIds } : { ...(x.baseline || {}) }, demo: x.demo }, 'owner');
+    baseline: b ? storedBaseline(b) : { ...(x.baseline || {}) }, demo: x.demo }, 'owner');
   if (!nid) return { id: '', why: 'The experiment was not created.' };
   const w = A.updateExperiment(x.id, { status: 'dropped' }, 'owner');
   return { id: nid, why: '', dropWhy: w || '' };
@@ -1167,13 +1283,26 @@ export function resultWords(k, of, { age = '24h', metric = 'views', platform = '
     : k === 0 ? `not better than any of the ${of} Shorts it was compared with${tail}` : `better than ${k} of the ${of} Shorts it was compared with${tail}`;
 }
 const STATUS_ORDER = { planned: 0, running: 1, waiting: 2, done: 3, dropped: 4 };
+/* L6 (Wave 6): ONE sentence pattern per status, the Short's title in curly quotes (never an id): experimentResult, experimentView
+ * (Live, Overview, Studio) and xpStatusWords (the activity list) all say these */
+const XP_NEXT_WORDS = 'Planned for your next Short (not chosen yet).';
+const AGE_ADJ = { '1h': '1-hour', '24h': '24-hour', '7d': '7-day' };
+const dueWords = (doc, T, age, dueAt) => `${T} is out. Its ${AGE_ADJ[age] || age} numbers are due ${when(dueAt, doc)}, ${zoneWords(doc)} time.`;
+/* a finished result as a sentence: "Done: “Title” did better than 4 of the 5 Shorts it was compared with at 24 hours (n = 5; small
+ * sample)." (resultWords, never "similar"); no result: "Done, with no result: ..." */
+function xpDoneWords(T, res) {
+  const r = String(res || '').replace(/[.\s]+$/, '');
+  if (/^No result/.test(r)) return `Done, with no result: ${r.replace(/^No result:?\s*/, '')}. Nothing was filled in.`;
+  if (/^No earlier Shorts/.test(r)) return `Done: ${T} had no earlier Shorts to compare with.`;
+  return `Done: ${T} did ${r.replace(/^not better than/, 'not do better than')}.`;
+}
 /** Where an experiment stands, from the numbers: {status, words, dueAt, result: {value, betterThan, of, words, at} | null}.
  *  Result words (resultWords) like "better than 4 of the 5 Shorts it was compared with at 24 hours (n = 5; small sample)": never
  *  significance or certainty. */
 export function experimentResult(doc, x, { now = Date.now(), platform = '' } = {}) {
   const p = platform || x.platform || 'youtube', age = x.age || '24h', metric = x.metric || 'views', P = PLATFORM_NAMES[p] || p;
   if (x.status === 'dropped') return { status: 'dropped', words: 'Dropped.', result: x.result || null };
-  if (!x.videoId) return { status: 'planned', words: 'Planned: pick the upcoming video it applies to.', result: null };
+  if (!x.videoId) return { status: 'planned', words: XP_NEXT_WORDS, result: null };
   const v = videoById(doc, x.videoId);
   if (!v) return { status: x.status, words: 'Its video is no longer in the workspace.', result: x.result || null };
   /* R47: the change can no longer be made on its Short (it went out without it, or it is uploaded, scheduled or going public with its
@@ -1182,9 +1311,10 @@ export function experimentResult(doc, x, { now = Date.now(), platform = '' } = {
   if (x.status !== 'done') { const m = madeOf(doc, x, v, p, now); if (m.state === 'cannot') return { status: 'cannot', words: `Can't run: ${m.why}.`, why: m.why, result: null }; }
   const c = numberAt(doc, v, { platform: p, age, metric, now }), T = `“${outTitle(v)}”`;   // R45: one spelling of its title, as every card shows it
   if (c.state === 'not_out') { const rel = releaseOf(doc, v, p, now);
-    return { status: 'planned', words: rel.how === 'private' ? `Planned: ${T} is uploaded privately on ${P}, with no release time yet; it is not public yet.` : rel.how === 'scheduled' ? `Planned: ${T} is scheduled on ${P}; it is not public yet.` : `Planned: ${T} is not out on ${P} yet.`, result: null }; }
+    /* L6 (Wave 6): one sentence per status ("Planned for “Title”."), then where it stands */
+    return { status: 'planned', words: `Planned for ${T}. ${rel.how === 'private' ? `It is uploaded privately on ${P}, with no release time yet, so it is not public yet.` : rel.how === 'scheduled' ? `It is scheduled on ${P}; it is not public yet.` : `It is not out on ${P} yet.`}`, result: null }; }
   /* R47: its number's due time is named (it said "is due then", with no time) */
-  if (c.state === 'collecting') return { status: 'running', words: `Running: ${T} is out; its number (${lower(metricAbout(p, metric).label)} ${atAge(age, metric, p)}) is due ${when(c.dueAt, doc)}, ${zoneWords(doc)} time.`, dueAt: c.dueAt, result: null };
+  if (c.state === 'collecting') return { status: 'running', words: dueWords(doc, T, age, c.dueAt), dueAt: c.dueAt, result: null };
   if (c.state === 'unavailable') return { status: x.status, words: c.why, result: null };
   if (c.state !== 'ok') return { status: 'done', words: `No result: ${inSentence(c.why)}. Nothing was filled in.`, result: { value: null, betterThan: 0, of: 0, words: `No result: ${inSentence(c.why)}`, at: c.dueAt } };
   /* never credit a result to a change that did not happen: the Short must have gone out WITH the change (traitNow, the same answer
@@ -1323,7 +1453,6 @@ export function experimentView(doc, x, { now = Date.now() } = {}) {
   /* R48: a stored result is said in today's words (resultWords) from its own counts, so an older "similar uploads" never shows */
   const sr = x.result, res = sr && sr.value != null && Number.isFinite(sr.of) && Number.isFinite(sr.betterThan) && sr.of > 0 ? resultWords(sr.betterThan, sr.of, { age: x.age || '24h', metric: x.metric || 'views', platform: p })
     : sr?.words || (r.status === 'done' && r.result?.words) || '';
-  const sentence = (w) => { const t = String(w).replace(/[.\s]+$/, ''); return t.charAt(0).toUpperCase() + t.slice(1) + '.'; };
   /* R46: a time is said in the time zone it was set up in; after he changes his time zone, every line says so where it names it */
   /* R49: a day of the week is not pinned (xpTrait): after a change of time zone its days are his days now, and every line says the
    * zone he has now (its saved words named the one he had); the note says the reading and its baseline were from the zone before */
@@ -1336,15 +1465,21 @@ export function experimentView(doc, x, { now = Date.now() } = {}) {
   /* R49: another experiment still going on the same Short (experimentsOnShort, the rule Create experiment refuses by) */
   const clash = !fixed && !cannot && XP_GOING.includes(status) && v ? experimentsOnShort(doc, v.id, { except: x.id, now }) : [];
   const clashWords = clash.length ? `“${outTitle(v)}” also carries ${clash.length === 1 ? 'another experiment' : `${clash.length} other experiments`}: ${clash.map(o => `“${ideaWords(o.hypothesis)}”`).join('; ')}. One Short tests one change: if both changes go out on it, its numbers cannot tell them apart and neither gets a result. Drop one, or move one to your next Short.` : '';
-  const words = x.status === 'dropped' ? 'You dropped it, so it has no result. Nothing on any video changed.'
+  /* L6 (Wave 6): one sentence pattern per status, the same in Live, Overview and the activity list (xpStatusWords) */
+  const T = v ? `“${outTitle(v)}”` : 'its Short';
+  const words = x.status === 'dropped' ? (v ? `Dropped. Nothing on ${T} changed.` : 'Dropped. Nothing on any video changed.')
     : cannot ? `Can't run: ${made.why || r.why || 'the change can no longer be made on its Short'}. Drop it, or try the same idea on your next Short.`
-    : res ? (/^No result/.test(res) ? sentence(res) : `Result: ${res}.${caveats.length ? ` It may come from the change, or from something else: ${caveats.join('; and ')}.` : ''}`) : r.words;
-  const b = x.baseline || {}, metric = x.metric || 'views', info = metricAbout(p, metric), f = (val) => fmtValue(val, metric, p);
-  /* R48: which Shorts the baseline is (baselineWho): how many, the trait they share when none has the tested one, and their lengths;
-   * never "similar" */
-  const bWho = baselineWho(doc, { videoIds: b.videoIds || [], platform: p, trait: tr, n: b.n, forVideoId: x.videoId || null, now });
+    : res ? `${xpDoneWords(T, res)}${!/^No result/.test(res) && caveats.length ? ` It may come from the change, or from something else: ${caveats.join('; and ')}.` : ''}` : r.words;
+  /* R48: which Shorts the baseline is (baselineWho, inside baselineLine): how many, the trait they share when none has the tested one,
+   * and their lengths; never "similar" */
+  const b = x.baseline || {}, metric = x.metric || 'views', info = metricAbout(p, metric);
   const changeName = tr ? tr.f.thing : (XP_FIELD_WORDS[x.change?.field] || x.change?.field || 'change');
-  return { status, chip: XP_CHIPS[status] || [status, 'idle'], words: zs(clashWords ? `${words} ${clashWords}` : words), clashWords, clash: clash.map(o => o.id), detail: res && r.detail ? r.detail : '', platform: p, platformWords: PLATFORM_WORDS[p],
+  /* L6: the status sentence alone (no caveats, no second sentence): for a line that names only where it stands (Overview, the
+   * activity list) */
+  const statusWords = x.status === 'dropped' || cannot || res ? words.split(' It may come from the change')[0].replace(/ Drop it, or try the same idea on your next Short\.$/, '')
+    : status === 'planned' ? (v ? `Planned for ${T}.` : x.videoId ? r.words : XP_NEXT_WORDS)
+    : (status === 'running' || status === 'waiting') && v && r.dueAt ? dueWords(doc, T, x.age || '24h', r.dueAt) : r.words;
+  return { status, chip: XP_CHIPS[status] || [status, 'idle'], words: zs(clashWords ? `${words} ${clashWords}` : words), statusWords: zs(statusWords), clashWords, clash: clash.map(o => o.id), detail: res && r.detail ? r.detail : '', platform: p, platformWords: PLATFORM_WORDS[p],
     made: { ...made, words: zs(made.words) }, how: zs(cannot || fixed ? '' : howToMake(doc, x, v, { platform: p, now })), caveats,
     /* the idea, said as an idea, with "may" */
     title: zs(ideaWords(x.hypothesis)), changeName,
@@ -1355,10 +1490,15 @@ export function experimentView(doc, x, { now = Date.now() } = {}) {
     /* R47: "Try it on the next Short" (tryOnNext) is offered only when it can't run */
     canRetry: cannot,
     measureWords: `${info.label} ${atAge(x.age || '24h', metric, p)} on ${PLATFORM_WORDS[p]}`,
-    baselineWords: b.n ? `${bWho}: middle ${f(b.middle)}, lowest ${f(b.low)} to highest ${f(b.high)} (n = ${b.n}${b.n < 3 ? '; too few to compare' : b.n < SMALL_SAMPLE ? '; small sample' : ''})` : 'no earlier Shorts to compare with yet',
+    baselineWords: baselineLine(doc, { baseline: b, platform: p, metric, age: x.age || '24h', trait: tr, forVideoId: x.videoId || null, now }),
     appliesWords: v ? `“${outTitle(v)}”` : x.videoId ? 'a video that is no longer in the workspace' : 'your next Short (not chosen yet)' };
 }
 
+/** L6 (Wave 6): where an experiment stands, in the one sentence pattern per status (experimentView statusWords): "Planned for
+ *  “Title”." / "Planned for your next Short (not chosen yet)." / "“Title” is out. Its 24-hour numbers are due Thu, Dec 12, 6:00 PM,
+ *  US Central (Chicago) time." / "Done: “Title” did better than 4 of the 5 Shorts it was compared with at 24 hours (n = 5; small
+ *  sample)." / "Dropped. Nothing on “Title” changed." For Overview and the activity list, so they say what Live says. Pure. */
+export function xpStatusWords(doc, x, { now = Date.now() } = {}) { return x ? experimentView(doc, x, { now }).statusWords : ''; }
 /** Whether the change was made on its Short, from what the Short really is now (traitNow): {state 'made' | 'not_made' | 'cannot' |
  *  'waiting' | 'none' | '', words, why (for 'cannot': the plain reason)}. '' = an experiment saved without a driver (nothing to
  *  check). R46: a target length is a plan, never "made"; a posting time can still be made on a private upload with no release time,
@@ -1379,7 +1519,7 @@ function madeOf(doc, x, v, p, now) {
     if (t.out || t.fixed) { const why = `${W}, and it ${t.out ? `went out on ${P}` : `is already uploaded or scheduled on ${P}`} like that, so it never carried the change`;
       return { state: 'cannot', pre: true, why, words: `Not made: ${why}. No result is credited to it.` }; }
     const field = tr.feature === 'cover' ? 'cover' : 'hook', carrier = carrierOf(x, v, tr), D = tr.feature === 'length' ? null : draftTarget(v, field, tr, carrier), other = D?.take && !D.has ? D.take : null;
-    const next = carrier ? ` Take ${carrier.label} carries the change (its ${tr.f.thing} was changed after the experiment was given this Short): approve take ${carrier.label} instead.` : other ? ` Put the change in take ${other.label} in Studio (Request changes), then approve take ${other.label}.` : tr.feature === 'length' ? ` Make a take that ${tr.f.plan(tr.key)} and approve it.` : ` Every take already ${tr.f.is(tr.key, false)}, so this Short cannot test the change: drop it, or try the idea on your next Short.`;
+    const next = carrier ? ` Take ${carrier.label} carries the change (${CARRIER_WHY}): approve take ${carrier.label} instead.` : other ? ` Put the change in take ${other.label} in Studio (Request changes), then approve take ${other.label}.` : tr.feature === 'length' ? ` Make a take that ${tr.f.plan(tr.key)} and approve it.` : ` Every take already ${tr.f.is(tr.key, false)}, so this Short cannot test the change: drop it, or try the idea on your next Short.`;
     return { state: 'not_made', pre: true, words: `Not made: ${pre.words}, so approving it does not test a change.${next}` };
   }
   if (t.out && t.key === tr.key) return { state: 'made', words: `Made: ${T} ${t.words}${line}.` };
@@ -1786,7 +1926,7 @@ export async function selfCheck() {
         `R45 drivers: the overlap on screen is named ("${len24?.alternatives[0] || 'no length reading'}"; "${phy7?.alternatives[0] || 'no topic reading'}")`);
       ok(every.every(d => !(d.alternatives.some(x => /^Could also be the topic: (both|all|\d+ of) these/.test(x)) && d.alternatives.some(x => /^Could also be the topic: RICHARD/.test(x)))), 'R45 drivers: the topic is never said both ways');
       const tg = driverGaps(D(), { platform: 'tiktok', age: '24h' });
-      ok(drivers(D(), { platform: 'tiktok', age: '24h' }).length === 0 && tg.some(g => g.id === 'length' && /^Too few to compare by their length: /.test(g.words)), `R45 drivers: TikTok's 2 against 2 is "${tg.find(g => g.id === 'length')?.words}", with no experiment to create`);
+      ok(drivers(D(), { platform: 'tiktok', age: '24h' }).length === 0 && tg.some(g => g.id === 'length' && /^Too few to compare by their length at 24 hours: /.test(g.words)), `R45 drivers: TikTok's 2 against 2 is "${tg.find(g => g.id === 'length')?.words}", with no experiment to create`);
       ok(a.every(d => d.change.what && d.change.thing && !/channel setup/.test(d.change.what)), 'R46 drivers: each change says what it is ("the length of your next Short"), never "channel setup"');
       const s1 = drivers(D(), { platform: 'youtube', age: '24h', videoId: 'vid_d1' }).find(d => d.feature === 'hook'), s2 = drivers(D(), { platform: 'youtube', age: '24h', videoId: 'vid_d2' }).find(d => d.feature === 'hook');
       ok(s1 && !s1.stage.ok && /already opens with a question/.test(s1.stage.why) && s2 && s2.stage.ok, `R45 stage: not offered where the Short already has the trait ("${s1?.stage.why}"); offered on one that opens with a statement`);
@@ -1841,7 +1981,7 @@ export async function selfCheck() {
       ok(m.result && m.result.value === null && m.words.includes(inSentence(MISSED_PC_OFF)) && pl.status === 'planned' && ru.status === 'running', `result: a missed snapshot gives no result ("${m.words}"); a scheduled video is still planned; a young one is running`);
       const d = drivers(D(), { platform: 'youtube', age: '24h' })[0], fx = experimentFromDriver(D(), d, { videoId: 'vid_d6' });
       const oth = d.supports.filter(x => x.side === 'others').map(x => x.videoId);
-      ok(fx.baseline.n === oth.length && fx.baseline.videoIds.every(id => oth.includes(id)) && fx.baseline.middle === d.others.middle && /\bmay get more\b/.test(fx.hypothesis) && fx.hypothesis.includes(d.others.words),
+      ok(fx.baseline.n === oth.length && fx.baseline.videoIds.every(id => oth.includes(id)) && fx.baseline.middle === d.others.middle && /\bmay get more\b/.test(fx.hypothesis) && fx.hypothesis === ideaOfExperiment({ ...fx, id: 'x' }),
         `R45 baseline: the uploads the reading compared against, not all of them ("${fx.hypothesis}"; ${fx.baselineWords})`);
       const nb = drivers(D(), { platform: 'youtube', age: '24h', band: '30-60' }), nbx = nb[0] && experimentFromDriver(D(), nb[0]);
       ok(!nbx || nbx.baseline.videoIds.every(id => bandOf(lengthOf(D().videos.find(v => v.id === id))) === '30-60'), `R45 baseline: a narrowed comparison (30 to 60 s) gives a narrowed baseline (${nbx ? nbx.baselineWords : 'no reading in that band'})`);
@@ -1872,7 +2012,7 @@ export async function selfCheck() {
       ok(xv0.title === 'Videos that open with a question may get more views at 24 hours' && ideaWords('Shorts that run long') === 'Idea to test: Shorts that run long' && (x.videoId ? /^How this Short opens/ : /^How your next Short opens/).test(xv0.changeWords) && /^How your next Short opens/.test(experimentView(D(), { ...x, videoId: null, hypothesis: 'Videos that open with a question get more views at 24 hours', createdFrom: { driverId: 'hook:question:youtube:24h:views' } }).changeWords) && xv0.changeName === 'opening line',
         `R46 labels: an idea reads as an idea, with "may" ("${xv0.title}"), and the change says what it changes ("${xv0.changeWords}")`);
       const ex0 = (D().experiments || []).find(e => e.id === 'xp_demo1'), exr = ex0 && experimentResult(D(), ex0), exv = ex0 && experimentView(D(), ex0);
-      ok(!!ex0 && ex0.status === 'done' && exr.status === 'done' && exr.result.betterThan === ex0.result.betterThan && exr.result.of === ex0.result.of && exr.result.value === ex0.result.value && exv.words.startsWith(`Result: ${exr.result.words}.`) && exv.made.state === 'made' && /^Result: better than/.test(exv.words) && /n = \d+; small sample/.test(exv.words) && newestResult(base)?.x.id === 'xp_demo1',
+      ok(!!ex0 && ex0.status === 'done' && exr.status === 'done' && exr.result.betterThan === ex0.result.betterThan && exr.result.of === ex0.result.of && exr.result.value === ex0.result.value && exv.words.startsWith(`Done: “${outTitle(D().videos.find(v => v.id === ex0.videoId))}” did ${exr.result.words}.`) && exv.made.state === 'made' && /^Done: “[^”]+” did better than/.test(exv.words) && /n = \d+; small sample/.test(exv.words) && newestResult(base)?.x.id === 'xp_demo1',
         `R45 close the loop: the sample's finished experiment says what changed ("${exv?.made.words}") and its result, worked out by the same function ("${exv?.words}")`);
       const sf = experimentsFor(D(), 'vid_d1');
       ok(sf.length >= 1 && sf.every(o => o.x.videoId === 'vid_d1' && o.view.made), 'R45: experimentsFor gives Studio and Research the same experiments and words as Live'); }
@@ -1936,7 +2076,7 @@ export async function selfCheck() {
         'focus: Live and RICHARD read the same platform, age and number for a Short (a number not given at that age falls back to views, and says so)');
       const xid = api.ACTIONS.createExperiment({ hypothesis: 'Self check: TikTok', platform: 'tiktok', videoId: 'vid_d16', change: { field: 'hook', from: '', to: 'open with a question' }, metric: 'views', age: '24h', baseline: experimentBaseline(D(), { platform: 'tiktok', age: '24h', exclude: ['vid_d16'] }) });
       const tx = D().experiments.find(e => e.id === xid), tv = experimentView(D(), tx);
-      ok(tx.platform === 'tiktok' && tv.platform === 'tiktok' && /on TikTok$/.test(tv.measureWords) && tv.status === 'done' && /^Result: better than (\d+ of the \d+|all \d+) Shorts it was compared with at 24 hours/.test(tv.words) && tx.status === 'planned',
+      ok(tx.platform === 'tiktok' && tv.platform === 'tiktok' && /on TikTok$/.test(tv.measureWords) && tv.status === 'done' && /^Done: “[^”]+” did better than (\d+ of the \d+|all \d+) Shorts it was compared with at 24 hours/.test(tv.words) && tx.status === 'planned',
         `experiments: a TikTok experiment is measured on TikTok ("${tv.words}"), and showing it changes nothing (stored status still ${tx.status})`);
       settleExperiments(api); const why = api.ACTIONS.updateExperiment(xid, { videoId: 'vid_d1' }, 'owner');
       ok(why && D().experiments.find(e => e.id === xid).videoId === 'vid_d16' && api.ACTIONS.updateExperiment(xid, { status: 'dropped' }, 'owner') === '', 'experiments: once started, its video and plan stay; it can still be dropped');
@@ -1989,7 +2129,7 @@ export async function selfCheck() {
         && equalAge(D(), { platform: 'youtube', age: '7d', metric: 'avgViewPct' }).rows.filter(r => r.state === 'ok').every(r => /points$|^At the middle$/.test(r.against)), `R46 points: "${vsMiddle(91.4, 76.6, 'avgViewPct')}"; "${metricInfo.youtube.avgViewPct.why}"`);
       /* the sample's finished result is an idea, and names what else could explain it */
       const dv = experimentView(D(), D().experiments.find(e => e.id === 'xp_demo1'));
-      ok(/\bmay get more\b/.test(dv.title) && /^Result: better than .*It may come from the change, or from something else: /.test(dv.words) && /also open with a question/.test(dv.words) && dv.caveats.length >= 1,
+      ok(/\bmay get more\b/.test(dv.title) && /^Done: “[^”]+” did better than .*It may come from the change, or from something else: /.test(dv.words) && /also open with a question/.test(dv.words) && dv.caveats.length >= 1,
         `R46 sample result: "${dv.title}": "${dv.words}"`);
       /* plain counts and clear time blocks */
       const gw = [...driverGaps(D(), { platform: 'tiktok', age: '24h' }), ...driverGaps(D(), { platform: 'tiktok', age: '7d' }), ...driverGaps(D(), { platform: 'youtube', age: '7d' })].map(g => g.words).join(' ');
@@ -2020,7 +2160,7 @@ export async function selfCheck() {
       const cr = clone(); cr.analytics = cr.analytics.filter(a => !(a.videoId === 'vid_d16' && a.platform === 'youtube' && a.age === '24h'));
       const v16 = cr.videos.find(v => v.id === 'vid_d16'), h16 = hookKind(v16) || 'question';
       const ru = experimentResult(cr, { ...wx, videoId: 'vid_d16', createdFrom: { driverId: `hook:${h16}:youtube:24h:views` }, status: 'running' }, { now: Date.parse(outOn(cr, v16, 'youtube').at) + HOUR });
-      ok(ru.status === 'running' && !/due then/.test(ru.words) && / number \(views at 24 hours\) is due .+, .+ time\.$/.test(ru.words), `R47 running: its number's due time is named ("${ru.words}")`);
+      ok(ru.status === 'running' && !/due then/.test(ru.words) && /^“[^”]+” is out\. Its 24-hour numbers are due .+, .+ time\.$/.test(ru.words), `R47 running: its number's due time is named ("${ru.words}")`);
       /* Try it on the next Short: the same idea for "your next Short", and the one that can't run is dropped; only through the store */
       const S2 = await import('./store.js?live-selfcheck-r47'); await S2.load({ mode: 'live', liveAdapter: { load: async () => JSON.parse(J(c)), save: async () => {} } }); S2.get().mode = 'demo';
       const api2 = { get: S2.get, ACTIONS: S2.ACTIONS }, n0 = S2.get().experiments.length, tn = tryOnNext(api2, 'xw7'), nx = S2.get().experiments.find(e => e.id === tn.id), old = S2.get().experiments.find(e => e.id === 'xw7');
@@ -2054,7 +2194,9 @@ export async function selfCheck() {
       ok(g1 && g1.best.n >= MIN_GROUP && g1.others.n >= MIN_GROUP && !gp && driverGaps(D(), { platform: 'tiktok', age: '24h' }).filter(g => /^Too few/.test(g.words)).every(g => /at least 3 in one group and at least 3 others/.test(g.words)),
         `R47 one rule: a group of 3+ against all the others (3+), so the first hour reads the time of day too ("${g1?.words}")`);
       const dg = driverGaps(D(), { platform: 'youtube', age: '7d', metric: 'avgViewDurationSec' }), de = equalAge(D(), { platform: 'youtube', age: '7d', metric: 'avgViewDurationSec' });
-      ok(dg.some(g => g.id === 'length' && /from its length alone/.test(g.words)) && /length alone/.test(de.caveat) && /Note: /.test(de.words) && !equalAge(D(), { platform: 'youtube', age: '7d', metric: 'avgViewDurationSec', band: '30-60' }).caveat,
+      /* L3 (Wave 6): when their length flips with the age, the one reason every number shows wins here too (it is still never read) */
+      const lv = driverGaps(D(), { platform: 'youtube', age: '7d', metric: 'views' }).find(g => g.id === 'length');
+      ok(dg.some(g => g.id === 'length' && (/from its length alone/.test(g.words) || (lv?.flip && g.words === lv.words))) && !drivers(D(), { platform: 'youtube', age: '7d', metric: 'avgViewDurationSec' }).some(d => d.feature === 'length') && /length alone/.test(de.caveat) && /Note: /.test(de.words) && !equalAge(D(), { platform: 'youtube', age: '7d', metric: 'avgViewDurationSec', band: '30-60' }).caveat,
         'R47 average view duration: never read against length, and compared across lengths only with a note');
       const v1 = D().videos.find(v => v.id === 'vid_d1'), sw = sevenDayWords({ ...D(), profile: { ...D().profile, timezone: 'America/Chicago' } }, v1.publishedAt), sp = sevenDayWords({ ...D(), profile: { ...D().profile, timezone: 'America/Los_Angeles' } }, v1.publishedAt);
       ok(/Pacific-time days, midnight to midnight Pacific time: .*2:00 AM to .*2:00 AM in your time zone/.test(sw.words) && /which are your own days/.test(sp.words), `R47 7 days mapped to YouTube's Pacific days, in the line itself ("${sw.words}")`);
@@ -2113,7 +2255,7 @@ export async function selfCheck() {
     { const g = (age) => driverGaps(D(), { platform: 'youtube', age }), dv = (age) => drivers(D(), { platform: 'youtube', age });
       const keys = COMPARE_AGES.map(a => dv(a).filter(d => d.feature === 'topic').map(d => d.group)).flat();
       const fl = COMPARE_AGES.map(a => g(a).find(x => x.id === 'topic' && x.flip)).filter(Boolean);
-      ok(new Set(keys).size <= 1 && (!fl.length || fl.every(x => /^No reading by the topic: it changes with the age\. At /.test(x.words) && /RICHARD makes no suggestion/.test(x.words))),
+      ok(new Set(keys).size <= 1 && (!fl.length || fl.every(x => /^No reading by the topic, under any number\. In [\w ]+, which ones did better changes with the age: at /.test(x.words) && /RICHARD makes no suggestion/.test(x.words))),
         `R48 topics: no two ages suggest different topics (${fl[0]?.words || keys.join(', ') || 'no topic reading'})`);
       const every = COMPARE_AGES.flatMap(a => dv(a)), byF = {};
       for (const d of every) { (byF[d.feature] ||= new Set()).add(d.group); }
@@ -2127,7 +2269,7 @@ export async function selfCheck() {
       ok(!!xv && /^your \d+ earlier YouTube Shorts that open with a statement, (of any length|all [\w ]+)( \([^:]*\)|, like [^:]+)?: middle /.test(xv.baselineWords) && fx.baselineWords.startsWith(xv.baselineWords.split(':')[0]),
         `R48 the baseline names its Shorts ("${xv?.baselineWords}")`);
       const xd = D().experiments.find(x => x.id === 'xp_demo1'), vd = xd ? experimentView(D(), xd) : null;
-      ok(!vd || (/^Result: better than/.test(vd.words) && !/similar/.test(J([vd.words, vd.baselineWords, vd.detail]))), `R48 the sample result says which Shorts, never "similar" ("${vd?.words}")`);
+      ok(!vd || (/^Done: “[^”]+” did better than/.test(vd.words) && !/similar/.test(J([vd.words, vd.baselineWords, vd.detail]))), `R48 the sample result says which Shorts, never "similar" ("${vd?.words}")`);
       ok(resultWords(4, 5) === 'better than 4 of the 5 Shorts it was compared with at 24 hours (n = 5; small sample)' && resultWords(1, 1) === 'better than the 1 Short it was compared with at 24 hours (n = 1; small sample)', 'R48 result words');
       ok(!/similar/i.test(J([...every, ...COMPARE_AGES.flatMap(a => g(a))])), 'R48 no reading calls other Shorts "similar"'); }
 
@@ -2137,7 +2279,7 @@ export async function selfCheck() {
       const flipped = new Set(nums.flatMap(o => driverGaps(D(), { platform: 'youtube', ...o }).filter(g => g.flip).map(g => g.id)));
       const suggested = nums.flatMap(o => drivers(D(), { platform: 'youtube', ...o }).map(d => `${d.feature} (${o.metric} ${o.age})`)).filter(w => flipped.has(w.split(' ')[0]));
       const ev = driverGaps(D(), { platform: 'youtube', metric: 'engagedViews', age: '7d' }).find(g => g.id === 'topic');
-      ok(flipped.has('topic') && !suggested.length && !!ev?.flip && /changes with the age in views/.test(ev.words) && /weak, single-age reading/.test(ev.words) && !drivers(D(), { platform: 'youtube', metric: 'engagedViews', age: '7d' }).some(d => d.feature === 'topic'),
+      ok(flipped.has('topic') && !suggested.length && !!ev?.flip && / In views, which ones did better changes with the age: /.test(ev.words) && ev.words === driverGaps(D(), { platform: 'youtube', metric: 'views', age: '7d' }).find(g => g.id === 'topic')?.words && !drivers(D(), { platform: 'youtube', metric: 'engagedViews', age: '7d' }).some(d => d.feature === 'topic'),
         `R49 a reading that flips under one number gives no suggestion under any number (${[...flipped].join(', ')} held back; engaged views at 7 days: "${ev?.words}")${suggested.length ? ` but suggested: ${suggested.join('; ')}` : ''}`);
       /* the refresh that follows a problem put back is "Refreshing…", never "Out of date" while the last success is under a day old */
       const fp = clone(); fp.live = { ...fp.live, status: 'failed', problem: '', error: PROBLEMS.refresh_failed.reason, lastOkAt: new Date(Date.now() - 90e3).toISOString() };
@@ -2167,6 +2309,34 @@ export async function selfCheck() {
       const xb = cb.experiments.find(e => e.id === xid), car = carrierOf(xb, vb), vbv = experimentView(cb, xb), db = draftTarget(vb, 'hook', xpTrait(xb), car);
       ok(car?.label === 'C' && db.take?.label === 'C' && db.why === 'carries' && /approve take C instead/.test(vbv.made.words) && vbv.made.state === 'not_made' && /^Take C already opens with a question/.test(db.note),
         `R49 the take changed for the experiment is named everywhere ("${vbv.made.words}"; "${db.line}")`); }
+    /* R51: the opening line is judged by its FIRST sentence, by ONE judge (contracts.js openingKind) for Live and Studio's hook check.
+     * A Short that opens with a question and then says its disclosure in the same scene still opens with a question: it is not offered
+     * an opening-line experiment, the Change row says so, and a take is named as carrying a change in facts only, never "changed for
+     * this experiment" (Tubeline does not record why a take changed). */
+    { const C = await import('./contracts.js'), P = await import('./production-demo.js');
+      const QD = 'What if the Moon disappeared tonight? Try it with a plasma ball. I earn a commission if you buy through my link.';
+      ok(lineKind(QD) === 'question' && lineKind('The Moon is leaving. Why?') === 'statement' && lineKind('“Where did it go?” Nobody knows.') === 'question' && lineKind('') === '' && lineKind('Moon facts\nWhy?') === 'statement',
+        'R51 lineKind reads the first sentence ("…tonight? Try it… I earn a commission…" opens with a question)');
+      const mk = (id, label, text) => C.variant({ id, label, version: 1, scenes: [{ id: id + '_s1', text, dur: 6 }, { id: id + '_s2', text: 'And then it falls.', dur: 20 }], stages: { script: { status: 'done', version: 1 }, metadata: { status: 'done', version: 1 } }, title: 'The Moon test ' + label });
+      const d = clone(); d.videos.push(C.video({ id: 'vid_r51', title: 'Self check R51: the Moon test', stage: 'review', platforms: ['youtube'], demo: true, approvedVariantId: 'var_r51a', variants: [mk('var_r51a', 'A', QD)] }));
+      const v = d.videos.find(x => x.id === 'vid_r51'), hk = P.hookCheck(v.variants[0]);
+      const tq = { feature: 'hook', key: 'question', f: FEAT('hook') }, fit = experimentFit(d, tq, v), row = changeRowWords(d, tq, v);
+      ok(hk && /opens with a \d+-word question|: a \d+-word question/.test(hk.message) && takeKey(v.variants[0], 'hook') === 'question' && traitNow(d, v, 'hook').key === 'question',
+        `R51 Live and Studio's hook check agree: scene 1 opens with a question (${hk?.message.slice(0, 90)})`);
+      ok(!fit.ok && /already opens with a question/.test(fit.why) && /now it opens with a question \(take A, the approved take\)/.test(row) && !/statement/.test(row.split('Change to')[0]),
+        `R51 a Short that already opens with a question is not offered the change ("${fit.why}"; "${row}")`);
+      /* an experiment saved before R51 with the disclosure in scene 1 (judged a statement then): now it already opened with a question */
+      const x = { id: 'xp_r51', videoId: 'vid_r51', platform: 'youtube', status: 'waiting', createdFrom: { driverId: 'hook:question:youtube:24h:views' }, change: { field: 'hook', to: 'open with a question' },
+        atStart: { takes: [{ variantId: 'var_r51a', version: 1, hook: QD, cover: '', sec: 26 }] } };
+      const hb = hadBefore(d, x, v), car = carrierOf(x, v), how = howToMake(d, x, v);
+      ok(hb && /already opened with a question/.test(hb.words) && car === null && !/changed for this experiment/.test(how), `R51 the disclosure-after-question take is never told to change, nor called changed for the experiment ("${hb?.words}")`);
+      /* scene 1 set back to the question alone: still a question, nothing changed for the experiment */
+      const v2 = JSON.parse(JSON.stringify(v)); v2.variants[0].scenes[0].text = 'What if the Moon disappeared tonight?'; v2.variants[0].version = 2;
+      ok(carrierOf(x, v2) === null && !/changed for this experiment/.test(howToMake(d, x, v2)), 'R51 setting scene 1 back to the question is not called a change made for the experiment');
+      /* a take that really did change (statement then, question now) is named in facts only */
+      const x3 = { ...x, atStart: { takes: [{ variantId: 'var_r51a', version: 1, hook: 'The Moon is leaving us.', cover: '', sec: 26 }] } }, v3 = JSON.parse(JSON.stringify(v2)); v3.approvedVariantId = null;
+      const c3 = carrierOf(x3, v3), h3 = howToMake(d, x3, v3), dt3 = draftTarget(v3, 'hook', xpTrait(x3), c3);
+      ok(c3?.label === 'A' && h3.includes(CARRIER_WHY) && !/changed for this experiment/.test(h3 + dt3.note + dt3.line), `R51 a take that changed is named in facts only ("${h3}"; "${dt3.note}")`); }
     /* 19. R49 (engine fixer): like-with-like baselines, read again when moved; one change per Short; a day is his day now; the hour of a
      * window rests on one upload; TikTok keeps refreshing while YouTube cannot */
     { const sb = shortBand(D(), null), hk = drivers(D(), { platform: 'youtube', age: '24h' }).find(d => d.feature !== 'length'), fx = hk ? experimentFromDriver(D(), hk, { videoId: null }) : null;
@@ -2213,6 +2383,87 @@ export async function selfCheck() {
       const pe = planRefresh(ce), oe = otherFreshness(ce), tkOn = ce.connections?.tiktok?.status === CONN.OK;
       ok(!tkOn || (pe.status === 'held' && J(pe.keep) === '["tiktok"]' && /^TikTok is still connected: its account totals \(followers and likes\) were last refreshed /.test(oe?.words || '') && otherFreshness(D()) === null),
         `R49 sign-in expired: TikTok is still refreshed ("${oe?.words}")`); }
+    /* 20. Wave 6 leftovers (L1, L2, L3, L6, L8): one baseline in the dialog and the card, one baseline rule for the demo's experiment,
+     * one "no length reading" reason for every number, one sentence per status, a Change row that follows the chosen Short */
+    { /* L3: at one platform and age, every number gives the same reason for no length reading */
+      const per = [];
+      for (const p of ['youtube', 'tiktok']) for (const age of COMPARE_AGES) {
+        const nums = Object.values(metricInfo[p]).filter(m => m.available && (m.ages || []).includes(age)).map(m => m.key);
+        const ws = nums.map(metric => (driverGaps(D(), { platform: p, age, metric }).find(g => g.id === 'length') || {}).words || `(a reading under ${metric})`);
+        per.push({ p, age, n: nums.length, ws: [...new Set(ws)] });
+      }
+      const bad = per.filter(o => o.ws.length !== 1);
+      ok(!bad.length && per.every(o => o.n && !/included|single-age/.test(o.ws[0])), `L3 the "no length reading" reason is one sentence per platform and age, whatever number is picked (${per.map(o => `${o.p} ${o.age}: ${o.n} numbers, ${o.ws.length} reason${o.ws.length === 1 ? '' : 's'}`).join('; ')})`);
+      const tk = per.filter(o => o.p === 'tiktok').map(o => o.ws[0]);
+      ok(tk.every((w, i) => w.includes(`at ${AGE_WORDS[COMPARE_AGES[i]]}:`)) && per.filter(o => o.p === 'youtube').every(o => o.ws[0] === per[0].ws[0]),
+        `L3 a reason that differs by age says which age ("${tk[2]}"); one that does not differ is the same at every age ("${per[0].ws[0]}")`);
+      /* L1: the dialog's Baseline row is the card's, word for word, for "my next Short" and for a chosen Short */
+      const S4 = await import('./store.js?live-selfcheck-w6'); await S4.load({ mode: 'live', liveAdapter: { load: async () => JSON.parse(J(base)), save: async () => {} } }); S4.get().mode = 'demo';
+      const api4 = { get: S4.get, ACTIONS: S4.ACTIONS }, ds4 = COMPARE_AGES.flatMap(age => drivers(S4.get(), { platform: 'youtube', age }));
+      const up4 = (S4.get().videos || []).filter(v => v.stage !== 'published' && v.stage !== 'idea');
+      const fitPair = ds4.map(d => ({ d, v: up4.find(v => experimentFit(S4.get(), xpTrait(d), v, { platform: 'youtube' }).ok) })).find(o => o.v) || null;
+      const hk = ds4.find(d => d.feature === 'hook') || ds4[0];
+      const tries = hk ? [[hk, null], ...(fitPair ? [[fitPair.d, fitPair.v.id]] : [])] : [];
+      const same = tries.map(([hk, vid]) => { const fx = experimentFromDriver(S4.get(), hk, { videoId: vid }), r = createExperimentFrom(api4, hk, { videoId: vid }), x = S4.get().experiments.find(e => e.id === r.id);
+        const xv = x ? experimentView(S4.get(), x) : null; if (x) S4.ACTIONS.updateExperiment(x.id, { status: 'dropped' }, 'owner');
+        return { vid, ok: !!xv && xv.baselineWords === fx.baselineWords && J(x.baseline) === J(fx.baseline) && (fx.baselineWords.match(/\bmiddle\b/g) || []).length === 1 && fx.baselineWords.includes(atAge(hk.age, hk.metric, 'youtube')), words: fx.baselineWords }; });
+      ok(!!hk && same.length === 2 && same.every(o => o.ok), `L1 one baseline: the dialog's Baseline row = the card's, word for word (${same.map(o => `${o.vid || 'my next Short'}: "${o.words}"`).join('; ')})`);
+      /* R51: every reading's own "then compare ..." names the SAME Shorts, middle and n as the Create experiment dialog's first choice
+       * (my next Short): it said 835 (n = 6) while the dialog and the card said 905 (n = 4, 30 to 60 s only) */
+      const rd = ['youtube', 'tiktok'].flatMap(p => COMPARE_AGES.flatMap(age => drivers(D(), { platform: p, age })));
+      const off = rd.filter(d => { const fx = experimentFromDriver(D(), d, { videoId: null }), b = fx.baseline, f = (x) => fmtValue(x, d.metric, d.platform);
+        const who = b.n ? baselineWho(D(), { videoIds: b.videoIds, platform: d.platform, trait: xpTrait(d), n: b.n, forVideoId: null }) : '';
+        return !(b.n ? d.change.words.includes(`with the middle of ${who}: ${f(b.middle)} (n = ${b.n}`) && fx.baselineWords.startsWith(`${who}: middle ${f(b.middle)} `) : /no earlier/.test(d.change.words)); });
+      const ev = rd.find(d => d.feature === 'hour') || rd.find(d => d.feature === 'hook');
+      ok(rd.length > 2 && !off.length, `R51 each reading's "then compare" is the dialog's baseline (${rd.length} readings, ${off.length} off${off[0] ? `: "${off[0].change.words}"` : ''}; e.g. "${ev?.change.words}")`);
+      /* L2: the sample's finished experiment gets its baseline from the one rule, read as the workspace stood when it was created */
+      const c = clone(), x0 = c.experiments.find(e => e.id === 'xp_demo1'), made = Date.parse(x0.createdAt), was = x0.result?.words;
+      const then = { ...c, analytics: c.analytics.filter(a => Date.parse(a.fetchedAt) <= made), videos: c.videos.filter(v => v.id === x0.videoId || !v.publishedAt || Date.parse(v.publishedAt) <= made) };
+      const want = storedBaseline(baselineFor(then, { trait: xpTrait(x0), platform: 'youtube', age: x0.age, metric: x0.metric, videoId: x0.videoId, now: made }));
+      demoExperimentRule(c, x0);
+      const line = c.audit.find(e => e.action === 'experiment.update' && e.link === '#/live?xp=xp_demo1' && e.actor === 'system');
+      ok(J(x0.baseline) === J(want) && J([...want.videoIds].sort()) === J(['vid_d10', 'vid_d12', 'vid_d13', 'vid_d8']) && want.middle === 610 && want.low === 160 && want.high === 1120 && want.n === 4
+        && x0.result.words === 'better than all 4 Shorts it was compared with at 24 hours (n = 4; small sample)' && (!line || !was || line.detail.includes(x0.result.words)),
+        `L2 the sample experiment's baseline is the Create experiment rule's at its creation (${want.videoIds.join(', ')}; middle ${want.middle}, ${want.low} to ${want.high}, n = ${want.n}; "${x0.result.words}")`);
+      const C6 = await import('./contracts.js'), c2 = clone(); c2.mode = 'demo';
+      c2.experiments.push({ ...JSON.parse(J(c2.experiments.find(e => e.id === "xp_demo1"))), id: "xp_mine1", demo: true });
+      const mine0 = J(c2.experiments.find(e => e.id === 'xp_mine1')); C6.applyDemoExperimentRule(c2);
+      ok(J(c2.experiments.find(e => e.id === 'xp_demo1').baseline) === J(want) && J(c2.experiments.find(e => e.id === 'xp_mine1')) === mine0, 'L2 the store runs this rule on the sample\'s own experiments only: one he made while trying the demo keeps its own baseline');
+      /* L6: one sentence pattern per status, the Short's title in curly quotes, never an id */
+      const xv = (o) => experimentView(c, o), ex = c.experiments.find(e => e.id === 'xp_demo1'), v16 = c.videos.find(v => v.id === 'vid_d16');
+      const cr = clone(); cr.analytics = cr.analytics.filter(a => !(a.videoId === 'vid_d16' && a.platform === 'youtube' && a.age === '24h'));
+      const at16 = Date.parse(outOn(cr, v16, 'youtube').at) + HOUR, hk16 = hookKind(v16) || 'question';
+      const W = { next: xpStatusWords(c, { id: 'l6a', status: 'planned', platform: 'youtube', videoId: null, hypothesis: 'x', change: { field: 'hook', to: '' }, metric: 'views', age: '24h' }),
+        planned: xpStatusWords(c, { id: 'l6b', status: 'planned', platform: 'youtube', videoId: 'vid_d6', hypothesis: 'x', change: { field: 'title', to: '' }, metric: 'views', age: '24h' }),
+        running: xpStatusWords(cr, { id: 'l6c', status: 'running', platform: 'youtube', videoId: 'vid_d16', createdFrom: { driverId: `hook:${hk16}:youtube:24h:views` }, hypothesis: 'x', change: { field: 'hook', to: '' }, metric: 'views', age: '24h' }, { now: at16 }),
+        done: xv(ex).statusWords, dropped: xpStatusWords(c, { ...ex, id: 'l6d', status: 'dropped' }) };
+      ok(W.next === 'Planned for your next Short (not chosen yet).' && /^Planned for “[^”]+”\.$/.test(W.planned) && /^“[^”]+” is out\. Its 24-hour numbers are due .+, .+ time\.$/.test(W.running)
+        && /^Done: “[^”]+” did better than all 4 Shorts it was compared with at 24 hours \(n = 4; small sample\)\.$/.test(W.done) && /^Dropped\. Nothing on “[^”]+” changed\.$/.test(W.dropped) && !/\b(vid|xp)_\w+/.test(J(W)) && xv(ex).words.startsWith(W.done),
+        `L6 one sentence per status (${Object.values(W).map(w => `"${w}"`).join(' / ')})`);
+      /* L8: the Change row follows the chosen Short: its state now (traitNow) and the change; "My next Short" shows the general words */
+      const st = xpTrait({ createdFrom: { driverId: 'hook:statement:youtube:24h:views' } }), v6 = D().videos.find(v => v.id === 'vid_d6'), t6 = traitNow(D(), v6, 'hook');
+      const cw = changeRowWords(D(), st, v6), gw = changeRowWords(D(), st, null, { general: 'The opening line: general words' }), g0 = changeRowWords(D(), st, null);
+      ok(cw.startsWith(`The opening line of “${outTitle(v6)}”: ${t6.known ? `now it ${t6.words}` : 'not known yet'}`) && cw.endsWith('Change to: open with a plain statement.') && gw === 'The opening line: general words' && g0 === 'The opening line of your next Short: you make the change when you make it. Change to: open with a plain statement.',
+        `L8 the Change row follows the chosen Short ("${cw}"); My next Short: "${g0}"`); }
+    /* 21. R52 (fixer): a reading that flips in one number says so first, so under views a flip in comments never reads as a views
+     * reading; the same change is one idea in one sentence (the demo's finished one and a new one from the same reading), and the
+     * screens that show both say why their baselines differ */
+    { const fl = ['youtube', 'tiktok'].flatMap(p => COMPARE_AGES.flatMap(age => Object.values(metricInfo[p]).filter(m => m.available && (m.ages || []).includes(age))
+        .flatMap(m => driverGaps(D(), { platform: p, age, metric: m.key }).filter(g => g.flip).map(g => ({ p, age, picked: m.key, g })))));
+      const off = fl.filter(o => !new RegExp(`^No reading by ${o.g.name}, under any number\\. In ${lower(metricAbout(o.p, o.g.metric).label)}, which ones did better changes with the age: at `).test(o.g.words) || / did better in /.test(o.g.words) || !/is not trusted in the others/.test(o.g.words));
+      const lv = fl.find(o => o.g.id === 'length' && o.picked === 'views' && o.age === '24h');
+      ok(fl.length > 0 && !off.length, `R52 a flip names its number up front and says it holds under every number (${fl.length} checked${off[0] ? `; off: "${off[0].g.words}"` : ''}; views at 24 hours, length: "${lv?.g.words || 'no length flip'}")`);
+      const c = clone(); c.experiments = c.experiments.filter(e => /^xp_demo/.test(e.id));   // only the sample's own (earlier checks added some)
+      const x0 = c.experiments.find(e => e.id === 'xp_demo1'), hq = drivers(c, { platform: 'youtube', age: '24h' }).find(d => d.id === x0?.createdFrom?.driverId);
+      demoExperimentRule(c, x0);
+      const fx = hq ? experimentFromDriver(c, hq, { videoId: null }) : null, sw = hq ? sameIdeaWords(c, hq) : '', lines = c.audit.filter(e => e.link === '#/live?xp=xp_demo1').map(e => e.detail);
+      ok(!!fx && x0.hypothesis === fx.hypothesis && experimentView(c, x0).title === ideaWords(fx.hypothesis) && ideaOfExperiment(x0) === fx.hypothesis && !/\bthan\b/.test(fx.hypothesis)
+        && lines.every(l => !/Videos that open with a question/.test(l)) && lines.some(l => l.includes(fx.hypothesis)),
+        `R52 the demo's finished experiment and a new one from the same reading are one idea ("${x0.hypothesis}" / "${fx?.hypothesis}")`);
+      ok(/^Another experiment tests the same change: Done: “[^”]+” did better than .+ Each is compared with the Shorts that were out when it was set up, so their baselines can differ\.$/.test(sw)
+        && sameIdeaAs(c, { ...x0, id: 'other' }).map(o => o.id).join() === 'xp_demo1' && !sameIdeaAs(c, { ...x0, id: 'o2', metric: 'likes' }).length && !sameIdeaAs(c, { ...x0, id: 'o3', createdFrom: { driverId: 'hook:statement:youtube:24h:views' } }).length
+        && !sameIdeaAs({ ...c, experiments: c.experiments.map(e => ({ ...e, status: 'dropped' })) }, { ...x0, id: 'o4' }).length,
+        `R52 the same change, platform, number and age is named as the same test, dropped ones left out ("${sw}")`); }
   } catch (e) { fail.push('selfCheck stopped: ' + (e?.stack || e)); }
   return { ok: !fail.length, pass, fail };
 }

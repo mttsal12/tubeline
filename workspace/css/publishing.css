@@ -445,3 +445,15 @@ input[type=range]#pub-f-frame{width:100%;accent-color:var(--red-btn);min-height:
 @media (max-width:759px){.pub-step-w{white-space:normal;text-align:right}}
 /* R48: where a suggested release time comes from, on its own line under the buttons */
 .pub-xp-basis{flex-basis:100%;display:block;max-width:62ch}
+/* Wave 6: links viewers can't tap, the money line and what this Short earns from. Checked and Not confirmed carry words, never colour only */
+.pub-links{margin-top:var(--sp-1)}
+/* a block of its own under the hint, so its mark never breaks across lines; Checked and Not confirmed differ in words first,
+ * then in the mark's style (solid green, dashed amber) */
+.pub-rule{display:block;margin-top:var(--sp-1);padding:2px var(--sp-2);border-radius:var(--r-sm);font-size:var(--fs-xs);line-height:1.45}
+.pub-rule strong{font-weight:700}
+.pub-rule-ok{color:var(--ink-2);background:var(--s2);border-left:3px solid var(--green)}
+.pub-rule-nc{color:var(--ink-2);background:var(--s2);border-left:3px dashed var(--amber)}
+.pub-ml{margin:var(--sp-2) 0 0}
+div.pub-ml{display:grid;gap:var(--sp-1)}
+div.pub-ml>p{margin:0}
+.pub-money-p{display:grid;gap:var(--sp-1);margin-top:var(--sp-2);max-width:520px}
