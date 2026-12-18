@@ -20,6 +20,11 @@ export const ROUTES = {
    * tiktok or instagram), #/approve (videos waiting) and #/approve/<finishedId> (one video). The landing page after setup stays
    * #/overview. */
   brands:     { label: 'Brands',     nav: true },
+  /* Wave 9 (docs/WAVE9-BRIEF.md B1): #/today (the day), #/calendar?day=0..3 (today and the next 3 days) and #/handoff/<postId> (the
+   * phone hand-off card; no nav item of its own: it sits under Today). R80: the workspace opens on #/today (the owner's answer). */
+  today:      { label: 'Today',      nav: true },
+  calendar:   { label: 'Calendar',   nav: true },
+  handoff:    { label: 'Post steps' },
   approve:    { label: 'Approve',    nav: true },
   b:          { label: 'Brands' },
   overview:   { label: 'Overview',   nav: true },
@@ -57,8 +62,22 @@ export function toast(msg, { kind = 'info', action } = {}) {
   while (box.children.length >= 2) ([...box.children].find(o => !o.querySelector('button')) || box.firstElementChild).remove();
   t.className = 'toast toast-' + kind; t.textContent = msg; t.dataset.msg = msg;
   if (action) { const b = document.createElement('button'); b.type = 'button'; b.textContent = action.label; b.onclick = () => { action.run(); t.remove(); }; t.append(b); }
-  box.append(t); setTimeout(() => t.remove(), action ? 8000 : 4000);
+  /* R76: its life is wall-clock time, not only a timer: in a background tab timers run late (a minute or more), and an old message
+   * ("Paused …" after he started the account again) must never show up late. sweepStale() drops it on every repaint and when the
+   * tab is shown again. */
+  const life = action ? 8000 : 4000; t.dataset.until = String(Date.now() + life);
+  box.append(t); setTimeout(() => t.remove(), life);
 }
+/** R76: drop what is out of date before anything is drawn: a toast past its time, and a dialog that has closed (a closed dialog must
+ *  not stay in the page holding words, such as a handle that has since gone on his personal list). */
+export function sweepStale() {
+  const box = $('#toasts'), now = Date.now();
+  if (box) for (const o of [...box.children]) if (+o.dataset.until && now >= +o.dataset.until) o.remove();
+  for (const d of document.querySelectorAll('body > dialog:not([open])')) d.remove();
+}
+document.addEventListener('visibilitychange', () => { if (!document.hidden) sweepStale(); });
+addEventListener('pageshow', sweepStale);
+setInterval(sweepStale, 1000);
 
 function ctxFor(r, navTop = false) { return { doc: store.get(), params: r.params, query: r.query, store, go, toast, richard, navTop }; }
 
@@ -84,6 +103,7 @@ async function route() {
   catch (e) { console.error(e); main.innerHTML = '<section class="page"><h1>This page did not load</h1><p class="muted">Reload the page to try again. Your work is saved in this browser.</p></section>'; return; }
   current = mod; currentId = location.hash;
   document.title = (mod.title || ROUTES[r.id].label) + ' · Tubeline Workspace';
+  sweepStale();
   mod.render(freshView(), ctxFor(r, top));
   /* R46: a view may have put a remembered place into the address (Research's Research link): the top of it, too */
   if (top) try { sessionStorage.removeItem('scroll:' + location.hash); sessionStorage.removeItem(scrollKey); } catch { /* storage off */ }
@@ -138,6 +158,7 @@ function watchFocus() {
 }
 
 store.subscribe((doc, why) => {
+  sweepStale();
   if (!current || why === 'status') { shell?.paintShell(doc, parseRoute(), why); return; }
   const r = parseRoute();
   if (current.update) current.update(viewEl, ctxFor(r), why); else if (why !== 'ui' && why !== 'audit') { const y = scrollY; current.render(freshView(), ctxFor(r)); scrollTo(0, y); }
@@ -160,8 +181,14 @@ async function boot() {
    * visible (demo: it re-reads the demo data; nothing is fetched from YouTube or TikTok). It owns its timers and stops for a
    * hidden page. Nothing runs while the page is closed. */
   try { const ld = await import('./live-demo.js'); ld.startLiveEngine?.(store); } catch (e) { console.warn('live engine not loaded', e); }
+  /* R83 (owner, 13 Dec 2026): in his own workspace (Live only), a posted video's copy in his iCloud Drive folder is deleted by itself once
+   * it is posted on every account he did not skip, while this page is open in Chrome with the folder allowed (js/icloud.js). The demo has
+   * no files: startAutoDelete returns at once there. */
+  if (store.get()?.mode === 'live') { try { const ic = await import('./icloud.js'); ic.startAutoDelete?.(store); } catch (e) { console.warn('iCloud folder helper not loaded', e); } }
   addEventListener('hashchange', route);
-  if (!location.hash) { location.replace(store.get().setup.done ? '#/overview' : '#/setup'); return; }  // the hashchange routes it, once
+  /* R80/R82 (owner, 13 Dec 2026; acceptance check D1): the workspace always opens on Today. Setup stays reachable from its own warning
+   * chip and link. */
+  if (!location.hash) { location.replace('#/today'); return; }  // the hashchange routes it, once
   route();
 }
 boot();

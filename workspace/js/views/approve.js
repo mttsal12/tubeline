@@ -31,8 +31,8 @@ const SOURCE_WORDS = { folder: 'From the watched folder', studio: 'From Studio' 
 const CAP_FIELDS = [
   { k: 'yt-title', p: 'youtube', label: 'Title', count: 'youtubeTitle', rows: 2 },
   { k: 'yt-desc', p: 'youtube', label: 'Description', count: 'youtubeDescription', rows: 7 },
-  { k: 'tiktok', p: 'tiktok', label: 'Caption', count: 'tiktok', rows: 9 },
-  { k: 'instagram', p: 'instagram', label: 'Caption', count: 'instagram', rows: 9 }
+  { k: 'tiktok', p: 'tiktok', label: 'TikTok caption', count: 'tiktok', rows: 9 },
+  { k: 'instagram', p: 'instagram', label: 'Instagram caption', count: 'instagram', rows: 9 }
 ];
 
 /** Rows he switched off under Where and when, per video, for this page visit only (not data). */
@@ -199,8 +199,8 @@ function whereMarkup(st, f) {
     return html`<div class="ap-where-row ${on ? '' : 'is-off'}" data-p="${t.platform}">
       <span class="ap-pf">${PLATFORM_SHORT[t.platform]}</span>
       <div class="ap-where-t">${raw(t.state === 'personal' ? html`<b>${t.label}</b>` : html`<b>${name}</b> <span class="ap-handle">${t.shown || 'Not added'}</span>`)}
-        <p class="small ${ready ? '' : 'ap-warn'}">${t.words}</p>
-        ${raw(ready ? html`<p class="xs muted">Visibility: you choose when you post it${t.platform === 'youtube' ? '. Made for kids: set it to No when you post it' : ''}</p>` : '')}</div>
+        <p class="small ${ready && !t.moved ? '' : 'ap-warn'}">${t.words}</p>
+        ${raw(ready ? html`<p class="xs muted">Visibility: you choose when you post it${t.platform === 'youtube' ? '. Made for kids: set it to No when you post it' : ''}.</p>` : '')}</div>
       <label class="ap-switch"><input type="checkbox" role="switch" data-send="${t.platform}" ${raw(on ? 'checked' : '')} ${raw(ready ? '' : 'disabled')}
         aria-label="${`Send to ${t.state === 'personal' ? t.label : `${name} ${t.shown || ''}`.trim()}`}"><span class="small">Send</span></label></div>`;
   }).join('');

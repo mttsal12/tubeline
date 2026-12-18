@@ -10,9 +10,10 @@
  *  - also opens on document event 'richard:open' (detail = topic). Escape closes.
  */
 import { html, raw, esc, rel } from './ui.js';
-import { SETUP_FIELDS, CONN, MODE } from './contracts.js';
+import { SETUP_FIELDS, CONN, MODE, ymdIn } from './contracts.js';
 /* Wave 8: brands and accounts (brands.js decides every fact: RICHARD says it in the same words and points to the Brands home) */
 import * as BR from './brands.js';
+import * as SCH from './schedule.js';   // Wave 9: quiet hours and the day's posts, in the words Today and the Calendar use
 /* The production engine's estimate, loaded on the side: setup, Settings and this panel must keep working even if that module
  * fails to load, so budgetFit falls back to the same rule written out below until it is there. */
 let PRODUCTION = null;
@@ -528,6 +529,61 @@ export async function productionDialog(ctx, target, opts) {
 }
 
 /** Time zone option labels, as the setup question shows them. */
+/** R78: one account's day today (its brand's calendar day), the one answer the account page's Today and Pace and RICHARD give, read
+ *  from the deciding functions: the day's number and its count (schedule.dayCount: what went up, what is still to post, and `over`,
+ *  its own words naming the posts to skip when more is still to post than the day allows; posts that went up are never "over"),
+ *  and whether anything can still post today (brands.todayOf's open times, and today's posts still to post that can post or move to
+ *  an allowed time: schedule.postView). null for a paused account or one on his personal list.
+ *  {cap, why, note, over, still, none, words} */
+export function paceToday(doc, a, now = Date.now()) {
+  const b = BR.brandById(doc, a?.brandId);
+  if (!a || !b || a.paused || BR.isPersonalClash(doc, a)) return null;
+  const ymd = ymdIn(b.timeZone, now), sd = SCH.slotsForDay(doc, a, ymd), dc = SCH.dayCount(doc, a, ymd, now), t = BR.todayOf(doc, a, now);
+  const over = dc.overWords;
+  /* R79: a post held back only by the 2-hour gap can still go up later today, so it counts as still to post */
+  /* R83 (reviewers R82): a missed post can't go up today any more (it is moved to the next free time or skipped), so its place in
+   * today's number is lost, like a time that passed */
+  /* R87 (reviewers R87: after Plan the next 3 days, a suggested time on the brand's day, not passed, was counted as a place that "can no
+   * longer post"): a suggested time still to come that approving the video would use (not in his quiet hours, not moved: postView) holds
+   * one of today's places, so it counts as still to post too */
+  const live = t.list.map(p => SCH.postView(doc, p, now)).filter(v => (['due', 'planned'].includes(v.state) && (!v.clash || v.clash.kind === 'gap') && (!v.quiet || v.fix?.at))
+    || (v.state === 'pencil' && !v.quiet && !v.pencilMoved && Date.parse(v.post.at) > now));
+  /* R83: "today" is the brand's day; when that is not his phone's day, its weekday and clock (schedule.brandToday) */
+  const td = SCH.brandToday(doc, b, now, true), tdIts = td === 'today' ? 'its times today' : `its times ${td}`;
+  /* R86 (reviewers R86: "Nothing more can post today" while the hand-off card of a post planned for a later day offered "Post it now
+   * anyway? … it counts as posted today", and doing so made the card "1 of 1 today"): a planned post of a later day that
+   * schedule.earlyPost lets him post now (no problem: today's number and the gap allow it) can still go up today, so it counts too */
+  const ids = new Set(t.list.map(p => p.id));
+  const early = (doc.posts || []).filter(p => p.accountId === a.id && p.state === 'planned' && !ids.has(p.id) && Date.parse(p.at) > now)
+    .filter(p => { const e = SCH.earlyPost(doc, p, now); return !!e && !e.problem; }).length;
+  const still = live.length + t.open + early, none = !over && sd.cap > dc.posted.length && !still ? `Nothing more can post ${td}: ${tdIts} have passed, were missed or are in your quiet hours.` : '';
+  /* R79: how many of today's number can no longer go up (their times passed or are in his quiet hours). Brands home's "of N", the
+   * account cards and Settings > Brands and accounts read this, so the total never promises a post that cannot happen. */
+  const lost = over ? 0 : Math.max(0, sd.cap - dc.posted.length - still);
+  /* R87: the same day words as the card next to it ("0 of 2 on Mon (New York time) · 1 of the 2 on Mon (New York time) can no longer post") */
+  const short = none ? `Nothing more can post ${td}` : lost ? `${lost} of ${td === 'today' ? `today’s ${sd.cap}` : `the ${sd.cap} ${td}`} can no longer post` : '';
+  const qn = quietNote(sd, b, dc);
+  return { cap: sd.cap, why: sd.why, note: qn, over, still, none, lost, short, words: `Today it may post: ${sd.cap} · ${sd.why}.${qn ? ` ${qn}` : ''}${over ? ` ${over}` : ''}${none ? ` ${none}` : ''}` };
+}
+/** R79: the account page's sentence when post times of today fall in his quiet hours, said next to "Today it may post: N" without
+ *  contradicting it: today's number stays N; only fewer of its times can be planned. '' when none is lost. */
+function quietNote(sd, b, dc = null) {
+  /* R80 (reviewers R79: "Only 2 of 3" stayed after the quiet post was moved into the day): the posts already on today outside his quiet
+   * hours (posted, or still to post and within the number) count as planned too, so once he moves the quiet one, the line goes */
+  const have = dc ? Math.min(sd.cap || 0, dc.posted.length + dc.keep.length) : 0, free = Math.max(sd.free || 0, have);
+  const lost = Math.max(0, (sd.cap || 0) - free); if (!lost || !sd.dropped?.length) return '';
+  const times = sd.dropped.map(d => BR.hmWords(d.time)), one = times.length === 1;
+  const head = free ? `Only ${free} of today’s ${sd.cap} posts can be planned` : sd.cap === 1 ? 'Today’s post can’t be planned' : `None of today’s ${sd.cap} posts can be planned`;
+  return `${head}: ${one ? 'its post time' : 'its post times'} ${andListR(times)} (${BR.tzWords(b?.timeZone)}) ${one ? 'falls' : 'fall'} in your quiet hours on your phone’s clock. A post you put up by hand outside your quiet hours still counts.`;
+}
+const andListR = (a) => a.length < 2 ? (a[0] || '') : `${a.slice(0, -1).join(', ')} and ${a[a.length - 1]}`;
+/** R79: today across every brand account, from paceToday: how many of the accounts' numbers for today (brands.todayAll().of) can no
+ *  longer go up. {lost, words} */
+export function lostToday(doc, now = Date.now()) {
+  let lost = 0; for (const a of doc?.accounts || []) { const c = paceToday(doc, a, now); if (c) lost += c.lost; }
+  const ref = SCH.brandsDayRef(doc, now).words;   /* R85: the brands' day, named when it is not his phone's */
+  return { lost, words: lost ? `${lost} of them can no longer post ${ref}: ${lost === 1 ? 'its time has' : 'their times have'} passed, ${lost === 1 ? 'was' : 'were'} missed or ${lost === 1 ? 'is' : 'are'} in your quiet hours.` : '' };
+}
 export const ZONE_NAMES = { 'America/New_York': 'US Eastern (New York)', 'America/Chicago': 'US Central (Chicago)', 'America/Denver': 'US Mountain (Denver)', 'America/Los_Angeles': 'US Pacific (Los Angeles)',
   'America/Sao_Paulo': 'Brazil (São Paulo)', 'Europe/London': 'UK (London)', 'Europe/Paris': 'France (Paris)', 'Europe/Berlin': 'Germany (Berlin)', 'Africa/Lagos': 'West Africa (Lagos)',
   'Asia/Dubai': 'Gulf (Dubai)', 'Asia/Kolkata': 'India', 'Asia/Singapore': 'Singapore', 'Asia/Tokyo': 'Japan (Tokyo)', 'Australia/Sydney': 'Australia East (Sydney)', 'UTC': 'UTC (world time)' };
@@ -767,7 +823,7 @@ export function mountRichard(el, { store, go, toast }) {
         }
         break;
       case 'live': cards.push(...liveCards(doc, r)); break;
-      case 'brands': case 'b': case 'approve': cards.push(...brandCards(doc, r)); break;
+      case 'brands': case 'b': case 'approve': case 'today': case 'calendar': case 'handoff': cards.push(...brandCards(doc, r)); break;
       case 'settings':
         if (r.params[0] === 'connections' && topic !== 'connections') cards.push(...connCards(health));
         if (r.params[0] === 'accounts') cards.push(...brandCards(doc, r));
@@ -800,11 +856,30 @@ export function mountRichard(el, { store, go, toast }) {
   function brandCards(doc, r) {
     const out = [], ny = BR.needsYou(doc), g = BR.guardState(doc), demo = doc.mode === MODE.DEMO, nb = (doc.brands || []).length;
     const AUTO = 'Today you post each one by hand when it is due. Once YouTube, TikTok or Instagram approves Tubeline, your approved videos can post there by themselves (your brand accounts only, never your personal ones).';
-    const guard = { title: 'Your personal accounts are never used', why: `${g.words} ${g.clash.length ? `Nothing more is sent through ${g.clash.length === 1 ? 'it' : 'them'}, and Tubeline’s lists of brand accounts never name ${g.clash.length === 1 ? 'it' : 'them'} by handle.` : 'Tubeline never connects to or posts to them.'}`, link: '#/settings/accounts', linkLabel: 'Your personal accounts', kind: g.clash.length ? 'bad' : g.on ? 'ok' : 'warn' };
+    const guard = { title: 'Your personal accounts are never used', why: `${g.words} ${g.clash.length ? `Nothing is planned or posted for ${g.clash.length === 1 ? 'it' : 'them'}, and Tubeline’s lists of brand accounts never name ${g.clash.length === 1 ? 'it' : 'them'} by handle.` : 'Tubeline never connects to or posts to them.'}`, link: '#/settings/accounts', linkLabel: 'Your personal accounts', kind: g.clash.length ? 'bad' : g.on ? 'ok' : 'warn' };
     if (r.id === 'overview') {
       if (!nb) return out;
+      /* Wave 9: the day lives on Today (the same count, brands.needsYou) */
+      out.push({ title: ny.count ? `Today: ${ny.words}` : 'Today: nothing needs you right now', why: `Today lists what needs you and each brand's posts for the day. ${AUTO}`, link: '#/today', linkLabel: 'Open Today', kind: ny.count ? 'warn' : 'ok' });
       out.push({ title: `Your brands: ${nb} ${nb === 1 ? 'brand' : 'brands'}; ${BR.accountCounts(doc).words}`, why: `Each brand has one YouTube, one TikTok and one Instagram account, and a video goes only to its own brand's accounts. ${ny.words}.${demo ? ' The example brands and their numbers are made up.' : ''}`, link: '#/brands', linkLabel: 'Open Brands' });
       if (g.clash.length) out.push(guard);
+      return out;
+    }
+    /* Wave 9 (docs/WAVE9-BRIEF.md): Today, the Calendar and the hand-off card, in schedule.js's words */
+    if (r.id === 'today') {
+      const due = SCH.dueNow(doc).filter(v => !v.clash).length, all = SHELL?.allBrandsNote?.('#/today');   /* R78: the same sentence as Today and its chip */
+      out.push({ title: ny.count ? `Needs you: ${ny.words}` : 'Nothing needs you right now.', why: `${all ? `${all} ` : ''}${due ? `${due} ${due === 1 ? 'post is' : 'posts are'} to post now: open the steps on each. ` : ''}You approve one video at a time. ${SCH.quietHours(doc).words} ${AUTO} Reminders come in Wave 10.${demo ? ' The example posts are made up; nothing is sent anywhere.' : ''}` });
+      if (g.clash.length) out.push(guard);
+      return out;
+    }
+    if (r.id === 'calendar') {
+      const all = SHELL?.allBrandsNote?.('#/calendar');   /* R78: the same sentence as the Calendar and its chip */
+      out.push({ title: 'The Calendar', why: `${all ? `${all} ` : ''}Rows are accounts, grouped by brand. A post moves only along its own row, to a time that is allowed: never in your quiet hours and at least ${SCH.GAP_WORDS} from the account's other posts. ${SCH.quietHours(doc).words} Plan the next 3 days suggests times; each video still needs your approval.`, link: '#/today', linkLabel: 'Open Today' });
+      return out;
+    }
+    if (r.id === 'handoff') {
+      out.push({ title: 'Posting by hand', why: `First check that your phone's app shows the brand account. The caption appears only after you say so. When you paste the link of your post, Tubeline reads only its text: it never opens the link. ${AUTO}`, link: '#/today', linkLabel: 'Back to Today' });
+      out.push(guard);
       return out;
     }
     if (r.id === 'brands') {
@@ -818,8 +893,11 @@ export function mountRichard(el, { store, go, toast }) {
       if (!pl.brand) { out.push({ title: 'That brand is not in your workspace.', why: 'Pick one from the Brands home.', link: '#/brands', linkLabel: 'Back to Brands', kind: 'warn' }); return out; }
       const a = pl.account;
       if (a) {
-        const c = BR.capToday(a), sl = BR.slotsOf(a);
-        out.push({ title: `You are in: ${pl.words}`, why: BR.isPersonalClash(doc, a) ? `Paused, nothing more is sent through it: ${BR.pausedWhy(doc, a)}. ${BR.PERSONAL_RESUME}` : `${a.paused ? `Paused: ${BR.pausedWhy(doc, a)}. Only this account stops; ${pl.brand.name}'s other accounts keep going.` : `Today it may post ${c.cap}. ${BR.rampToday(a).words}.`} ${sl.words}. ${AUTO}` });
+        /* R76: today's number is the one the account page shows (schedule.slotsForDay: pattern, ramp and his quiet hours), never
+         * capToday alone, which ignores a time that falls in his quiet hours */
+        /* R77: the account page's own answer (paceToday), so RICHARD never gives another count than the account page and Calendar */
+        const c = paceToday(doc, a, Date.now()), sl = BR.slotsOf(a);
+        out.push({ title: `You are in: ${pl.words}`, why: BR.isPersonalClash(doc, a) ? `Paused, nothing is planned or posted for it: ${BR.pausedWhy(doc, a)}. ${BR.PERSONAL_RESUME}` : `${a.paused ? `Paused: ${BR.pausedWhy(doc, a)}. Only this account stops; ${pl.brand.name}'s other accounts keep going.` : `${c ? c.words : ''} ${BR.rampToday(a).words}.`} ${sl.words}. ${AUTO}` });
         if (BR.personalBlocked(doc, a.platform, a.handle)) out.push(guard);
       } else out.push({ title: `You are in: ${pl.words}`, why: `${pl.brand.name}: ${BR.accountCounts(doc, pl.brand.id).words}. A video goes only to this brand's accounts. ${AUTO}` });
       return out;

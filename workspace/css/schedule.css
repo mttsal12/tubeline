@@ -1,0 +1,285 @@
+/* Tubeline workspace: planning and posting by hand (Wave 9). Sections by builder; keep each section's selectors to itself.
+ * White and red Bento Glass tokens only (tokens.css). Brand colours appear only on logo tiles, stripes, Calendar pills and the
+ * hand-off band, never as text colour. Dark is the default token set; light hangs on :root[data-theme=light], so nothing here
+ * needs a colour-scheme media query. Glass stays on bars and buttons. */
+
+/* ======================= section: Today (builder "today", views/today.js) =======================
+ * Reuses the Brands cells (.br-bento, .br-cell, .br-h3 in brands.css); every new class starts td-. */
+.td-root{gap:var(--sp-6)}
+.td-bento{align-items:start}
+.td-bento>.td-col{grid-column:span 6;display:grid;gap:var(--sp-4);min-width:0;align-content:start}
+
+/* Needs you */
+.td-group{display:grid;gap:var(--sp-1)}
+.td-group+.td-group{border-top:1px solid var(--line);padding-top:var(--sp-3)}
+.td-gh{display:flex;align-items:center;gap:var(--sp-2);font:700 var(--fs-sm)/1.3 var(--body);letter-spacing:0;color:var(--ink-2)}
+.td-gn{min-width:20px;height:20px;padding:0 6px;border-radius:var(--r-pill);background:var(--s3);color:var(--ink);font:700 11px/20px var(--body);text-align:center}
+.td-g-post .td-gn{background:var(--red-soft);color:var(--red)}
+/* R78: posts the hand-off card refuses now (today's number, the 2-hour gap, over the day's number) get their own heading with an
+ * amber count, never the red "Post now" one (R79: brands.NEED_GROUPS keys 'skip' = Skip or move, 'wait' = Not yet) */
+.td-g-notnow .td-gn,.td-g-skip .td-gn,.td-g-wait .td-gn{background:var(--amber-soft);color:var(--amber)}
+.td-nlist{list-style:none;margin:0;padding:0;display:grid}
+.td-ni{display:grid;grid-template-columns:auto minmax(0,1fr) auto;gap:var(--sp-2);align-items:center;padding:6px 0;font-size:var(--fs-sm)}
+.td-ni>.bt,.td-ni-dot{align-self:start;margin-top:2px}
+.td-ni-dot{width:18px;height:18px;border-radius:5px;border:1.5px dashed var(--amber)}
+.td-ni-t{min-width:0;overflow-wrap:anywhere;grid-column:2/-1}
+a.td-ni-t{color:var(--ink)}
+/* the brand above each Needs you item (inline-block: the link underline stays on the item words) */
+.td-ni-b{display:inline-block;width:100%;font-size:var(--fs-xs);font-weight:600;color:var(--ink-2);line-height:1.3}
+.td-ni-post .td-ni-t{grid-column:2}
+.td-ni-post .btn{white-space:nowrap}
+/* R77: a post that can't go up now: two quiet buttons (See why, Skip) side by side, no primary one */
+.td-ni-btns{display:flex;flex-wrap:wrap;gap:var(--sp-1);justify-content:flex-end}
+.td-ni-blocked .td-ni-t{color:var(--ink-2)}
+.td-foot{border-top:1px solid var(--line);padding-top:var(--sp-3)}
+.td-mac{list-style:none;margin:0;padding:0;display:grid;gap:var(--sp-3)}
+.td-mac li{display:grid;gap:var(--sp-1)}
+.td-said:empty{display:none}
+.td-said{margin:0;color:var(--red);font-weight:600}
+
+/* the reminder sample: notification-shaped, labelled */
+.td-sample{display:grid;gap:6px}
+.td-notif{display:flex;gap:10px;align-items:flex-start;max-width:440px;padding:10px 12px;border-radius:18px;background:var(--s2);border:1px solid var(--line);
+  color:var(--ink);text-decoration:none;box-shadow:var(--shadow-1)}
+a.td-notif{transition:border-color var(--t-fast) var(--ease),transform var(--t-fast) var(--ease)}
+a.td-notif:hover{border-color:var(--line-hi);transform:translateY(-1px)}
+.td-notif-ic{flex:none;width:30px;height:30px;border-radius:8px;display:grid;place-items:center;color:#fff;font:700 13px/1 var(--display);
+  background:linear-gradient(145deg,var(--red-mark),#A10022)}
+.td-notif-tx{display:grid;gap:1px;min-width:0}
+.td-notif-tx>*{overflow-wrap:anywhere}
+.td-notif-app{color:var(--ink-3);font-weight:600}
+
+/* day states: quiet hours now, nothing planned, everything posted */
+.td-note{margin:0;padding:var(--sp-2) var(--sp-3);border-radius:var(--r-md);background:var(--s2);border:1px solid var(--line);color:var(--ink-2)}
+.td-quiet{background-image:repeating-linear-gradient(135deg,transparent 0 8px,var(--line) 8px 9px)}
+.td-done{background:var(--green-soft);border-color:color-mix(in srgb,var(--green) 30%,transparent);color:var(--ink)}
+
+/* the day, brand by brand: a stripe in the brand colour */
+.td-brand{display:grid;gap:var(--sp-2);padding:var(--sp-1) 0 var(--sp-1) var(--sp-3);border-left:4px solid var(--bc,var(--line-2));border-radius:2px}
+.td-brand+.td-brand{margin-top:var(--sp-2)}
+.td-bday{white-space:nowrap}
+.td-bh{display:flex;flex-wrap:wrap;align-items:center;gap:4px var(--sp-2);margin:0}
+.td-bn{font:700 var(--fs-md)/1.2 var(--display);color:var(--ink);text-decoration:none}
+.td-bn:hover{text-decoration:underline}
+.td-rows{list-style:none;margin:0;padding:0;display:grid}
+.td-row{display:grid;grid-template-columns:4.8em minmax(0,1fr) auto;gap:var(--sp-3);align-items:start;padding:var(--sp-2) 0;border-top:1px solid var(--line)}
+.td-row:first-child{border-top:0}
+.td-row:focus-visible{border-radius:var(--r-sm)}
+.td-time{font-weight:700;font-size:var(--fs-sm);line-height:20px;white-space:nowrap}
+.td-acct{min-height:20px}
+.td-btns{align-self:center}
+.td-main{display:grid;gap:2px;min-width:0}
+.td-acct{display:flex;align-items:center;gap:6px;min-width:0}
+.td-lbl{color:var(--ink-2);font-weight:600;min-width:0;overflow-wrap:break-word}
+.td-title{overflow-wrap:anywhere}
+.td-main>.xs{margin-top:2px}
+.td-btns{display:flex;gap:6px;flex-wrap:wrap;justify-content:flex-end}
+.td-st-ok{color:var(--green);font-weight:600;display:inline-flex;align-items:center;gap:5px}
+.td-tick{width:8px;height:8px;border-radius:50%;background:currentColor;flex:none}
+.td-s-posted .td-title,.td-s-by-hand .td-title,.td-s-skipped .td-title{color:var(--ink-2)}
+.td-s-skipped .td-title{text-decoration:line-through;text-decoration-color:var(--ink-3)}
+.td-s-pencil .td-time{color:var(--ink-2);font-weight:600}
+.td-hand-foot{display:none}
+.td-notes{list-style:none;margin:0;padding:0;display:grid;gap:2px}
+
+/* reveal once */
+.td-js .td-rv{opacity:0;transform:translateY(8px);transition:opacity var(--t-med) var(--ease),transform var(--t-med) var(--ease)}
+.td-js .td-rv.is-in{opacity:1;transform:none}
+@media (prefers-reduced-motion:reduce){.td-js .td-rv{opacity:1;transform:none;transition:none}a.td-notif{transition:none}a.td-notif:hover{transform:none}}
+
+@media (max-width:760px){
+  .td-bento>.td-col{grid-column:span 12}
+  .td-row{grid-template-columns:4.4em minmax(0,1fr)}
+  .td-btns{grid-column:2;justify-content:flex-start}
+  .td-ni-post{grid-template-columns:auto minmax(0,1fr)}
+  .td-ni-post .btn,.td-ni-btns{grid-column:2;justify-self:start}
+  .td-ni-btns .btn{grid-column:auto}
+  .td-notif{max-width:none}
+  /* R79: the phone header is the title and the date only; its two longer sentences move under the day (.td-hand-foot) */
+  .td-head .td-head-more{display:none}
+  .td-head p{margin-top:var(--sp-1)}
+  .td-hand-foot{display:grid;gap:var(--sp-2)}
+  .td-hand-foot p{margin:0;max-width:64ch}
+}
+/* ======================= end of section: Today ======================= */
+
+/* ======================= section: Calendar (builder "calendar", views/calendar.js) =======================
+ * Every class starts cal-. Rows are accounts (grouped by brand), the lane is his phone's day (24 hours). The grid scrolls sideways
+ * inside .cal-wrap, never the page; the row labels stay at its left edge. No motion on the grid. */
+.cal-page{gap:var(--sp-6)}
+.cal-intro{display:grid;gap:var(--sp-1);margin-top:calc(var(--sp-4) - var(--sp-6))}
+.cal-intro p{margin:0;max-width:72ch}
+.cal-seg{display:inline-flex;justify-self:start;flex-wrap:wrap;gap:2px;padding:3px;border-radius:var(--r-pill);background:var(--s1);border:1px solid var(--line);
+  -webkit-backdrop-filter:blur(var(--blur)) saturate(var(--sat));backdrop-filter:blur(var(--blur)) saturate(var(--sat))}
+.cal-seg-o{display:inline-flex;align-items:center;min-height:36px;padding:0 var(--sp-4);border-radius:var(--r-pill);font-size:var(--fs-sm);font-weight:600;color:var(--ink-2);text-decoration:none;white-space:nowrap}
+.cal-seg-o:hover{color:var(--ink);background:var(--s2)}
+.cal-seg-o[aria-current=true]{background:var(--red-btn);color:#fff}
+.cal-seg-o:focus-visible{box-shadow:var(--focus);outline:none}
+.cal-card{display:grid;gap:var(--sp-4);min-width:0}
+/* the grid scrolls both ways inside its wrapper (never the page sideways), so the hour row can stay on top while he scrolls down */
+.cal-wrap{overflow:auto;max-height:max(320px,calc(100dvh - var(--top-h) - 160px));overscroll-behavior-x:contain;border:1px solid var(--line);border-radius:var(--r-md);background:var(--solid-1)}
+.cal-wrap:focus{outline:none}
+.cal-grid{--lab-w:236px;display:grid;min-width:1420px;font-size:var(--fs-xs)}
+.cal-hrs,.cal-row{display:grid;grid-template-columns:var(--lab-w) minmax(0,1fr)}
+.cal-hrs{position:sticky;top:0;z-index:6;border-bottom:1px solid var(--line-2);color:var(--ink-3);font-weight:600;background:var(--solid-1)}
+.cal-hrs-pad{position:sticky;left:0;z-index:4;background:var(--solid-1);border-right:1px solid var(--line)}
+.cal-hrs-l{overflow:clip;display:grid;grid-template-columns:repeat(24,minmax(0,1fr))}
+.cal-hrs-l span{padding:6px 0 6px 4px;border-left:1px solid var(--line);white-space:nowrap;overflow:visible;font-variant-numeric:tabular-nums}
+.cal-hrs-l span.h-odd{color:transparent}
+.cal-brand+.cal-brand .cal-bh{border-top:1px solid var(--line-2)}
+.cal-bh{position:sticky;left:0;z-index:4;display:flex;align-items:center;gap:var(--sp-2);width:max-content;max-width:calc(100vw - 80px);padding:var(--sp-3) var(--sp-3) var(--sp-2);
+  font:700 var(--fs-md)/1.2 var(--display);background:var(--solid-1)}
+.cal-bh a{color:var(--ink);text-decoration:none}
+.cal-bh a:hover{text-decoration:underline}
+.cal-tag{height:20px;font-size:11px}
+.cal-row{border-top:1px solid var(--line)}
+.cal-lab{position:sticky;left:0;z-index:4;display:grid;gap:2px;align-content:center;min-width:0;padding:6px var(--sp-3) 6px 10px;
+  border-left:4px solid var(--bc);border-right:1px solid var(--line);background:var(--solid-1)}
+.cal-lab-t{display:flex;align-items:center;gap:6px;min-width:0;font-weight:600;font-size:var(--fs-sm);color:var(--ink)}
+.cal-lab-h{min-width:0;overflow-wrap:anywhere}
+.cal-lane{position:relative;min-height:52px;
+  background-image:linear-gradient(90deg,var(--line) 1px,transparent 1px);background-size:calc(100% / 24) 100%}
+.cal-quiet{position:absolute;top:0;bottom:0;left:0;width:var(--quiet);pointer-events:none;
+  background:repeating-linear-gradient(135deg,transparent 0 6px,var(--line-hi) 6px 7px),var(--s2)}
+/* the 2-hour gap: a grey band drawn from the ink colour, so it reads in light and dark */
+.cal-gapb{position:absolute;top:3px;bottom:3px;z-index:1;border-radius:6px;background:color-mix(in srgb,var(--ink) 12%,transparent);border:1px solid color-mix(in srgb,var(--ink) 28%,transparent);pointer-events:none}
+.cal-pill{position:absolute;top:7px;bottom:7px;z-index:2;display:inline-flex;flex-direction:column;align-items:flex-start;justify-content:center;gap:2px;min-width:64px;padding:0 7px;
+  border-radius:8px;border:1px solid transparent;background:var(--bc);color:var(--bi,var(--ink));font:700 11.5px/1 var(--body);white-space:nowrap;
+  font-variant-numeric:tabular-nums;cursor:pointer;box-shadow:0 1px 2px rgba(0,0,0,.18)}
+.cal-pt{font-weight:700}
+.cal-pb{font-weight:600;font-size:10.5px;opacity:.9}
+.cal-pill:focus-visible{outline:none;box-shadow:var(--focus);z-index:3}
+.cal-pill.can-move{cursor:grab;touch-action:none}
+.cal-pill.is-drag{cursor:grabbing;z-index:5;box-shadow:0 6px 16px -6px rgba(0,0,0,.5)}
+/* while dragging over a time that is not allowed: letting go there shows movePost's refusal */
+.cal-pill.is-drag.is-refuse{outline:2px dashed var(--red);outline-offset:2px;opacity:.7;cursor:not-allowed}
+/* R78: a time picked with the arrow keys and not moved to yet (Enter moves it, Escape puts it back): lifted, and dashed red when the
+ * time is not allowed (the sentence under the grid says why) */
+.cal-pill.is-pick{z-index:5;box-shadow:var(--focus),0 6px 16px -6px rgba(0,0,0,.5)}
+.cal-pill.is-pick.is-refuse{outline:2px dashed var(--red);outline-offset:2px;opacity:.75}
+/* R78: the key to the grid. On a phone the reading notes sit under the grid, so this short key sits right above it; on wider screens
+ * the notes are above the grid already and the key is not shown */
+.cal-leg{display:none;margin:0;padding:0;list-style:none;flex-wrap:wrap;gap:var(--sp-1) var(--sp-4);color:var(--ink-2)}
+.cal-leg li{display:inline-flex;align-items:center;gap:6px;min-width:0}
+.cal-leg i{flex:none;width:22px;height:14px;border-radius:4px}
+.cal-leg-q{background:repeating-linear-gradient(135deg,transparent 0 4px,var(--line-hi) 4px 5px),var(--s2);border:1px solid var(--line)}
+.cal-leg-g{background:color-mix(in srgb,var(--ink) 12%,transparent);border:1px solid color-mix(in srgb,var(--ink) 28%,transparent)}
+.cal-leg-f{border:1.5px dashed var(--line-hi);background:var(--solid-1)}
+.cal-leg-k{border:1.5px solid var(--amber);background:var(--solid-1)}
+.cal-pill.is-pencil{background:color-mix(in srgb,var(--bc) 14%,var(--solid-1));border:1.5px dashed var(--bc);color:var(--ink);box-shadow:none}
+.cal-pill.is-posted{background:color-mix(in srgb,var(--bc) 26%,var(--solid-1));border-color:var(--bc);color:var(--ink);box-shadow:none}
+.cal-pill.is-due,.cal-pill.is-missed,.cal-pill.is-quiet{background:var(--amber-soft);border:2px solid var(--amber);color:var(--ink)}
+.cal-pill.is-skipped,.cal-pill.is-held{background:var(--s2);border:1px dashed var(--line-hi);color:var(--ink-3);text-decoration:line-through;box-shadow:none}
+/* R80 (reviewers R80: a late "Free 11:00 PM" was squeezed to 49px and wrapped out of its box): one line, its own width, and fitEnd pulls
+ * it left from the grid's end the way post blocks are */
+.cal-free{position:absolute;top:8px;bottom:8px;z-index:1;display:grid;place-items:center;min-width:52px;padding:0 6px;border-radius:8px;white-space:nowrap;
+  border:1.5px dashed var(--line-hi);color:var(--ink-3);font-weight:600;background:var(--solid-1)}
+.cal-now{position:absolute;top:0;bottom:0;z-index:3;width:2px;margin-left:-1px;background:var(--red-mark);pointer-events:none}
+/* more posts than the day allows: marked, so it reads as needing him (calendarRows' words) */
+.cal-over{display:inline-flex;align-items:center;gap:5px;color:var(--amber);font-weight:700}
+.cal-over i{flex:none;width:15px;height:15px;border-radius:50%;display:grid;place-items:center;background:var(--amber);color:var(--solid-1);font:800 10px/1 var(--body);font-style:normal}
+.cal-row.is-over .cal-lab{background:linear-gradient(var(--amber-soft),var(--amber-soft)),var(--solid-1)}
+.cal-row.is-over .cal-lane{box-shadow:inset 0 0 0 1.5px color-mix(in srgb,var(--amber) 55%,transparent)}
+.cal-row.is-blocked .cal-lab{opacity:.75}
+.cal-row.is-blocked .cal-lane{background-color:var(--s2)}
+.cal-blocked{position:sticky;left:calc(var(--lab-w) + 8px);display:inline-block;margin:14px var(--sp-3);color:var(--ink-2);font-weight:600;
+  background:var(--solid-1);padding:2px 8px;border-radius:6px;border:1px solid var(--line);z-index:1}
+.cal-said{margin:0;color:var(--ink)}
+.cal-said:empty{display:none}
+.cal-said.is-bad{color:var(--red);font-weight:600}
+.cal-plan{display:flex;align-items:center;gap:var(--sp-3);flex-wrap:wrap}
+.cal-pv{margin:0;padding-left:1.1em;display:grid;gap:var(--sp-2);font-size:var(--fs-sm)}
+.cal-pv-l{margin:2px 0 0;padding-left:1.1em;color:var(--ink-2)}
+/* R76: the preview names an account with no time (grey) and a time the press would change or take away (amber, his own move named) */
+.cal-pv-l li+li{margin-top:2px}
+.cal-pv-no{color:var(--ink-3)}
+.cal-pv-ch{display:block;margin-top:1px;color:var(--amber);font-weight:600}
+
+/* phones: one account per block (its label above its lane); every third hour named */
+@media (max-width:760px){
+  .cal-card{padding:var(--sp-3);order:2}
+  /* the grid comes first on a phone; the reading notes follow it */
+  .cal-page>.page-head{order:0}
+  .cal-seg{order:1}
+  .cal-intro{order:3;margin-top:0;font-size:var(--fs-sm)}
+  .cal-leg{display:flex;flex-direction:column}
+  .cal-wrap{max-height:max(300px,calc(100dvh - var(--tab-h) - 272px - env(safe-area-inset-bottom)))}
+  .cal-seg{display:grid;grid-template-columns:1fr 1fr;border-radius:var(--r-lg);justify-self:stretch}
+  .cal-seg-o{justify-content:center;padding:0 var(--sp-2);font-size:var(--fs-xs);white-space:normal;text-align:center;line-height:1.2}
+  .cal-grid{--lab-w:0px;min-width:1180px}
+  .cal-hrs,.cal-row{grid-template-columns:minmax(0,1fr)}
+  .cal-hrs-pad{display:none}
+  .cal-hrs-l span.h-odd{color:var(--ink-3)}
+  .cal-hrs-l span.h-n3{color:transparent}
+  .cal-lab{justify-self:start;width:max-content;max-width:calc(100vw - 64px);border-right:0;padding:8px 10px 4px}
+  .cal-lab-h{white-space:normal;overflow-wrap:anywhere}
+  .cal-blocked{left:8px}
+}
+/* ======================= end of section: Calendar ======================= */
+
+/* ======================= section: the phone hand-off card (builder "handoff", views/handoff.js) =======================
+ * #/handoff/<postId>. The workspace's own tokens and components (card, btn, input, chip, ap-logo). The brand colour only on the band,
+ * its text in schedule.inkOn's colour (--bi). Glass only on buttons and bars: the card is solid here. No motion beyond the shared
+ * button press. */
+.ho-page{max-width:560px;gap:var(--sp-4)}
+.ho-card{padding:0;overflow:hidden;display:flex;flex-direction:column;background:var(--s0);-webkit-backdrop-filter:none;backdrop-filter:none;
+  min-height:calc(100dvh - var(--top-h) - var(--sp-8) - var(--sp-12))}
+.ho-band{background:var(--bc);color:var(--bi);padding:var(--sp-5) var(--sp-5) var(--sp-6);display:grid;gap:var(--sp-2);container-type:inline-size}
+.ho-head{display:flex;align-items:center;gap:var(--sp-2);font-weight:600;overflow-wrap:anywhere}
+.ho-head .ap-logo{box-shadow:0 0 0 2px color-mix(in srgb,var(--bi) 40%,transparent)}
+.ho-handle{font:800 clamp(28px,7vw,36px)/1.08 var(--display);letter-spacing:-.01em;overflow-wrap:anywhere}
+/* R76: the handle stays on one line whenever it can: it shrinks to fit the band (--hn = its length in characters; Bricolage 800 as rendered
+ * averages up to .58em a character on the demo's handles (R77: .56 let "@untoldgames.example" wrap at 375px), .62 leaves room), never below 22px. Only a handle too long even at 22px wraps, at its dots or underscores. */
+@supports (width:1cqi){.ho-handle{font-size:clamp(22px,min(calc(100cqi / (var(--hn,16) * .62)),max(28px,7vw)),36px)}}
+.ho-main{padding:var(--sp-5);display:grid;grid-template-columns:minmax(0,1fr);gap:var(--sp-4);align-content:start;flex:1;min-width:0}
+.ho-top{display:flex;flex-wrap:wrap;gap:var(--sp-2);min-width:0}
+.ho-top .chip{height:auto;min-height:24px;padding-block:3px;white-space:normal;line-height:1.3}
+.ho-title{font:700 var(--fs-xl)/1.2 var(--display);overflow-wrap:anywhere}
+.ho-title:focus{outline:none}
+.ho-steps{list-style:none;margin:0;padding:0;display:grid}
+.ho-step{display:grid;grid-template-columns:28px minmax(0,1fr);gap:var(--sp-3);padding:var(--sp-4) 0;border-top:1px solid var(--line)}
+.ho-n{width:28px;height:28px;border-radius:50%;display:grid;place-items:center;background:var(--s3);color:var(--ink);font:700 var(--fs-sm)/1 var(--body)}
+.ho-body{display:grid;gap:var(--sp-2);min-width:0}
+.ho-h2{font-size:var(--fs-md);font-weight:700}
+.ho-answers{display:grid;gap:var(--sp-2)}
+.ho-ans{justify-content:flex-start;text-align:left;min-height:44px;height:auto;padding-block:var(--sp-2);overflow-wrap:anywhere}
+.ho-ans.is-on{border-color:var(--green);box-shadow:inset 0 0 0 1px var(--green)}
+.ho-status:empty{display:none}
+.ho-status.is-bad{color:var(--red);font-weight:600}
+/* R79: "Copied …" is shown, not only announced: a plain line with a green mark, the same in light and dark */
+.ho-status.is-ok{color:var(--ink);font-weight:600;display:flex;align-items:center;gap:var(--sp-2)}
+.ho-status.is-ok::before{content:"";flex:none;width:8px;height:8px;border-radius:50%;background:var(--green)}
+.ho-cap{display:grid;gap:var(--sp-1)}
+.ho-lab{font-weight:600}
+.ho-ta{min-height:0;padding:var(--sp-2) var(--sp-3);resize:vertical;line-height:1.45;font:inherit;font-size:var(--fs-sm)}
+.ho-ai{margin:0;padding:8px 10px;border-radius:var(--r-sm,8px);border:1px solid var(--amber);background:var(--amber-soft);color:var(--ink)}
+.ho-remind{padding-left:1.2em;display:grid;gap:2px;color:var(--ink-2)}
+.ho-confirm{display:grid;gap:var(--sp-2);padding:var(--sp-3);border-radius:var(--r-md);background:var(--amber-soft);border:1px solid color-mix(in srgb,var(--amber) 35%,transparent)}
+.ho-skip{border-top:1px solid var(--line);padding-top:var(--sp-3)}
+.ho-card.ho-refuse{padding:var(--sp-6);gap:var(--sp-4);display:grid;align-content:start;min-height:0}
+.ho-link{overflow-wrap:anywhere;user-select:all;-webkit-user-select:all}
+.ho-what{font-weight:600;color:var(--ink-2);overflow-wrap:anywhere}
+.ho-posted{display:grid;gap:2px;padding:var(--sp-3);border-radius:var(--r-md);background:var(--s2);border:1px solid var(--line);min-width:0}
+.ho-card.ho-done{min-height:0}
+.ho-done .ho-main{gap:var(--sp-3)}
+.ho-mac{display:grid;gap:var(--sp-2);padding:var(--sp-4);border-radius:var(--r-md);background:var(--s2);border:1px solid var(--line)}
+@media (max-width:1023px){
+  .ho-page{max-width:none}
+  .ho-card{min-height:calc(100dvh - 56px - var(--tab-h) - var(--sp-5) - var(--sp-8) - env(safe-area-inset-bottom))}
+  .ho-band,.ho-main{padding-inline:var(--sp-4)}
+}
+/* ======================= end of section: the phone hand-off card ======================= */
+/* R76: a post opened before its time: the question before any step */
+.ho-early{display:grid;grid-template-columns:minmax(0,1fr);min-width:0;gap:var(--sp-3);padding:var(--sp-4);border-radius:var(--r-md);background:var(--amber-soft);border:1px solid color-mix(in srgb,var(--amber) 35%,transparent)}
+/* R80 (reviewers R79: on a 375px phone the held card cut its sentence and its Move button's label): the text and the buttons wrap */
+.ho-early .chips{min-width:0;flex-wrap:wrap}
+.ho-early .chips .btn{white-space:normal;height:auto;min-height:44px;padding-block:var(--sp-2);text-align:left;max-width:100%;line-height:1.3}
+/* R80: a free time kept for a missed or over post (Calendar) */
+.cal-free.is-kept{border-style:solid;border-color:var(--amber);color:var(--ink)}
+.ho-early-q{font-weight:600;color:var(--ink);overflow-wrap:anywhere}
+.ho-early-ok{color:var(--ink-2);padding:var(--sp-2) var(--sp-3);border-radius:var(--r-md);background:var(--s2);border:1px solid var(--line)}
+.cal-pill.is-pencil.is-quiet{border-style:dashed}
+/* R87: the key's suggested times: dashed in a brand colour (here Tubeline's red, as an example), and dashed amber when approving the
+ * video uses another time or none (the same look as .cal-pill.is-pencil and .cal-pill.is-pencil.is-quiet) */
+.cal-leg-s{border:1.5px dashed var(--red);background:color-mix(in srgb,var(--red) 14%,var(--solid-1))}
+.cal-leg-so{border:2px dashed var(--amber);background:var(--amber-soft)}

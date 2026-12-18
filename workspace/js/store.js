@@ -6,7 +6,8 @@
  */
 import { migrate, workspace, auditEvent, channelProfile, providerConnection, CONN, MODE, SETUP_FIELDS, research as researchRec, idea as ideaRec, ideaBatch, video as videoRec, variant as variantRec, stageState, scene as sceneRec, claim as claimRec, costLine, preflightFinding, feedback as feedbackRec, STAGES, DEPENDS, JOB, SEVERITY, publishJob as publishJobRec, reviewItem as reviewItemRec, automation as automationRec, analyticsSnapshot as snapRec, experiment as experimentRec, liveState as liveRec, metaEdit as metaEditRec, LIVE_PROBLEMS, PUB_OPEN, PUB_MOVING, PUB_ACTIONS, PLATFORMS, PLATFORM_NAMES, shortsPlan as shortsPlanRec, money as moneyRec, moneyCheck as moneyCheckRec, videoMoney, MONEY_KINDS, SHORTS_STEP_ID, setDemoExperimentRule, applyDemoExperimentRule, fileMade, FILE_SOUND, takeSound, soundOfFile, canSaveFile, DEMO_FILE_WORDS, brand as brandRec, account as accountRec, personalAccount as personalRec, approval as approvalRec, brandPost as postRec, captionSet, ACCOUNT_PLATFORMS, normHandle, handleProblem, hhmm, YOU_MARKED, aAn } from './contracts.js';
 import * as B from './brands.js';
-import { demoWorkspace } from './fixtures.js';
+import * as S from './schedule.js';
+import { demoWorkspace, rollDemoDay } from './fixtures.js';
 
 const KEY = 'tl-workspace-v1', LEGACY = 'autopilot-v1';
 let doc = null, adapter = null, saving = 0;
@@ -59,8 +60,23 @@ export async function load({ mode = MODE.DEMO, liveAdapter = null } = {}) {
     const local = readJSON(KEY);
     doc = local ? migrate(local, legacy) : freshDemo(legacy);
     doc.mode = MODE.DEMO;
+    /* Wave 9: the demo's example posts are always for the current day (fixtures.rollDemoDay; posts he changed stay as they are) */
+    if (rollDemoDay(doc, Date.now())) writeJSON(KEY, doc);
   }
+  /* R80: a post marked as posted is shown at the moment he marked it, never at a time still to come (markPosted does this since R76;
+   * a document saved before then may hold one at its planned time: it is put right once, here, never while a page draws) */
+  if (postedAtNow(doc) && !adapter) writeJSON(KEY, doc);
   emit('load'); return doc;
+}
+/** R80: posts marked as posted whose time is later than the moment he marked them get that moment (the planned time kept in movedFrom).
+ *  Returns how many were put right. */
+export function postedAtNow(w) {
+  let n = 0;
+  for (const p of w?.posts || []) {
+    if ((p.state !== 'posted' && p.state !== 'by-hand') || !p.postedAt) continue;
+    if (Date.parse(p.at) > Date.parse(p.postedAt) + 60e3) { p.movedFrom = p.movedFrom || p.at; p.at = p.postedAt; n++; }
+  }
+  return n;
 }
 export const get = () => doc;
 export function subscribe(fn) { subs.add(fn); return () => subs.delete(fn); }
@@ -742,7 +758,7 @@ export const ACTIONS = {
     const planned = B.plannedPostsOf(doc, a), n = planned.length;
     if (n && !cancelPlanned) return `${B.accountLabel(doc, a)} has ${n === 1 ? 'a planned post' : `${n} planned posts`}. Removing it cancels ${n === 1 ? 'it' : 'them'} too: confirm that first.`;
     const b = B.brandById(doc, a.brandId), gone = new Set(planned.map(p => p.id));
-    for (let i = doc.posts.length - 1; i >= 0; i--) if (gone.has(doc.posts[i].id)) doc.posts.splice(i, 1);
+    for (let i = doc.posts.length - 1; i >= 0; i--) if (gone.has(doc.posts[i].id) || (doc.posts[i].accountId === a.id && doc.posts[i].state === 'pencil')) doc.posts.splice(i, 1);
     doc.accounts.splice(doc.accounts.indexOf(a), 1);
     bAudit(actor, 'account.remove', a.id, w.done.replace(/\.$/, ''), b ? `#/b/${b.slug}` : '#/brands'); commit('brands'); return '';
   },
@@ -750,7 +766,7 @@ export const ACTIONS = {
   lockSlots(id, times, actor = 'owner') {
     const a = B.accountById(doc, id); if (!a) return 'That account is no longer in the workspace.';
     if (a.slots.lockedAt) return 'These times are already fixed.';
-    const t = times == null ? B.slotsOf(a).times : times, why = B.slotsProblem(a, t); if (why) return why;
+    const t = times == null ? B.slotsOf(a).times : times, why = B.slotsProblem(a, t, doc); if (why) return why;
     const today = new Date().toISOString().slice(0, 10);
     a.slots = { times: [...new Set(t.map(hhmm))].sort(), suggestedAt: a.slots.suggestedAt || today, lockedAt: today };
     bAudit(actor, 'account.slots', a.id, `Fixed the post times of ${B.handleWords(a)}: ${a.slots.times.join(', ')} (${B.tzWords(B.brandById(doc, a.brandId)?.timeZone)})`, link(a)); commit('brands'); return '';
@@ -789,7 +805,8 @@ export const ACTIONS = {
   rejectFinished(finishedId, actor = 'owner') {
     const i = doc.finished.findIndex(x => x.id === finishedId); if (i < 0) return 'That video is no longer waiting.';
     const f = doc.finished[i]; if (f.state !== 'waiting') return 'This video is approved, so it can’t be rejected here.';
-    doc.finished.splice(i, 1); bAudit(actor, 'finished.reject', f.id, `Rejected and removed “${f.title}”`, '#/brands'); commit('brands'); return '';
+    doc.finished.splice(i, 1); doc.posts = doc.posts.filter(p => !(p.state === 'pencil' && p.finishedId === f.id));   /* Wave 9: its suggested times go too */
+    bAudit(actor, 'finished.reject', f.id, `Rejected and removed “${f.title}”`, '#/brands'); commit('brands'); return '';
   },
   /** Approve a finished video for its brand's accounts. {accountIds, text}: text must be the confirmation's exact words
    *  (brands.approvalWords). Refuses an account of another brand, a personal or paused account, a failing safety check. Plans one
@@ -802,18 +819,173 @@ export const ACTIONS = {
     for (const id of ids) {
       const a = B.accountById(doc, id); if (!a) return 'One of the accounts is no longer in the workspace.';
       if (a.brandId !== b.id) return `${B.accountLabel(doc, a)} belongs to ${B.brandById(doc, a.brandId)?.name || 'another brand'}. A video goes only to its own brand’s accounts.`;
-      if (B.isPersonalClash(doc, a)) return `${B.accountLabel(doc, a)}: paused and never posted to. ${B.PERSONAL_RESUME}`;
+      if (B.isPersonalClash(doc, a)) return `${B.accountLabel(doc, a)}: paused, and Tubeline plans and posts nothing for it now. ${B.PERSONAL_RESUME}`;
       if (a.paused) return `${B.handleWords(a)} is paused. Untick it or start it again first.`;
     }
     const check = B.safetyCheck(b, f, f.captions, { doc, accountIds: ids });
     if (!check.ok) return 'The safety check has not passed yet: ' + (check.lines.find(l => !l.ok)?.words || '') + '.';
     const targets = B.approveTargets(doc, f).filter(t => t.account && ids.includes(t.account.id));
-    if (targets.some(t => t.state !== 'ready')) return `${B.handleWords(targets.find(t => t.state !== 'ready').account)} has no free time in the next 3 days.`;
+    if (targets.some(t => t.state !== 'ready')) return `${B.handleWords(targets.find(t => t.state !== 'ready').account)} has no free post time in the next 3 days.`;
     const words = B.approvalWords(doc, f, targets); if (!text || text !== words) return 'The times changed. Look at the confirmation again.';
     const ap = approvalRec({ ownerId: doc.ownerId, videoId: f.id, brandId: b.id, accountIds: ids, captions: f.captions, when: targets.map(t => ({ accountId: t.account.id, at: t.at })), text: words, checks: check.lines.map(l => ({ id: l.id, ok: l.ok })), actor: 'owner', demo: doc.mode === MODE.DEMO });
     doc.approvals.push(ap); f.state = 'approved'; f.approvalId = ap.id;
-    for (const t of targets) doc.posts.push(postRec({ ownerId: doc.ownerId, accountId: t.account.id, brandId: b.id, finishedId: f.id, title: f.title, at: t.at, state: 'planned', demo: doc.mode === MODE.DEMO }));
-    bAudit(actor, 'finished.approve', f.id, words, `#/b/${b.slug}`); commit('brands'); return '';
+    /* Wave 9: a time Plan the next 3 days kept for this video becomes its planned post; each post keeps its platform's approved caption */
+    const capOf = (pf) => pf === 'youtube' ? { title: f.captions.youtube.title, text: f.captions.youtube.description } : { title: '', text: f.captions[pf] };
+    doc.posts = doc.posts.filter(p => !(p.state === 'pencil' && p.finishedId === f.id));
+    for (const t of targets) doc.posts.push(postRec({ ownerId: doc.ownerId, accountId: t.account.id, brandId: b.id, finishedId: f.id, title: f.title, at: t.at, state: 'planned', caption: capOf(t.account.platform), demo: doc.mode === MODE.DEMO }));
+    /* R82: the times now carry his time in brackets, so the words can pass the activity line's 400 characters: the full words are in the approval, the activity line is cut before its (demo) mark */
+    bAudit(actor, 'finished.approve', f.id, words.length > 390 ? `${words.slice(0, 389)}…` : words, `#/b/${b.slug}`); commit('brands'); return '';
+  },
+
+  /* ---- Wave 9 (docs/WAVE9-BRIEF.md): plan and post by hand. Each returns '' or one plain sentence saying why not (nothing changes
+   * then). schedule.js decides every fact these check. Nothing is posted, uploaded or fetched: he posts by hand. ---- */
+  /** His posts for each weekday (7 numbers, Monday first), or null for his number every day. */
+  setWeekdayPattern(id, pattern, actor = 'owner') {
+    const a = B.accountById(doc, id); if (!a) return 'That account is no longer in the workspace.';
+    if (B.isPersonalClash(doc, a)) return B.PERSONAL_RESUME;
+    const why = S.patternProblem(a, pattern); if (why) return why;
+    const next = pattern == null ? null : pattern.map(Number);
+    if (JSON.stringify(next) === JSON.stringify(a.pattern)) return '';
+    a.pattern = next;
+    bAudit(actor, 'account.pattern', a.id, `Set the weekday pattern of ${B.handleWords(a)}: ${S.weekdayPattern(a).words}`, link(a)); commit('brands'); return '';
+  },
+  /** Accept (fix) an account's post times, or change times he fixed before (they stay fixed until he changes them again). Posts
+   *  already planned keep their times. times: ['HH:MM'] (brand time); omitted = the suggested ones. */
+  acceptSlots(id, times, actor = 'owner') {
+    const a = B.accountById(doc, id); if (!a) return 'That account is no longer in the workspace.';
+    if (B.isPersonalClash(doc, a)) return B.PERSONAL_RESUME;
+    const t = times == null ? B.slotsOf(a).times : times, why = B.slotsProblem(a, t, doc); if (why) return why;
+    const next = [...new Set(t.map(hhmm))].sort();
+    if (a.slots.lockedAt && JSON.stringify(next) === JSON.stringify(a.slots.times)) return '';
+    if (Array.isArray(a.pattern) && Math.max(...a.pattern) > next.length) return `Your weekday pattern asks for ${Math.max(...a.pattern)} posts on a day, so keep at least ${Math.max(...a.pattern)} times, or lower the pattern first.`;
+    const today = new Date().toISOString().slice(0, 10), was = a.slots.lockedAt;
+    a.slots = { times: next, suggestedAt: a.slots.suggestedAt || today, lockedAt: today };
+    bAudit(actor, 'account.slots', a.id, `${was ? 'Changed' : 'Fixed'} the post times of ${B.handleWords(a)}: ${next.map(B.hmWords).join(', ')} (${B.tzWords(B.brandById(doc, a.brandId)?.timeZone)})`, link(a)); commit('brands'); return '';
+  },
+  /** Plan the next 3 days: suggested times (pencils) for every video waiting for his approval, worked out again (schedule.planNextDays).
+   *  Nothing is approved or posted; each video still needs his approval. */
+  planNextDays(actor = 'owner') {
+    const plan = S.planNextDays(doc, Date.now()); if (plan.refuse) return plan.refuse;
+    doc.posts = doc.posts.filter(p => p.state !== 'pencil');
+    for (const p of plan.pencils) doc.posts.push(postRec({ ...p, ownerId: doc.ownerId, demo: doc.mode === MODE.DEMO }));
+    bAudit(actor, 'plan.next3', 'posts', plan.words, '#/calendar'); commit('posts'); return '';
+  },
+  /** Move a planned (or suggested) post along its own row to an allowed time (schedule.moveProblem). */
+  movePost(postId, at, actor = 'owner') {
+    const p = doc.posts.find(x => x.id === postId), why = S.moveProblem(doc, p, at, Date.now()); if (why) return why;
+    if (p.at === new Date(at).toISOString()) return '';
+    const a = B.accountById(doc, p.accountId), b = B.brandById(doc, a.brandId), was = p.at;
+    p.movedFrom = p.movedFrom || was; p.at = new Date(at).toISOString(); p.byOwnerAt = new Date().toISOString(); p.movedWhy = ''; p.movedTz = '';   /* R80: he picked this time himself */
+    bAudit(actor, 'post.move', p.id, `Moved “${p.title}” on ${B.accountLabel(doc, a)} from ${B.clockWords(was, b.timeZone)} to ${B.clockWords(p.at, b.timeZone)} (${B.tzWords(b.timeZone)})`, '#/calendar'); commit('posts'); return '';
+  },
+  /** His answer on the hand-off card: 'brand' (the brand handle is shown at the top: the caption shows), 'personal' (stops him; nothing
+   *  is recorded) or 'other' (switch first; nothing recorded). */
+  answerHandoff(postId, answer, actor = 'owner') {
+    const p = doc.posts.find(x => x.id === postId); if (!p) return 'That post is no longer planned.';
+    const h = S.handoffSteps(doc, postId, Date.now()); if (!h.ok) return h.refuse;
+    if (h.hold) return h.holdWords;
+    if (answer !== 'brand') return S.handoffAnswerWords(doc, p, answer === 'personal' ? 'personal' : 'other');
+    if (p.handoffAt) return '';
+    p.handoffAt = new Date().toISOString(); p.byOwnerAt = p.handoffAt; commit('posts'); return '';
+  },
+  /** R76: he chose to post a post before its time ("Post it now anyway?" on the hand-off card). Refused when posting it now would
+   *  break today's number or the 2-hour gap (schedule.earlyPost). Nothing moves yet: markPosted records it at the moment he marks it. */
+  postEarly(postId, actor = 'owner') {
+    const p = doc.posts.find(x => x.id === postId); if (!p) return 'That post is no longer planned.';
+    const h = S.handoffSteps(doc, postId, Date.now()); if (!h.ok) return h.refuse;
+    if (!h.early) return '';
+    if (h.early.problem) return h.early.problem;
+    if (p.earlyAt) return '';
+    p.earlyAt = new Date().toISOString(); p.byOwnerAt = p.earlyAt; commit('posts'); return '';
+  },
+  /** He posted it by hand: the link is checked (schedule.checkPostLink). A link of a personal-list handle, another account or another
+   *  platform is refused and never recorded. A link with no handle needs confirm: true (he confirmed the account). */
+  markPosted(postId, linkText, { confirm = false } = {}, actor = 'owner') {
+    const p = doc.posts.find(x => x.id === postId); if (!p) return 'That post is no longer planned.';
+    const a = B.accountById(doc, p.accountId), st = B.postStateIn(doc, p, Date.now());
+    if (!a) return 'That account is no longer in the workspace.';
+    if (B.isPersonalClash(doc, a)) return `This account is on your personal list, so nothing is ever posted to it. ${B.PERSONAL_RESUME}`;
+    if (a.paused) return `${B.handleWords(a)} is paused, so this post is held. Start the account again first.`;
+    if (!['planned', 'due', 'missed'].includes(st)) return st === 'posted' || st === 'by-hand' ? 'This post is already marked as posted.' : st === 'skipped' ? 'You skipped this post.' : 'This is only a suggested time. Approve the video first.';
+    /* R76: before its time it needs his "Post it now anyway" and must fit today's number and the gap; it is then recorded at the
+     * moment he marks it (today's row and count everywhere), never at a time that has not happened yet */
+    const early = st === 'planned' ? S.earlyPost(doc, p, Date.now()) : null;
+    if (early && !early.accepted) return early.words;
+    if (early?.problem) return early.problem;
+    /* R77: a late one (due or missed, from today or an earlier day) is checked the same way against now: today's number and the gap */
+    const late = st === 'planned' ? null : S.latePost(doc, p, Date.now());
+    if (late?.problem) return late.problem;
+    const c = S.checkPostLink(doc, p, linkText);
+    if (!c.ok && !(c.kind === 'no-handle' && confirm)) return c.words;
+    p.state = 'posted'; p.link = c.canonical; p.linkCheck = c.kind === 'match' ? 'handle' : 'confirmed'; p.postedAt = new Date().toISOString(); p.byOwnerAt = p.postedAt;
+    /* R76/R77: early, due or missed, it is recorded at the moment he marked it (today's row and count on every screen); the time it
+     * was planned for is kept in movedFrom. No screen shows it at a time it did not go up. */
+    if (p.at !== p.postedAt) { p.movedFrom = p.movedFrom || p.at; p.at = p.postedAt; }
+    bAudit(actor, 'post.posted', p.id, `Marked “${p.title}” as posted on ${B.handleWords(a)} (${p.linkCheck === 'handle' ? 'the link shows the account' : 'you confirmed the account'})`, `#/handoff/${p.id}`); commit('posts'); return '';
+  },
+  /** He chose not to post it (a due, missed or planned post). It is never moved to another account. */
+  skipPost(postId, actor = 'owner') {
+    const p = doc.posts.find(x => x.id === postId); if (!p) return 'That post is no longer planned.';
+    const st = B.postStateIn(doc, p, Date.now());
+    if (st === 'skipped') return '';
+    if (st === 'posted' || st === 'by-hand') return 'This post is already marked as posted.';
+    if (st === 'pencil' || st === 'lapsed') return 'This is only a suggested time. It changes when you plan again or approve the video.';
+    const a = B.accountById(doc, p.accountId);
+    p.state = 'skipped'; p.skippedAt = new Date().toISOString(); p.byOwnerAt = p.skippedAt;
+    bAudit(actor, 'post.skip', p.id, `Skipped “${p.title}” on ${a ? B.accountLabel(doc, a) : 'its account'}. It was not moved to another account`, '#/today'); commit('posts'); return '';
+  },
+  /** He deleted a posted video's file from this computer (schedule.macCopyState said which one), or, R80, Tubeline deleted it in the
+   *  iCloud Drive folder he picked in Chrome (actor 'tubeline', Live only: js/icloud.js; never in the demo, which has no files). */
+  forgetMacCopy(finishedId, actor = 'owner') {
+    const m = S.macCopyState(doc, finishedId);
+    if (m.state === 'done') return '';
+    if (m.state !== 'offer' && m.state !== 'auto') return m.words;
+    /* R80: Tubeline records a deletion of its own only in the folder it saved the file to ('auto'), and says it was Tubeline, never him */
+    if (actor === 'tubeline' && m.state !== 'auto') return m.words;
+    const f = fin(finishedId), by = actor === 'tubeline' ? 'tubeline' : 'owner'; f.macCopy = { ...(f.macCopy || {}), deletedAt: new Date().toISOString(), by };
+    bAudit(by === 'tubeline' ? 'system' : actor, 'finished.maccopy', f.id, by === 'tubeline' ? `Tubeline deleted ${m.file} from ${m.where} after it was posted on every account you did not skip: gone from this Mac and from your iPhone (in Recently Deleted for 30 days)` : `You deleted ${m.file} from this computer`, '#/today'); commit('brands'); return '';
+  },
+  /** R80: Tubeline saved a finished video's file into his iCloud Drive folder (js/icloud.js saveFinished, Live only): where it put it, so
+   *  only that file, at that place, is ever deleted by Tubeline later (schedule.macCopyState 'auto'). Never in the demo. */
+  recordPhoneSave(finishedId, parts, name, actor = 'system') {
+    if (doc.mode === MODE.DEMO) return S.phoneFolder(doc).lines[0];   /* R85: the demo sentence only */
+    const f = fin(finishedId); if (!f) return 'That video is no longer in the workspace.';
+    const ps = (Array.isArray(parts) ? parts : []).map(x => String(x || '').trim().slice(0, 120)).filter(Boolean).slice(0, 6), n = String(name || '').trim().slice(0, 160);
+    if (!ps.length || !n) return 'Nothing was saved.';
+    f.macCopy = { ...(f.macCopy || {}), saved: { parts: ps, name: n, at: new Date().toISOString() } };
+    bAudit(actor, 'finished.saved', f.id, `Saved ${n} into the iCloud Drive folder ${ps.join(' › ')}`, '#/today'); commit('brands'); return '';
+  },
+  /** R80: the iCloud Drive folder he picked in Chrome for the finished videos (Live only; the folder's handle stays in this browser,
+   *  js/icloud.js). name '' forgets it. The demo has no files, so no folder can be picked there. */
+  setPhoneFolder(name, actor = 'owner') {
+    if (doc.mode === MODE.DEMO) return S.phoneFolder(doc).lines[0];   /* R85: the demo sentence only */
+    const n = String(name || '').trim().slice(0, 120);
+    if (!n) { if (!doc.schedule.folder) return ''; doc.schedule.folder = null; bAudit(actor, 'schedule.folder', 'schedule', 'Forgot the iCloud Drive folder', '#/settings/accounts'); commit('brands'); return ''; }
+    doc.schedule.folder = { name: n, at: new Date().toISOString() };
+    bAudit(actor, 'schedule.folder', 'schedule', `Picked the iCloud Drive folder ${n}`, '#/settings/accounts'); commit('brands'); return '';
+  },
+  /** R80 (owner, 13 Dec 2026): move a post to the one time Tubeline offers it (schedule.rescueMoves): a missed post to the next free
+   *  time, a post over its day's number to a free day, a post in his quiet hours to the allowed time quietFix names. Only from his
+   *  press (nothing moves by itself), and every screen then says where it came from (movedFrom, movedWhy). */
+  moveToOffered(postId, actor = 'owner') {
+    const p = doc.posts.find(x => x.id === postId); if (!p) return 'That post is no longer planned.';
+    const now = Date.now(), o = S.rescueMoves(doc, now).get(p.id), a = B.accountById(doc, p.accountId), b = B.brandById(doc, a?.brandId);
+    if (!a || !b) return 'That account is no longer in the workspace.';
+    if (!B.canPost(doc, a)) return a.paused ? `${B.handleWords(a)} is paused, so this post is held. Start the account again first.` : `This account is on your personal list, so nothing is ever posted to it. ${B.PERSONAL_RESUME}`;
+    if (!o) { const st = B.postStateIn(doc, p, now); return st === 'missed' || S.overOf(doc, p, now) ? `No post time on ${B.accountLabel(doc, a)} is free in the next 3 days. Skip it instead.${(w => w ? ` ${w}` : '')(S.noFreeWhy(doc, a, now, p.id))}` : 'This post does not need moving.'; }
+    if (o.kind === 'quiet') { const why = S.moveProblem(doc, p, o.at, now); if (why) return why; }
+    const was = p.at;
+    /* R86 (reviewers R86: after a missed post was moved, then moved again out of his quiet hours, it said "Moved from <the missed time>:
+     * it was in your quiet hours"): the place and the reason are of the same move, this one */
+    p.movedFrom = was; p.at = new Date(o.at).toISOString(); p.movedWhy = o.kind === 'quiet-next' ? 'quiet' : o.kind; p.movedTz = doc.schedule?.phoneTz || ''; p.byOwnerAt = new Date().toISOString(); p.handoffAt = null; delete p.earlyAt;
+    const why = { missed: 'missed: the next free time', over: 'over its day’s number: a free day', quiet: 'in your quiet hours: the allowed time', 'quiet-next': 'in your quiet hours, no time left on its day: the next free time' }[o.kind];
+    bAudit(actor, 'post.move', p.id, `Moved “${p.title}” on ${B.accountLabel(doc, a)} from ${B.whenWords(was, b.timeZone)} to ${B.whenWords(p.at, b.timeZone)} (${B.tzWords(b.timeZone)}; ${why})`, '#/today'); commit('posts'); return '';
+  },
+  /** The time zone of HIS phone's clock (quiet hours follow it). */
+  setPhoneClock(tz, actor = 'owner') {
+    if (!validTz(tz)) return 'That time zone is not one Tubeline knows. Pick one from the list.';
+    if (doc.schedule.phoneTz === tz) return '';
+    doc.schedule.phoneTz = tz; bAudit(actor, 'schedule.phone', 'schedule', `Your phone’s clock is ${B.tzWords(tz)}: quiet hours follow it`, '#/settings/accounts'); commit('brands'); return '';
   }
 };
 const fin = (id) => doc.finished.find(x => x.id === id);
@@ -950,7 +1122,7 @@ export async function selfCheck() {
     const t11 = C.variant({ id: 'var_m1', label: 'A', version: 3, scenes: [{ id: 'sc1', text: 'One.', dur: 4 }] }), v11 = C.video({ id: 'vid_m1', title: 'Migration check', variants: [t11], demo: false });
     const d11 = JSON.parse(JSON.stringify({ ...C.workspace({ videos: [v11] }), schema: 11 })); for (const v of d11.videos) for (const t of v.variants) delete t.file;
     const d12 = C.migrate(JSON.parse(JSON.stringify(d11))), strip = (d) => { const c = JSON.parse(JSON.stringify(d)); delete c.schema; for (const v of c.videos) for (const t of v.variants) delete t.file; return JSON.stringify(c); };
-    const strip13 = (d) => { const c = JSON.parse(strip(d)); for (const v of c.videos) { delete v.brandId; delete v.source; for (const t of v.variants) delete t.sound; } for (const k of ['ownerId', 'brands', 'accounts', 'personalAccounts', 'finished', 'approvals', 'posts']) delete c[k]; return JSON.stringify(c); };   // Wave 8 adds brands (schema 14)
+    const strip13 = (d) => { const c = JSON.parse(strip(d)); for (const v of c.videos) { delete v.brandId; delete v.source; for (const t of v.variants) delete t.sound; } for (const k of ['ownerId', 'brands', 'accounts', 'personalAccounts', 'finished', 'approvals', 'posts', 'schedule', 'demoDay', 'demoAt']) delete c[k]; return JSON.stringify(c); };   // Wave 8 adds brands (schema 14); Wave 9 the schedule and demoDay (schema 15)
     ok(d12.schema === C.SCHEMA && d12.videos[0].variants[0].file === null && d12.videos[0].variants[0].sound === null && strip13(d12) === strip13(d11), 'Wave 7: migration 11 -> 12 (-> 13) adds file: null (and sound: null) to every take and changes nothing else');
     /* R61: migration 12 -> 13: a take with a file gets the sound that file was made with (it matches as before); others get null */
     const fileRec = { at: '2026-12-10T10:00:00.000Z', version: 3, picture: 'abcdef0123456789', engine: 'w7-1', name: 'migration-check-take-a-v3.mp4', bytes: 1e6, sec: 10, sound: 'file', soundKey: '0123456789abcdef' };
@@ -1012,9 +1184,9 @@ export async function selfCheck() {
       const d14 = C.migrate(JSON.parse(JSON.stringify(d13)));
       /* every field of the schema-13 document is still there with the same value */
       const lost = []; const walk = (a, b, p) => { if (a && typeof a === 'object') { for (const k of Object.keys(a)) walk(a[k], b?.[k], p + '.' + k); } else if (a !== b) lost.push(p); };
-      const { schema: _s, updatedAt: _u, ...keep13 } = d13; walk(keep13, d14, 'doc');
+      const { schema: _s, updatedAt: _u, demoAt: _da, ...keep13 } = d13;   /* R83: demoAt is when the demo last rolled on (migration rolls it) */ walk(keep13, d14, 'doc');
       const pp = d14.brands.find(b => b.name === 'Pocket Physics (demo)');
-      ok(d14.schema === 14 && !lost.length && pp && d14.accounts.filter(a => a.brandId === pp.id).map(a => a.platform + ':' + a.fromConnection).join() === 'youtube:youtube,tiktok:tiktok' && d14.videos.every(v => v.brandId === pp.id)
+      ok(d14.schema === C.SCHEMA && !lost.length && pp && d14.accounts.filter(a => a.brandId === pp.id).map(a => a.platform + ':' + a.fromConnection).join() === 'youtube:youtube,tiktok:tiktok' && d14.videos.every(v => v.brandId === pp.id)
         && d14.brands.length === 3 && d14.accounts.length === 8 && d14.personalAccounts.length === 2 && d14.finished.length === 4,
         `Wave 8: migration 13 -> 14 keeps every field (${lost.slice(0, 3).join(', ') || 'none lost'}), makes Pocket Physics (demo) from the connections, stamps every video, adds the example brands`);
       const live13 = JSON.parse(JSON.stringify({ ...C.workspace({ mode: 'live', connections: { youtube: { status: 'connected', account: 'My Channel', channelId: 'UCmine' } }, videos: [C.video({ id: 'vid_l1', title: 'Mine' })] }), schema: 13 }));
@@ -1032,7 +1204,7 @@ export async function selfCheck() {
       ok(A.addBrand({ name: '' }) !== '' && A.addBrand({ name: 'untold games (EXAMPLE)' }) !== '' && A.addBrand({ name: 'Space Bites', timeZone: 'Mars/Olympus' }) !== '' && D().brands.length === nb && D().audit.length === n0, 'Wave 8: addBrand refuses no name, a name in use, an unknown time zone');
       ok(A.addBrand({ name: 'Space Bites', niche: 'Space facts', timeZone: 'Europe/London', rules: 'general' }) === '' && D().brands.length === nb + 1 && D().audit.at(-1).detail === 'Added the brand Space Bites (demo)', 'Wave 8: addBrand adds a brand');
       const sb = Bm.brandBySlug(D(), 'space-bites'), na = D().accounts.length;
-      ok(A.addAccount({ brandId: sb.id, platform: 'tiktok', handle: '@Your.Personal.TT' }) === '@your.personal.tt is your personal TikTok account. Tubeline never uses it.'
+      ok(A.addAccount({ brandId: sb.id, platform: 'tiktok', handle: '@Your.Personal.TT' }) === 'That handle is your personal TikTok account. Tubeline never uses it.'
         && A.addAccount({ brandId: sb.id, platform: 'instagram', handle: 'your.personal.tt' }) !== '' && A.addAccount({ brandId: ug.id, platform: 'tiktok', handle: '@another.ug' }).includes('already has a TikTok account')
         && A.addAccount({ brandId: sb.id, platform: 'tiktok', handle: '@untoldgames.ex' }).includes('already') && A.addAccount({ brandId: sb.id, platform: 'facebook', handle: '@x' }) !== '' && A.addAccount({ brandId: sb.id, platform: 'tiktok', handle: ' ' }) !== ''
         && A.addAccount({ brandId: 'brand_nope', platform: 'tiktok', handle: '@x' }) !== '' && D().accounts.length === na, 'Wave 8: addAccount refuses a personal handle (any platform), a second account of one platform, a handle in use, an unknown platform or brand, no handle');
@@ -1040,13 +1212,15 @@ export async function selfCheck() {
         ok(A.addAccount({ brandId: sb.id, platform: 'instagram', handle: 'https://www.instagram.com/your.personal.ig/' }).includes(ph) && A.addAccount({ brandId: sb.id, platform: 'instagram', handle: 'instagram.com/Your.Personal.IG?igsh=x' }).includes(ph)
           && A.addAccount({ brandId: sb.id, platform: 'tiktok', handle: 'https://www.tiktok.com/@your.personal.tt?lang=en' }).includes(ph) && A.addAccount({ brandId: sb.id, platform: 'instagram', handle: '@your.personal.ig?igsh=x' }) === C.HANDLE_ONLY
           && A.addAccount({ brandId: sb.id, platform: 'tiktok', handle: 'm.tiktok.com/@your.personal.tt/' }).includes(ph) && D().accounts.length === na0, 'R71: a personal handle pasted as a profile link (any form) is refused with the same sentence');
+        ok(['@your.personal.ig', 'https://www.instagram.com/your.personal.ig/', '@your.personal.tt'].every(h => ['instagram', 'tiktok', 'youtube'].every(pf => { const w = A.addAccount({ brandId: sb.id, platform: pf, handle: h }); return w.includes(ph) && !/your\.personal/i.test(w); })) && D().accounts.length === na0, 'R79: the personal-handle refusal never repeats the handle (it is shown only in Settings > Your personal accounts)');
         ok(['https://evil.example/x', 'a@b', 'youtube.com/channel/UC123', 'name:x', '@a/b'].every(h => A.addAccount({ brandId: sb.id, platform: 'instagram', handle: h }) === 'Type the handle only, like @name.')
           && A.markPersonal({ platform: 'tiktok', handle: 'a/b' }) === 'Type the handle only, like @name.' && D().accounts.length === na0, 'R71: anything that is not a handle once cleaned is refused with one plain sentence');
         ok(A.markPersonal({ platform: 'instagram', handle: 'https://www.instagram.com/your.personal.ig/' }).includes('already on your personal list'), 'R71: Mark as personal cleans a link the same way'); }
       ok(A.addAccount({ brandId: sb.id, platform: 'tiktok', handle: 'SpaceBites' }) === '' && D().accounts.length === na + 1, 'Wave 8: addAccount adds one');
       const sa = Bm.accountOn(D(), sb.id, 'tiktok');
       ok(sa.handle === '@spacebites' && sa.personal === false && sa.ramp.startedAt && Bm.capToday(sa).cap === 1 && !sa.slots.lockedAt && sa.slots.times.length && sa.connection.status === 'not_connected', 'Wave 8: a new account starts its ramp (1 a day), has suggested times not yet fixed, and is not connected');
-      ok(A.lockSlots(sa.id, ['08:00', '12:00']) !== '' && A.lockSlots(sa.id, ['12:00', '13:00']) !== '' && A.lockSlots(sa.id, ['12:00', '18:00']) === '' && Bm.accountOn(D(), sb.id, 'tiktok').slots.lockedAt && A.lockSlots(sa.id, ['13:00']) !== '', 'Wave 8: lockSlots refuses quiet hours and short gaps, then fixes the times for good');
+      const ptz0 = D().schedule.phoneTz; D().schedule.phoneTz = 'America/Chicago';   /* R76: quiet hours are his phone's clock: 12:00 London is 6:00 AM in Chicago */
+      ok(A.lockSlots(sa.id, ['08:00', '12:00']) !== '' && A.lockSlots(sa.id, ['12:00', '18:00']).includes('inside your quiet hours') && A.lockSlots(sa.id, ['15:00', '16:00']) !== '' && A.lockSlots(sa.id, ['15:00', '18:00']) === '' && Bm.accountOn(D(), sb.id, 'tiktok').slots.lockedAt && A.lockSlots(sa.id, ['13:00']) !== '' && (D().schedule.phoneTz = ptz0, true), 'Wave 8: lockSlots refuses quiet hours and short gaps, then fixes the times for good');
       const ugtt = Bm.accountOn(D(), ug.id, 'tiktok'), ugyt = Bm.accountOn(D(), ug.id, 'youtube');
       ok(A.pauseAccount(ugtt.id, 'A warning from TikTok (demo)') === '' && Bm.accountOn(D(), ug.id, 'tiktok').paused && !Bm.accountOn(D(), ug.id, 'youtube').paused && Bm.capToday(Bm.accountOn(D(), ug.id, 'tiktok')).cap === 0, 'Wave 8: pauseAccount pauses only that account');
       ok(A.resumeAccount(ugtt.id) === '' && !Bm.accountOn(D(), ug.id, 'tiktok').paused, 'Wave 8: resumeAccount');
@@ -1081,6 +1255,98 @@ export async function selfCheck() {
         ok(A.removeAccount(sa2.id, { cancelPlanned: true }) === '' && D().accounts.length === n2 - 1 && !Bm.accountById(D(), sa2.id) && !D().posts.some(p => p.accountId === sa2.id && p.state === 'planned')
           && D().audit.at(-1).action === 'account.remove' && D().audit.at(-1).detail === 'Removed TikTok @spacebites from Space Bites and cancelled its planned post. Nothing on TikTok was touched (demo)', 'R73: removeAccount removes it and cancels its planned posts in the same press');
         ok(A.addAccount({ brandId: sb.id, platform: 'tiktok', handle: '@spacebites' }) === '', 'R73: after removing it, the right account can be added'); }
+    }
+    /* ---- Wave 9 lead checks: migration 14 -> 15 on a saved Wave 8 demo document, and the plan-and-post actions ---- */
+    {
+      const Sm = await import('./schedule.js'), DAYMS = 864e5, now = Date.now();
+      const d14 = JSON.parse(JSON.stringify(C.migrate(F.demoWorkspace()))); d14.schema = 14;
+      delete d14.schedule; delete d14.demoDay;
+      for (const a of d14.accounts) delete a.pattern;
+      for (const f of d14.finished) delete f.macCopy;
+      /* Wave 8 example posts: today's only, made two days ago (ids post_acct_<account>_<n>), with no Wave 9 fields */
+      d14.posts = d14.posts.filter(p => !p.example).concat(d14.accounts.filter(a => a.example).flatMap(a => a.slots.times.map((t, i) => {
+        /* R80: made two days ago on HIS phone's day (Central time until he picks another: the clock the migration reads them on), at
+         * midday on that clock, so near midnight the brand's day and the phone's day can't make it one or three days */
+        const day = C.ymdIn(Sm.PHONE_TZ_DEFAULT, now - 2 * DAYMS), at = new Date(Date.parse(C.zonedIso(day, '12:00', Sm.PHONE_TZ_DEFAULT)) + i * 36e5).toISOString();
+        return { id: `post_${a.id}_${i}`, ownerId: d14.ownerId, accountId: a.id, brandId: a.brandId, title: 'Wave 8 example', at, state: 'posted', demo: true, example: true }; })));
+      d14.posts.push({ id: 'post_mine', ownerId: d14.ownerId, accountId: d14.accounts[2].id, brandId: d14.accounts[2].brandId, finishedId: 'fin_x', title: 'Mine', at: new Date(now + 2 * DAYMS).toISOString(), state: 'planned', demo: true });
+      const keep = JSON.parse(JSON.stringify(d14)); keep.posts = keep.posts.filter(p => !p.example);
+      const d15 = C.migrate(JSON.parse(JSON.stringify(d14)));
+      const lost = []; const walk = (a, b, p) => { if (a && typeof a === 'object') { for (const k of Object.keys(a)) walk(a[k], b?.[k], p + '.' + k); } else if (a !== b && !/\.(ramp|slots)\.|\.createdAt$|\.asOf$|\.madeAt$|\.health\.at$/.test(p)) lost.push(p); };
+      const { schema: _s, updatedAt: _u, demoAt: _da, posts: kp, ...keep14 } = keep; walk(keep14, d15, 'doc');
+      for (const p of kp) walk(p, d15.posts.find(q => q.id === p.id), 'doc.posts.' + p.id);
+      const ex = d15.posts.filter(p => p.example), today = C.ymdIn(Sm.phoneTz(d15), now);
+      ok(d15.schema === 15 && !lost.length && d15.demoDay === today && !d15.posts.some(p => /^post_acct_/.test(p.id)) && ex.length > 10 && d15.posts.some(p => p.id === 'post_mine' && p.state === 'planned' && p.title === 'Mine')
+        && d15.accounts.find(a => a.id === 'acct_ug_tt').pattern?.length === 7 && d15.finished.every(f => f.macCopy && f.macCopy.deletedAt === null) && d15.schedule.phoneTz,
+        `Wave 9: migration 14 -> 15 keeps every field (${lost.slice(0, 3).join(', ') || 'none lost'}), remakes the Wave 8 example posts for today, keeps his own post, adds patterns`);
+      const ramp0 = d14.accounts.find(a => a.id === 'acct_ug_ig').ramp.startedAt, ramp1 = d15.accounts.find(a => a.id === 'acct_ug_ig').ramp.startedAt;
+      { /* R80: the shift is the number of days between the day the old posts were made for and today, both on his phone's clock */
+        const ptz = Sm.phoneTz(d15), from = C.ymdIn(ptz, Date.parse(d14.posts.find(p => /^post_acct_/.test(p.id)).at)), want = Math.round((Date.parse(today) - Date.parse(from)) / DAYMS);
+        ok(Math.round((Date.parse(ramp1) - Date.parse(ramp0)) / DAYMS) === want && want === 2, `Wave 9: the example accounts’ ramp dates move on by the days since the demo was made (${want})`); }
+      ok(C.migrate(JSON.parse(JSON.stringify(d15))).posts.length === d15.posts.length, 'Wave 9: migrating again changes nothing');
+
+      const S9 = await import('./store.js?wave9-selfcheck'), base = C.migrate(F.demoWorkspace());
+      await S9.load({ mode: 'live', liveAdapter: { load: async () => JSON.parse(JSON.stringify(base)), save: async () => {} } }); S9.get().mode = 'demo';
+      const A = S9.ACTIONS, D = () => S9.get(), Bm = await import('./brands.js'), hf = Bm.brandBySlug(D(), 'home-fit'), ug = Bm.brandBySlug(D(), 'untold-games');
+      const hftt = Bm.accountOn(D(), hf.id, 'tiktok'), ugtt = Bm.accountOn(D(), ug.id, 'tiktok'), n0 = D().audit.length;
+      ok(A.setWeekdayPattern(hftt.id, [3, 2, 2, 2, 2, 1, 1]).startsWith('Monday: 3 is more') && A.setWeekdayPattern(hftt.id, [0, 0, 0, 0, 0, 0, 0]) !== '' && D().audit.length === n0, 'Wave 9: setWeekdayPattern refuses above his number and all zero, changing nothing');
+      ok(A.setWeekdayPattern(hftt.id, [2, 1, 2, 1, 2, 1, 0]) === '' && Bm.accountById(D(), hftt.id).pattern.join() === '2,1,2,1,2,1,0' && A.setWeekdayPattern(hftt.id, null) === '' && Bm.accountById(D(), hftt.id).pattern === null, 'Wave 9: setWeekdayPattern saves a pattern, and null goes back to his number');
+      ok(A.acceptSlots(hftt.id, ['08:00', '12:00']) !== '' && A.acceptSlots(hftt.id, ['11:00', '12:00']) !== '' && A.acceptSlots(hftt.id, ['11:30', '17:00']) === '' && Bm.accountById(D(), hftt.id).slots.times.join() === '11:30,17:00' && Bm.accountById(D(), hftt.id).slots.lockedAt, 'Wave 9: acceptSlots changes fixed times, with the same refusals as before');
+      A.setWeekdayPattern(hftt.id, [2, 2, 2, 2, 2, 2, 2]); ok(A.acceptSlots(hftt.id, ['12:00']).includes('keep at least 2 times'), 'Wave 9: acceptSlots keeps enough times for the pattern');
+      const np = D().posts.length; ok(A.planNextDays() === '' && D().posts.filter(p => p.state === 'pencil').length > 0 && A.planNextDays() === '' && D().posts.length === np + D().posts.filter(p => p.state === 'pencil').length, 'Wave 9: planNextDays adds suggested times, and pressing again replaces them');
+      const pen = D().posts.find(p => p.state === 'pencil' && p.finishedId === 'fin_hf_bed');
+      ok(A.markPosted(pen.id, 'x') !== '' && A.skipPost(pen.id) !== '' && pen.state === 'pencil', 'Wave 9: a suggested time is not posted or skipped');
+      const mv = D().posts.find(p => p.state === 'planned' && Date.parse(p.at) > Date.now() + 3 * 36e5 && Sm.allowedTimes(D(), p, Date.now()).length > 1), allowed = Sm.allowedTimes(D(), mv, Date.now()).filter(x => x !== mv.at);
+      ok(A.movePost(mv.id, new Date(Date.now() - 1000).toISOString()) !== '' && (!allowed.length || (A.movePost(mv.id, allowed[0]) === '' && D().posts.find(p => p.id === mv.id).at === allowed[0] && D().posts.find(p => p.id === mv.id).movedFrom)), 'Wave 9: movePost refuses a past time and moves to an allowed one');
+      /* R77: a late post whose posting now would break today's number or the gap is refused; take one that may go up now */
+      /* at some hours of the day no due post may go up now (today already full): then an early one he said "Post it now anyway" to */
+      const dn = Sm.dueNow(D(), Date.now()), lateOk = dn.find(v => !Sm.latePost(D(), v.post, Date.now())?.problem)?.post;
+      const earlyOk = lateOk ? null : D().posts.find(p => p.state === 'planned' && Date.parse(p.at) > Date.now() && Bm.canPost(D(), Bm.accountById(D(), p.accountId)) && Sm.earlyPost(D(), p, Date.now()) && !Sm.earlyPost(D(), p, Date.now()).problem);
+      if (earlyOk) A.postEarly(earlyOk.id);
+      const due = lateOk || earlyOk || dn[0].post, acct = Bm.accountById(D(), due.accountId);
+      ok(A.answerHandoff(due.id, 'personal').startsWith('Stop.') && !D().posts.find(p => p.id === due.id).handoffAt && A.answerHandoff(due.id, 'other').startsWith('Switch') && A.answerHandoff(due.id, 'brand') === '' && D().posts.find(p => p.id === due.id).handoffAt, 'Wave 9: answerHandoff records only the brand answer');
+      const a0 = D().audit.length;
+      /* R78: the post picked depends on the hour; a personal link is tested on its own platform (a YouTube Shorts link shows no handle) */
+      const persLink = { instagram: 'https://www.instagram.com/your.personal.ig/reel/Cabc123xyz/', tiktok: 'https://www.tiktok.com/@your.personal.tt/video/7400000000000000999' }[acct.platform];
+      const otherLink = acct.platform === 'tiktok' ? 'https://www.instagram.com/reel/Cabc123xyz/' : 'https://www.tiktok.com/@x/video/1234567890';
+      ok((!persLink || A.markPosted(due.id, persLink).includes('personal list')) && A.markPosted(due.id, otherLink) !== '' && D().posts.find(p => p.id === due.id).state === 'planned' && D().audit.length === a0 && !JSON.stringify(D()).includes('Cabc123xyz'), 'Wave 9: markPosted refuses a personal link and another platform; nothing is recorded');
+      const lk = acct.platform === 'instagram' ? `https://www.instagram.com/${acct.handle.slice(1)}/reel/Cdue123abc/` : acct.platform === 'tiktok' ? `https://www.tiktok.com/${acct.handle}/video/7400000000000000777` : 'https://youtube.com/shorts/abcDEF12345';
+      const r1 = A.markPosted(due.id, lk), r2 = r1 ? A.markPosted(due.id, lk, { confirm: true }) : '';
+      ok((acct.platform === 'youtube' ? r1.includes('cannot check') && r2 === '' : r1 === '') && D().posts.find(p => p.id === due.id).state === 'posted' && D().posts.find(p => p.id === due.id).link && A.markPosted(due.id, lk) === 'This post is already marked as posted.', `Wave 9: markPosted records a checked link (${r1 || 'matched'})`);
+      { const q = D().posts.find(p => p.id === due.id);
+        ok(q.at === q.postedAt && !!q.movedFrom && Bm.todayOf(D(), acct, Date.now()).list.some(p => p.id === q.id), `R77: ${lateOk ? 'a late' : 'an early'} post is recorded at the moment he marked it (today’s row and count), its planned time kept in movedFrom`); }
+      { /* R77: a late post refused for today's number or the gap: nothing is answered or recorded, with latePost's sentence */
+        const lateBad = Sm.dueNow(D(), Date.now()).find(v => Sm.latePost(D(), v.post, Date.now())?.problem);
+        if (lateBad) { const lp = Sm.latePost(D(), lateBad.post, Date.now()), n2 = D().audit.length;
+          ok(A.answerHandoff(lateBad.post.id, 'brand') === lp.problem && A.markPosted(lateBad.post.id, 'https://youtube.com/shorts/lateAbc1234', { confirm: true }) === lp.problem && D().audit.length === n2 && D().posts.find(p => p.id === lateBad.post.id).state === 'planned', `R77: a late post that would break today’s number or the gap is refused (${lp.problem.slice(0, 60)})`); } }
+      const sk = D().posts.find(p => p.state === 'planned' && p.accountId === ugtt.id);
+      ok(A.skipPost(sk.id) === '' && D().posts.find(p => p.id === sk.id).state === 'skipped' && A.skipPost(due.id) !== '', 'Wave 9: skipPost skips a planned post, never a posted one');
+      { /* R76: a post opened before its time asks first, and once posted it counts at the moment he marked it, never in the future */
+        const ea = D().posts.filter(p => p.state === 'planned' && Date.parse(p.at) > Date.now() + 2 * 36e5 && Bm.canPost(D(), Bm.accountById(D(), p.accountId)));
+        const ep = ea.find(p => !Sm.earlyPost(D(), p, Date.now()).problem) || ea[0];
+        if (ep) {
+          const e0 = Sm.earlyPost(D(), ep, Date.now()), acc = Bm.accountById(D(), ep.accountId), at0 = ep.at, n1 = D().audit.length;
+          ok(/Post it now anyway\?/.test(e0.words) && A.answerHandoff(ep.id, 'brand') === (e0.problem || e0.words) && A.markPosted(ep.id, 'https://youtube.com/shorts/abcDEF12345', { confirm: true }) === e0.words /* R85: markPosted asks "Post it now anyway?" first, even when it would then be refused (in the evening every example post is "Not today") */ && !D().posts.find(p => p.id === ep.id).handoffAt && D().audit.length === n1 && Sm.handoffSteps(D(), ep.id, Date.now()).step2 === null,
+            'R76: before its time, the hand-off asks “Post it now anyway?” first; nothing is answered or posted until he says yes');
+          if (!e0.problem) {
+            const lk2 = acc.platform === 'instagram' ? `https://www.instagram.com/${acc.handle.slice(1)}/reel/Cearly12ab/` : acc.platform === 'tiktok' ? `https://www.tiktok.com/${acc.handle}/video/7400000000000000888` : 'https://youtube.com/shorts/earlyAbc123';
+            ok(A.postEarly(ep.id) === '', 'R76: “Post it now anyway” is accepted');
+            { /* R81 (reviewers R80): it survives a reload (store.load migrates every post through contracts.brandPost) */
+              const re = C.migrate(JSON.parse(JSON.stringify(D()))), rp = re.posts.find(p => p.id === ep.id);
+              ok(!!rp?.earlyAt && Sm.earlyPost(re, rp, Date.now()).accepted, 'R81: “Post it now anyway” is kept after a reload'); }
+            ok(A.answerHandoff(ep.id, 'brand') === '' && A.markPosted(ep.id, lk2, { confirm: true }) === '', 'R76: after “Post it now anyway” the steps work');
+            const q = D().posts.find(p => p.id === ep.id), b0 = Bm.brandById(D(), acc.brandId);
+            ok(q.state === 'posted' && q.movedFrom === at0 && Math.abs(Date.parse(q.at) - Date.now()) < 60e3 && q.at === q.postedAt && Date.parse(q.at) <= Date.now() && Bm.todayOf(D(), acc, Date.now()).list.some(p => p.id === q.id),
+              'R76: an early post is recorded at the moment he marked it: today’s row and count, never a time still to come');
+          } else ok(A.postEarly(ep.id) === e0.problem && !D().posts.find(p => p.id === ep.id).earlyAt, `R76: posting early is refused when it breaks today’s number or the gap (${e0.problem.slice(0, 60)})`);
+        } }
+      ok(A.forgetMacCopy('fin_hf_bed').startsWith('Demo:') && A.setPhoneClock('Mars/Base') !== '' && A.setPhoneClock('America/New_York') === '' && D().schedule.phoneTz === 'America/New_York', 'Wave 9: forgetMacCopy in the demo says there are no files; setPhoneClock checks the zone');
+      const pb = Bm.accountOn(D(), ug.id, 'youtube'); A.markPersonal({ platform: 'youtube', handle: pb.handle });
+      ok(!Sm.planNextDays(D(), Date.now()).pencils.some(p => p.accountId === pb.id) && A.setWeekdayPattern(pb.id, null).includes('personal list') && A.acceptSlots(pb.id, ['12:00']).includes('personal list'), 'Wave 9: a personal-listed account gets no posts and no plan changes');
+      const f = D().finished.find(x => x.id === 'fin_ug_43'); for (const l of Bm.safetyCheck(ug, f, f.captions).lines.filter(l => l.tick)) A.tickCheck(f.id, l.id, true);
+      A.planNextDays(); const tg = Bm.approveTargets(D(), f).filter(t => t.state === 'ready'), pens = D().posts.filter(p => p.state === 'pencil' && p.finishedId === f.id);
+      const rr = A.approveForBrand(f.id, { accountIds: tg.map(t => t.account.id), text: Bm.approvalWords(D(), f, tg) });
+      ok(rr === '' && pens.length && !D().posts.some(p => p.state === 'pencil' && p.finishedId === f.id) && D().posts.filter(p => p.finishedId === f.id && p.state === 'planned').every(p => p.caption?.text && pens.some(q => q.at === p.at && q.accountId === p.accountId)), `Wave 9: approving uses the suggested times and saves each post’s caption (${rr || 'ok'})`);
     }
   } catch (e) { fail.push('Wave 7 lead self check stopped: ' + (e?.message || e)); }
   return { ok: !fail.length, pass, fail };

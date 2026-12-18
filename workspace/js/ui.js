@@ -47,6 +47,8 @@ export function dialog({ title, body, actions = [] }) {
   let ran = false;
   const finish = (i) => { if (ran) return; ran = true; if (d.open) d.close(); d.remove(); actions[i]?.run?.(); };
   d.querySelector('form').addEventListener('submit', (e) => { const i = Number(e.submitter?.value); if (!(i in actions)) return; e.preventDefault(); finish(i); });
+  /* R76: Escape runs the first (safe) action at once, not on the 'close' event, which a page the browser is not drawing gets late */
+  d.addEventListener('cancel', (e) => { e.preventDefault(); finish(0); });
   d.addEventListener('close', () => finish(Number(d.returnValue)));
   document.body.append(d); d.showModal(); return d;
 }

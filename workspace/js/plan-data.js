@@ -10,7 +10,7 @@
  *          "catch up" (money.js stepState decides; the step says "Not yet: 286 of 1,000 ..." with the number's source).
  *   only: { youtube?: { t?, why?, how? }, tiktok?: {...} }: the words for an owner who posts on that platform only (R51). The base
  *          words are for both. money.js stepText(doc, step) applies them; every screen shows a step through it.
- * intro / sub and introOnly / subOnly: the same for the page's intro and subtitle (money.js planWords).
+ * intro and introOnly, sub: the page's intro (for his platforms) and subtitle (money.js planWords).
  * Money route sections (deep links #/plan?tab=money&sec=...): link, places, say, hub, offer, checks.
  * Nothing here promises an amount: the plan earns from paid links and one small offer, and a month's result is his own numbers.
  */
@@ -29,11 +29,9 @@ export const PLAN = {
   /** The intro for a list of platforms (views/plan.js asks for it; money.js planWords uses the same): one platform: its own words. */
   introFor(platforms) { const p = Array.isArray(platforms) && platforms.length === 1 ? platforms[0] : ''; return (p && this.introOnly[p]) || this.intro; },
   introSrc: ['yt-ypp', 'tt-rewards'],
-  sub: 'Short vertical videos for YouTube Shorts and TikTok, earning from paid links and one small offer of your own.',
-  subOnly: {
-    youtube: 'Short vertical videos for YouTube Shorts, earning from paid links and one small offer of your own.',
-    tiktok: 'Short vertical videos for TikTok, earning from paid links and one small offer of your own.'
-  },
+  /* R77: the plan's own subtitle. views/plan.js puts contracts SHORTS_LINE (every place, Instagram Reels included) before it and the
+   * scope note after it, which says the places this page works on, so it names no place itself */
+  sub: 'This plan earns from paid links and one small offer of your own.',
   phases: [
     { name: 'Link ready, first Shorts', sub: 'Your link can be tapped before the first Short that mentions it.', weeks: [
       { n: 1, title: 'Your money route', goal: 'One money link chosen, a page for it, and a place viewers can tap it.', steps: [

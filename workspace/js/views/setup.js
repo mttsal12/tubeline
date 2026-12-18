@@ -723,7 +723,7 @@ function render(el, ctx, fresh = true) {
     if (b.matches('[data-finish]')) {
       const again = finishedBefore(store.get());   // read before this finish is recorded
       A.setupFinish(finishSummary(store)); A.setUi({ setupFinishedAt: new Date().toISOString() });
-      toast(again ? 'Setup finished again. Your answers are saved, and Settings has them too.' : 'Setup finished. Welcome to your workspace.', { kind: 'ok' }); go('#/overview');
+      toast(again ? 'Setup finished again. Your answers are saved, and Settings has them too.' : 'Setup finished. Welcome to your workspace.', { kind: 'ok' }); go('#/today');
     }
   });
 }

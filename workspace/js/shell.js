@@ -16,7 +16,8 @@ import { DEMO_CHANNEL } from './fixtures.js';
 import * as LD from './live-demo.js';
 import { setPaceJudge } from './money.js';
 /* Wave 8: brands and accounts. brands.js decides every fact; views/switcher.js draws the chip's inside and the switcher. */
-import { homeBrand, approvalCounts } from './brands.js';
+import { homeBrand, approvalCounts, needsYou as brandNeedsYou, tzWords as brandTzWords } from './brands.js';
+import { phoneTz } from './schedule.js';   // R75: his phone's clock (Settings > Accounts), for the time an account was paused
 import { chipParts, openSwitcher, switcherOpen } from './views/switcher.js';
 export { brandTile, pfTag, healthWords, healthDot, HEALTH_WORDS, lastBrandSlug } from './views/switcher.js';
 
@@ -49,7 +50,7 @@ document.addEventListener('click', (e) => {
  * - the router's paint of the new page (paintShell with no `why`) opens #main again. A page drawn for an address that is no
  *   longer the current one (a slow first visit finishing after a quicker page opened) stays shut, and the current address is
  *   drawn again. A page that failed to load (the router's "This page did not load") is never left busy. */
-const PAGE_WORDS = { brands: 'Brands', approve: 'Approve', b: 'Brands', overview: 'Overview', research: 'Research', studio: 'Studio', publishing: 'Publishing', live: 'Live', plan: 'Plan', setup: 'Setup', settings: 'Settings', privacy: 'Privacy' };
+const PAGE_WORDS = { brands: 'Brands', today: 'Today', calendar: 'Calendar', handoff: 'the post steps', approve: 'Approve', b: 'Brands', overview: 'Overview', research: 'Research', studio: 'Studio', publishing: 'Publishing', live: 'Live', plan: 'Plan', setup: 'Setup', settings: 'Settings', privacy: 'Privacy' };
 function hashRoute(h = location.hash) {   // the router's own reading of an address (app.js parseRoute)
   const [path, qs] = String(h || '').replace(/^#\/?/, '').split('?');
   const [id, ...params] = (path || '').split('/').filter(Boolean);
@@ -122,6 +123,9 @@ const P = (d) => `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" str
 export const ICONS = {
   /* Wave 8: Brands (a brand's three accounts as stacked cards) and Approve (a tick in a seal). Line icons, never a platform logo. */
   brands: P('<rect x="3" y="4" width="18" height="6" rx="2"/><rect x="3" y="14" width="18" height="6" rx="2"/><path d="M7 7h.01M7 17h.01M11 7h6M11 17h6"/>'),
+  /* Wave 9: Today (a page with a dot: the day's list, never a sun) and Calendar (a grid calendar). Same line style. */
+  today: P('<path d="M7 3h7l4 4v13a1 1 0 0 1-1 1H7a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1z"/><path d="M14 3v4h4"/><circle cx="12" cy="14" r="2.2" fill="currentColor"/>'),
+  calendar: P('<rect x="3" y="5" width="18" height="16" rx="2.5"/><path d="M3 10h18M8 3v4M16 3v4M8 14h.01M12 14h.01M16 14h.01M8 17.5h.01M12 17.5h.01"/>'),
   approve: P('<path d="M12 3l2.2 1.6 2.7-.1.8 2.6 2.2 1.6-.9 2.6.9 2.6-2.2 1.6-.8 2.6-2.7-.1L12 21l-2.2-1.6-2.7.1-.8-2.6-2.2-1.6.9-2.6-.9-2.6 2.2-1.6.8-2.6 2.7.1z"/><path d="m8.8 12.2 2.2 2.2 4.2-4.6"/>'),
   overview: P('<rect x="3" y="3" width="7.5" height="9" rx="2"/><rect x="13.5" y="3" width="7.5" height="5.5" rx="2"/><rect x="13.5" y="11.5" width="7.5" height="9.5" rx="2"/><rect x="3" y="15" width="7.5" height="6" rx="2"/>'),
   research: P('<circle cx="10.5" cy="10.5" r="6.5"/><path d="m20 20-4.5-4.5"/>'),
@@ -623,6 +627,14 @@ export const inSentence = (s) => { s = String(s || ''); return /^(YouTube|TikTok
  * pages still work for the one channel from setup on YouTube Shorts and TikTok. The channel is its brand (brands.js homeBrand). */
 export const scopeName = (doc) => homeBrand(doc)?.name || 'your channel';
 export const scopeNote = (doc) => `This page is for ${scopeName(doc)} on ${CHANNEL_PLACES}. Instagram Reels, and every brand's own accounts, are on Brands and Approve.`;
+/* R78: Today and Calendar always cover EVERY brand: picking a brand in the switcher opens that brand's own page (its day is there),
+ * it never narrows Today or the Calendar, so their "You are in" chip says "All brands". ONE sentence says so: under the page title
+ * on Today and the Calendar, and in the chip's name there. '' on every other page. */
+export const ALL_BRANDS_PAGES = Object.freeze(['today', 'calendar']);
+export const allBrandsNote = (hash = '') => {
+  const id = String(hash).replace(/^#\/?/, '').split(/[/?]/)[0];
+  return !ALL_BRANDS_PAGES.includes(id) ? '' : `${id === 'today' ? 'Today' : 'The Calendar'} always shows every brand. To see one brand’s day, open the brand from the switcher.`;
+};
 /** R71: what the connected YouTube channel is for (Settings > Connections and setup). "Tubeline will only ever upload here" was no
  *  longer true once Approve plans posts to other brands' channels: each brand posts only to its own accounts. */
 export const onlyHereWords = (doc) => `Only ${homeBrand(doc) ? `${homeBrand(doc).name}'s` : 'this channel\'s'} videos are uploaded here; every other brand posts only to its own accounts.`;
@@ -691,6 +703,28 @@ export function videoFormat(v, doc = store.get()) {
 /* ---------- times: the owner's time zone, counted in calendar days ---------- */
 /** The owner's time zone in the words setup and Settings use: "US Central (Chicago)". A zone not on that list: its own name. */
 export const zoneWords = (doc = store.get()) => { const z = tz(doc); return ZONE_NAMES[z] || String(z).replace(/_/g, ' '); };
+/** R75: a time zone in plain words, for a non-developer: the setup list's name ("UK (London)"), else its place and region with the
+ *  zone's everyday name when this browser knows it ("La Rioja (Argentina) · Argentina Standard Time"). Never a bare code. */
+export function placeName(z) {
+  const id = String(z || ''); if (ZONE_NAMES[id]) return ZONE_NAMES[id];
+  const parts = id.split('/'), city = (parts[parts.length - 1] || id).replace(/_/g, ' '), region = parts.length > 2 ? parts[1].replace(/_/g, ' ') : parts.length > 1 ? parts[0] : '';
+  let long = ''; try { long = new Intl.DateTimeFormat('en-US', { timeZone: id, timeZoneName: 'longGeneric' }).formatToParts(new Date()).find(x => x.type === 'timeZoneName')?.value || ''; } catch {}
+  return `${city}${region && region !== city ? ` (${region})` : ''}${long && !/^GMT/.test(long) ? ` · ${long}` : ''}`;
+}
+const allZones = () => { try { return Intl.supportedValuesOf('timeZone'); } catch { return Object.keys(ZONE_NAMES); } };
+/** R75: the places Settings > Your phone's clock offers, [{tz, words}]: with no search, the common places (the setup list) with the
+ *  current one first; a search looks through every time zone by its plain name (city, country or region, or its everyday name). */
+export function clockPlaces(cur, query = '') {
+  const q = String(query || '').trim().toLowerCase(), seen = new Set(), out = [];
+  const add = (z) => { if (!z || seen.has(z)) return; seen.add(z); out.push({ tz: z, words: placeName(z) }); };
+  if (!q) { add(cur); Object.keys(ZONE_NAMES).forEach(add); return out; }
+  const hit = (z) => `${placeName(z)} ${z.replace(/[_/]/g, ' ')}`.toLowerCase().includes(q);
+  [...new Set([...Object.keys(ZONE_NAMES), ...allZones()])].filter(z => !/^Etc\//.test(z) && hit(z)).sort((x, y) => placeName(x).localeCompare(placeName(y))).forEach(add);
+  return out;
+}
+/** R75: when an account was paused, on his phone's clock and saying so: "Sat, Dec 12, 4:28 PM your time (Chicago time)". Every
+ *  screen that says "Paused since" uses this. */
+export const pausedSince = (doc, a) => { const z = phoneTz(doc); return `${when(a?.paused?.at, doc, { timeZone: z })} your time (${brandTzWords(z)})`; };
 /** R34: a line written by the publishing engine or the store names a time zone by its code ("America/Chicago"); every screen says
  *  it in the words setup and Settings use ("US Central (Chicago)"). For activity rows and toasts. */
 const ZONE_CODE = /\b(?:Africa|America|Asia|Atlantic|Australia|Europe|Indian|Pacific)\/[A-Za-z_]+(?:\/[A-Za-z_]+)?\b/g;
@@ -2025,17 +2059,18 @@ export function saveState() {
 }
 
 /* ---------- painting ---------- */
-/* Wave 8 (docs/WAVE8-BRIEF.md B1). The side bar (1024px and wider): a first group, Brands and Approve (with the count of videos
- * waiting, from needsYou), then the Wave 1-7 pages Overview, Research, Studio, Publishing, Live, Plan; Settings and Privacy below.
- * The phone and tablet tab bar (under 1024px), still six columns: Brands, Approve, Studio, Live, Publishing and More; More holds
- * Overview first, then Research, Plan, Settings, Privacy. */
-const NAV_FIRST = ['brands', 'approve'];
+/* Wave 8 (docs/WAVE8-BRIEF.md B1), Wave 9 (docs/WAVE9-BRIEF.md B1). The side bar (1024px and wider): a first group, Brands, Today
+ * (with the count of things that need him, brands.needsYou), Calendar and Approve (with the count of videos waiting), then the Wave
+ * 1-7 pages Overview, Research, Studio, Publishing, Live, Plan; Settings and Privacy below.
+ * The phone and tablet tab bar (under 1024px), still six columns: Brands, Today, Approve, Studio, Live and More; More holds
+ * Overview, Calendar, Publishing, Research, Plan, Settings, Privacy. Nothing is unreachable at any width. */
+const NAV_FIRST = ['brands', 'today', 'calendar', 'approve'];
 const NAV_MAIN = ['overview', 'research', 'studio', 'publishing', 'live', 'plan'];
-const MAIN = ['brands', 'approve', 'studio', 'live', 'publishing'];
-const SECOND = [['overview', 'Overview'], ['research', 'Research'], ['plan', 'Plan'], ['settings', 'Settings'], ['privacy', 'Privacy']];
+const MAIN = ['brands', 'today', 'approve', 'studio', 'live'];
+const SECOND = [['overview', 'Overview'], ['calendar', 'Calendar'], ['publishing', 'Publishing'], ['research', 'Research'], ['plan', 'Plan'], ['settings', 'Settings'], ['privacy', 'Privacy']];
 const NAV_SECOND = SECOND.filter(([k]) => ![...NAV_FIRST, ...NAV_MAIN].includes(k));
-const MORE_LABEL = 'More: Overview, Research, Plan, Settings, Privacy';
-const LABEL = { brands: 'Brands', approve: 'Approve', overview: 'Overview', research: 'Research', studio: 'Studio', publishing: 'Publishing', live: 'Live', plan: 'Plan' };
+const MORE_LABEL = 'More: Overview, Calendar, Publishing, Research, Plan, Settings, Privacy';
+const LABEL = { brands: 'Brands', today: 'Today', calendar: 'Calendar', approve: 'Approve', overview: 'Overview', research: 'Research', studio: 'Studio', publishing: 'Publishing', live: 'Live', plan: 'Plan' };
 /** R72: the Approve badge, from brands.approvalCounts (the ONE count Brands home, the Approve page, Overview and RICHARD read).
  *  Its number is every finished video that needs him on Approve: those waiting for approval AND those with no brand yet (he picks
  *  the brand there first). So it never says "waiting" (the Approve page keeps "waiting for approval" for the ones he can approve);
@@ -2046,6 +2081,12 @@ export function approveBadge(doc) {
   const short = n ? `${n} ${n === 1 ? 'needs' : 'need'} you` : '';
   return { n, short, words: n ? `${short}: ${ac.label}` : '' };
 }
+/** Wave 9: Today's badge: brands.needsYou's count and sentence (the number Today's "Needs you", the Brands home and RICHARD say).
+ *  {n, words}; the side bar's aria name is "Today, <words>" (docs/WAVE9-BRIEF.md B1). */
+export function todayBadge(doc) {
+  let ny = null; try { ny = brandNeedsYou(doc); } catch (e) { console.warn('brands.needsYou', e); }
+  return { n: ny?.count || 0, words: ny?.count ? ny.words : '' };
+}
 /** The Approve badge's number (approveBadge().n). */
 export const approveCount = (doc) => approveBadge(doc).n;
 const last = new Map();
@@ -2053,7 +2094,16 @@ let built = false;
 
 function patch(el, key, markup) { if (!el) return; if (last.get(key) === markup) return; last.set(key, markup); el.innerHTML = markup; }
 function cur(id, routeId) { return id === routeId ? ' aria-current="page"' : ''; }
-const navRoute = (id) => id === 'setup' ? '' : id === 'b' ? 'brands' : id;   // a brand or account page is under Brands
+/* R76: a hand-off card sits under the page it was opened from: Calendar when he came from the Calendar, else Today (the brief's
+ * default). Remembered for this tab only (sessionStorage, screen state, never the workspace), so a reload on the card keeps it. */
+const HANDOFF_NAV_KEY = 'tl-handoff-nav';
+let handoffNav = (() => { try { return sessionStorage.getItem(HANDOFF_NAV_KEY) === 'calendar' ? 'calendar' : 'today'; } catch { return 'today'; } })();
+function noteHandoffFrom(routeId) {
+  if (!routeId || routeId === 'handoff') return;
+  const n = routeId === 'calendar' ? 'calendar' : 'today'; if (n === handoffNav) return;
+  handoffNav = n; try { sessionStorage.setItem(HANDOFF_NAV_KEY, n); } catch { /* storage off: this page view only */ }
+}
+const navRoute = (id) => id === 'setup' ? '' : id === 'b' ? 'brands' : id === 'handoff' ? handoffNav : id;   // a brand or account page is under Brands; a hand-off card under Today or Calendar
 
 function build() {
   /* Wave 8: the chip's and the switcher's styles (css/brands.css), linked once here unless the page links them already */
@@ -2136,7 +2186,7 @@ function placeToasts() {
 function bootNote() {
   let msg = ''; try { msg = sessionStorage.getItem('tl-ws-note') || ''; sessionStorage.removeItem('tl-ws-note'); } catch {}
   const box = document.getElementById('toasts'); if (!msg || !box) return;
-  const t = document.createElement('div'); t.className = 'toast toast-ok'; t.textContent = msg.slice(0, 200);
+  const t = document.createElement('div'); t.className = 'toast toast-ok'; t.textContent = msg.slice(0, 200); t.dataset.until = String(Date.now() + 5000);
   box.append(t); setTimeout(() => t.remove(), 5000);
 }
 function paintTheme() {
@@ -2179,6 +2229,7 @@ export function paintShell(doc, route, why) {
   if (why === undefined) arrived(route); else if (between.busy) shutOld();
   if (why === undefined) restoreScrollNow();
   lastDoc = doc;
+  if (why === undefined) noteHandoffFrom(route?.id || 'overview');   // a route change only, never a store repaint
   const id = navRoute(route?.id || 'overview');
   moreRoute = id;
   document.getElementById('shell')?.classList.toggle('is-setup', route?.id === 'setup');
@@ -2187,6 +2238,7 @@ export function paintShell(doc, route, why) {
   /* Wave 4: jobs on Publishing that wait for the owner (not sure it arrived, failed, on hold, missed, to post from the phone) */
   const pubN = publishProblems(doc).length + staleReviewItems(doc).length, NEED = { studio: failed, publishing: pubN };   // R62: with the open reviews Overview lists
   const ap = approveBadge(doc), apN = ap.n, apWords = ap.words;   // R72: one count and one wording (approveBadge)
+  const td = todayBadge(doc), tdN = td.n, tdWords = td.words;     // Wave 9: Today's count is brands.needsYou's (the Brands home's number)
   const navLink = (k) => { const n = NEED[k] || 0, need = n ? `${n} ${n === 1 ? 'needs' : 'need'} you` : '';
     /* R24: every link names itself (aria-label = its visible words), so tools that read only a link's own label never list
      * a nameless link; the badge's count is part of the name */
@@ -2195,6 +2247,8 @@ export function paintShell(doc, route, why) {
   patch(document.getElementById('nav'), 'nav', `
     <a class="brand" href="#/overview" aria-label="Tubeline workspace, Overview">${markSvg()}<span>Tubeline<small>Workspace</small></span></a>
     <a class="nav-link" href="#/brands"${cur('brands', id)} aria-label="Brands">${ICONS.brands}<span>Brands</span></a>
+    <a class="nav-link" href="#/today"${cur('today', id)} aria-label="Today${tdN ? ', ' + tdWords : ''}">${ICONS.today}<span>Today</span>${tdN ? `<span class="badge" title="${esc(tdWords)}" aria-hidden="true">${tdN}</span>` : ''}</a>
+    <a class="nav-link" href="#/calendar"${cur('calendar', id)} aria-label="Calendar">${ICONS.calendar}<span>Calendar</span></a>
     <a class="nav-link" href="#/approve"${cur('approve', id)} aria-label="Approve${apWords ? ', ' + apWords : ''}">${ICONS.approve}<span>Approve</span>${apN ? `<span class="badge" title="${apWords}" aria-hidden="true">${apN}</span>` : ''}</a>
     <div class="nav-sep" role="presentation"></div>
     ${NAV_MAIN.map(navLink).join('')}
@@ -2210,12 +2264,13 @@ export function paintShell(doc, route, why) {
    * focus stays on it); it opens the switcher. */
   const place = document.querySelector('.tb-place');
   if (place) {
-    const c = chipParts(doc, location.hash);
+    const c = chipParts(doc, location.hash), note = allBrandsNote(location.hash), label = note ? `${c.label}. ${note}` : c.label;
     patch(place, 'place', c.html);
-    if (place.getAttribute('aria-label') !== c.label) place.setAttribute('aria-label', c.label);
+    if (place.getAttribute('aria-label') !== label) place.setAttribute('aria-label', label);
     if (place.dataset.words !== c.words) place.dataset.words = c.words;
-    place.title = c.label;
+    place.title = label;
     place.style.setProperty('--bc', c.colour || 'transparent'); place.classList.toggle('tp-on', !!c.colour);
+    fitChipBrand(place);
   }
 
   patch(document.querySelector('[data-p=health]'), 'health', healthHtml(doc, { compact: true }));
@@ -2237,8 +2292,24 @@ export function paintShell(doc, route, why) {
   paintTheme();
 
   patch(document.getElementById('tabbar'), 'tabbar',
-    MAIN.map(k => { const n = k === 'approve' ? apN : 0;
-      return `<a class="tab" href="#/${k}"${cur(k, id)} aria-label="${LABEL[k]}${n ? ', ' + apWords : ''}">${ICONS[k]}<span>${LABEL[k]}</span>${n ? `<b class="tab-n" aria-hidden="true">${n}</b>` : ''}</a>`; }).join('') +
+    MAIN.map(k => { const n = k === 'approve' ? apN : k === 'today' ? tdN : 0, nw = k === 'approve' ? apWords : k === 'today' ? tdWords : '';
+      return `<a class="tab" href="#/${k}"${cur(k, id)} aria-label="${LABEL[k]}${n ? ', ' + esc(nw) : ''}">${ICONS[k]}<span>${LABEL[k]}</span>${n ? `<b class="tab-n" aria-hidden="true">${n}</b>` : ''}</a>`; }).join('') +
     `<button type="button" class="tab" data-act="more" aria-haspopup="dialog" aria-label="${MORE_LABEL}"${SECOND.some(([k]) => k === id) ? ' aria-current="page"' : ''}>${ICONS.more}<span>More</span></button>`);
   placeToasts();   // the page under a toast may have changed (a new page drawn after the toast that announced it)
+}
+
+/* R86 (reviewers R86: on a phone the chip squeezed the brand name to a 4 px sliver of its first letter): when the brand name can't show
+ * at least 40 px of itself, it is hidden with the separator after it (the brand's tile beside it still shows the brand; the chip's
+ * accessible name keeps every word). Measured again when the chip changes size. Drawing only, never data. */
+let chipRo = null;
+function fitChipBrand(place0) {
+  const fit = () => {
+    const place = document.querySelector('.tb-place') || place0; if (!place) return;
+    place.classList.remove('tp-nobrand');
+    const el = place.querySelector('.tp-brand'); if (!el || !place.querySelector('.tp-handle')) return;
+    if (el.scrollWidth > el.clientWidth + 1 && el.clientWidth < 40) place.classList.add('tp-nobrand');
+  };
+  fit();
+  /* the chip's own size, and the window's (a chip as wide as its words keeps its size while the brand is hidden) */
+  if (!chipRo && typeof ResizeObserver === 'function') { chipRo = new ResizeObserver(() => fit()); chipRo.observe(place0); addEventListener('resize', fit, { passive: true }); }
 }

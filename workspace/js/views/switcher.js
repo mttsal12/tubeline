@@ -104,7 +104,7 @@ export function recentChips(doc) {
 
 /* ---------- the switcher ---------- */
 let open = null;
-const cellLabel = (b, p, c) => `${b.name}, ${ACCOUNT_NAME[p]} ${c.account.handle}, ${healthWords(c.account).word}, ${c.today}`;
+const cellLabel = (b, p, c) => `${b.name}, ${ACCOUNT_NAME[p]} ${c.account.handle}, ${healthWords(c.account).word}, ${c.today}${c.over ? `. ${c.overWords}` : ''}`;
 function rowsHtml(doc, rows, last, pick = null) {
   return rows.map(r => {
     const b = r.brand, mark = !!last && b.slug === last, pk = (col) => pick && pick.slug === b.slug && pick.col === col ? ' sw-pick' : '';
@@ -115,8 +115,8 @@ function rowsHtml(doc, rows, last, pick = null) {
         const c = r.cells[p], on = r.lit ? r.lit[p] : true, dim = on ? '' : ' sw-dim';
         if (!c) return `<div class="sw-cell sw-none${dim}" data-col="${i + 1}">${pfTag(p)}<span class="sw-h">Not added</span></div>`;
         /* an account on his personal list is never listed as a brand account (brands.switcherRows): no handle, no link */
-        if (c.personal) return `<div class="sw-cell sw-none${dim}" data-col="${i + 1}">${pfTag(p)}<span class="sw-h">On your personal list</span><span class="sw-st"><span class="sw-today">Paused, never posted to</span></span></div>`;
-        return `<a class="sw-cell${dim}${pk(i + 1)}" href="${esc(c.href)}"${on ? ` data-sw="${i + 1}"` : ' tabindex="-1"'} data-col="${i + 1}" aria-label="${esc(cellLabel(b, p, c))}">${pfTag(p)}<span class="sw-h">${esc(c.account.handle)}</span><span class="sw-st">${healthDot(c.account)}<span class="sw-today">${esc(c.today)}</span></span></a>`;
+        if (c.personal) return `<div class="sw-cell sw-none${dim}" data-col="${i + 1}">${pfTag(p)}<span class="sw-h">On your personal list</span><span class="sw-st"><span class="sw-today">Paused, nothing posted now</span></span></div>`;
+        return `<a class="sw-cell${dim}${pk(i + 1)}" href="${esc(c.href)}"${on ? ` data-sw="${i + 1}"` : ' tabindex="-1"'} data-col="${i + 1}" aria-label="${esc(cellLabel(b, p, c))}">${pfTag(p)}<span class="sw-h">${esc(c.account.handle)}</span><span class="sw-st">${healthDot(c.account)}<span class="sw-today">${esc(c.today)}</span></span>${c.over ? `<span class="sw-over xs br-amber" title="${esc(c.overWords)}">${esc(c.over)}</span>` : ''}</a>`;
       }).join('')}
     </div>`;
   }).join('');

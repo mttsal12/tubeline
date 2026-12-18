@@ -82,8 +82,7 @@ export function stepText(doc, st) {
 }
 /** The plan page's intro and subtitle for his platforms: {intro, sub}. */
 export function planWords(doc) {
-  const o = onlyPlatform(doc);
-  return { intro: PLAN.introFor ? PLAN.introFor(myPlatforms(doc)) : PLAN.intro, sub: (o && PLAN.subOnly?.[o]) || PLAN.sub || '' };
+  return { intro: PLAN.introFor ? PLAN.introFor(myPlatforms(doc)) : PLAN.intro, sub: PLAN.sub || '' };
 }
 /** The weeks in plan order, each with its phase. With a doc, each step is in his words (stepText). */
 export const allWeeks = (doc) => PLAN.phases.flatMap(p => p.weeks.map(w => ({ ...w, phase: p, steps: doc ? w.steps.map(st => stepText(doc, st)) : w.steps })));

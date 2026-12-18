@@ -24,6 +24,7 @@ import { PLAN } from '../plan-data.js';
 import * as PUB from '../publish-demo.js';
 /* Wave 8: brands and accounts (brands.js decides every fact; this card only points to the Brands home) */
 import * as BR from '../brands.js';
+import * as SCH from '../schedule.js';   // Wave 9: due and missed posts (schedule.dueNow, the posts Today's "Post now" lists)
 
 const DAY = 864e5;
 /** Two titles that read the same (case, quotes and spaces aside). */
@@ -225,7 +226,7 @@ function brandAttention(doc) {
   for (const b of BR.growthOrder(doc)) {
     const list = ny.byBrand.get(b.id) || [], n = list.length; if (!n) continue;
     const bad = list.some(i => i.kind === 'personal' || i.kind === 'post');
-    rows.push({ key: 'brand', about: 'brand:' + b.id, title: `${b.name}: ${n} ${n === 1 ? 'thing needs' : 'things need'} you`, detail: list.slice(0, 3).map(i => i.text).join(' · ') + (n > 3 ? ` · and ${n - 3} more on its page` : ''), link: `#/b/${b.slug}`, kind: bad ? 'bad' : 'warn', icon: 'alert', label: 'Open the brand' });
+    rows.push({ key: 'brand', about: 'brand:' + b.id, title: `${b.name}: ${n} ${n === 1 ? 'thing needs' : 'things need'} you`, detail: list.slice(0, 3).map(i => i.short || i.text).join(' · ')   /* R85: the short state; the full why is on Today and the post */ + (n > 3 ? ` · and ${n - 3} more on its page` : ''), link: `#/b/${b.slug}`, kind: bad ? 'bad' : 'warn', icon: 'alert', label: 'Open the brand' });
   }
   return rows;
 }
@@ -393,6 +394,9 @@ const upHeadWords = (doc) => { const hb = BR.homeBrand(doc); return `${hb ? `${h
  *  brands.postStateIn (through todayOf and upcomingOf), so a paused or personal account's post reads Held, never Planned. null
  *  when none. */
 function nextBrandPost(doc, a, now) {
+  /* Wave 9 (docs/WAVE9-BRIEF.md B7): a missed post is treated like a due one: the oldest post to post now on this account (of any
+   * day, schedule.dueNow: the same posts as Today's Post now) comes first */
+  const d = SCH.dueNow(doc, now).find(v => v.account?.id === a.id); if (d) return { ...d.post, now: d.state };
   const t = BR.todayOf(doc, a, now).list.find(p => (p.now === 'due' || p.now === 'held') && Date.parse(p.at) <= now);
   return t || BR.upcomingOf(doc, a.brandId, now).find(p => p.accountId === a.id) || null;
 }
@@ -403,12 +407,23 @@ function brandUpHtml(doc) {
   const now = Date.now(), held = [];
   const li = brands.map(b => BR.accountsOf(doc, b.id).map(a => {
     const p = nextBrandPost(doc, a, now); if (p) held.push(p);
-    return html`<li class="ov-up"><div class="ov-up-p"><strong>${b.name} · ${BR.accountLabel(doc, a)}</strong>${raw(p ? chip(BR.POST_WORDS[p.now] || p.now, p.now === 'due' ? 'warn' : p.now === 'held' ? 'bad' : 'idle') : '')}</div>
-      <p class="small ${p ? '' : 'muted'}">${p ? `${BR.whenWords(p.at, b.timeZone)} (${BR.tzWords(b.timeZone)}): “${p.title}”` : a.paused ? 'Nothing planned: this account is paused, so no post is planned for it.' : 'Nothing planned. Approve a video for this brand to plan its posts.'} <a href="#/b/${b.slug}/${a.platform}">Open the account<span class="sr-only">: ${b.name}, ${BR.accountLabel(doc, a)}</span></a></p></li>`;
+    /* R79: a planned post over its day's number or in his quiet hours says so here too (schedule.postView, the words of Today, the
+     * Calendar, the brand and account pages), never a plain "Planned" */
+    const v = p ? SCH.postView(doc, p, now) : null, warnV = v && (v.over || v.quiet || (v.clash && p.now !== 'held'));
+    /* R82 (owner, 13 Dec 2026; reviewers R81): a missed post is moved to the next free time or skipped, never posted late: its words are
+     * postView's (they name the time Tubeline offers) and its link says what the card offers */
+    /* R85 (reviewers R84): a missed post shows only its chip (postView().stateShort) and the link; the full why is on Today and its card */
+    const missV = !!v && !warnV && p.now === 'missed', linkW = warnV ? 'See why' : missV ? (v.offer ? 'Move it or skip it' : 'Skip it') : 'Open the steps';
+    /* R85 (reviewers R85): a post in his quiet hours gets the short form Brands home and Needs you use ("In your quiet hours: move it or
+     * skip it"); the full why is on Today and its card. Every sentence ends with a full stop before the links. */
+    const stop = (w) => /[.?!]$/.test(w) ? w : `${w}.`;
+    const warnW = !warnV ? '' : v.quiet && !v.over ? `In your quiet hours: ${v.offer ? 'move it or skip it' : 'skip it'}.` : stop(v.words);
+    return html`<li class="ov-up"><div class="ov-up-p"><strong>${b.name} · ${BR.accountLabel(doc, a)}</strong>${raw(p ? chip(warnV ? (v.over ? (v.over.isToday ? 'Over today’s number' : 'Over that day’s number') : v.quiet ? 'In your quiet hours' : v.clash.kind === 'gap' ? 'Not yet' : 'Not today') : missV ? v.stateShort : BR.POST_WORDS[p.now] || p.now, warnV || p.now === 'due' || p.now === 'missed' ? 'warn' : p.now === 'held' ? 'bad' : 'idle') : '')}</div>
+      <p class="small ${p ? '' : 'muted'}">${p ? `${SCH.dateTimeWords(doc, b, p.at)}: “${p.title}”${warnV ? `. ${warnW}` : '.'}` : a.paused ? 'Nothing planned: this account is paused, so no post is planned for it.' : 'Nothing planned. Approve a video for this brand to plan its posts.'} ${raw(p && (p.now === 'due' || p.now === 'missed' || warnV) ? html`<a href="#/handoff/${p.id}" aria-label="${linkW}: ${b.name}, ${BR.accountLabel(doc, a)}">${linkW}</a> · ` : '')}<a href="#/b/${b.slug}/${a.platform}" aria-label="Open the account: ${b.name}, ${BR.accountLabel(doc, a)}">Open the account</a></p></li>`;
   }).join('')).join('');
   const hw = BR.heldWords(held, doc);
   return html`<h3 class="small" style="margin:var(--sp-3) 0 0">Brand accounts: next post on each</h3>
-    <p class="xs faint">Planned from your approvals, in each brand's time zone. Today you post each one by hand when it is due; nothing is sent.${doc.mode === 'demo' ? ' Example posts, made up.' : ''}</p>
+    <p class="xs faint">Planned from your approvals, in each brand's time zone, with your phone’s time in brackets when its clock differs. Today you post each one by hand when it is due; nothing is sent.${doc.mode === 'demo' ? ' Example posts, made up.' : ''}</p>
     <ul class="ov-ups">${raw(li)}</ul>${raw(hw ? html`<p class="xs faint">${hw}</p>` : '')}`;
 }
 /* R44: a demo release scheduled on the simulated YouTube happens only while this page is open (the Schedule dialog's words) */
@@ -437,7 +452,9 @@ function upCompactHtml(doc) {
 const BR_TILE = (b) => `<span aria-hidden="true" style="display:inline-grid;place-items:center;flex:none;width:26px;height:26px;border-radius:${b.logo?.shape === 'round' ? '50%' : '7px'};background:${esc(b.logo?.colour || '#4A4A52')};color:#fff;font:700 11px/1 var(--display)">${esc(b.logo?.initials || '?')}</span>`;
 function brandsHtml(doc) {
   const list = BR.growthOrder(doc); if (!list.length) return '';
-  const ny = BR.needsYou(doc), g = BR.guardState(doc), wait = BR.approvalCounts(doc).total;
+  /* R87 (reviewers R87: "Approve: 3 waiting" counted a video with no brand, which the Approve page and its tab badge do not): the
+   * same words as the Approve page, "2 waiting, 1 with no brand yet" (brands.approvalCounts) */
+  const ny = BR.needsYou(doc), g = BR.guardState(doc), acs = BR.approvalCounts(doc), wait = [acs.approve ? `${acs.approve} waiting` : '', acs.assign ? `${acs.assign} with no brand yet` : ''].filter(Boolean).join(', ');
   const rows = list.map(b => { const n = (ny.byBrand.get(b.id) || []).length, ac = BR.accountsOf(doc, b.id);
     return html`<li><div style="display:flex;gap:var(--sp-2);align-items:center;min-width:0">${raw(BR_TILE(b))}<div style="min-width:0"><a href="#/b/${b.slug}" style="color:inherit"><strong>${b.name}</strong></a>
       <span class="au-by small muted">${ac.map(a => BR.accountLabel(doc, a)).join(' · ') || 'No accounts yet'}</span></div></div>${raw(n ? chip(`Needs you: ${n}`, 'warn') : chip('Nothing waiting', 'ok'))}</li>`; });
@@ -447,7 +464,7 @@ function brandsHtml(doc) {
     <ul class="au-list">${rows.map(r => raw(r))}</ul>
     <p class="small" style="color:${g.clash.length ? 'var(--red)' : 'var(--ink-2)'}"><strong>Personal-account guard:</strong> ${g.words}</p>
     ${raw(ny.unassigned.length ? html`<p class="small">${ny.unassigned.length === 1 ? 'A finished video has' : `${ny.unassigned.length} finished videos have`} no brand yet. Nothing can happen to ${ny.unassigned.length === 1 ? 'it' : 'them'} until you pick one.</p>` : '')}
-    <div class="row-flex"><a class="btn btn-primary btn-sm" href="#/brands">Open Brands</a><a class="btn btn-ghost btn-sm" href="#/approve">${wait ? `Approve: ${wait} waiting` : 'Approve'}</a></div></section>`;
+    <div class="row-flex"><a class="btn btn-primary btn-sm" href="#/today" aria-label="Open Today${ny.count ? `: ${ny.words}` : ''}">Open Today</a><a class="btn btn-ghost btn-sm" href="#/brands">Open Brands</a><a class="btn btn-ghost btn-sm" href="#/approve">${wait ? `Approve: ${wait}` : 'Approve'}</a></div></section>`;
 }
 function autoHtml(doc) {
   /* R36: the same block Publishing and Settings show (shell.js autoStatusHtml, from publish-demo.js automationStatus) */

@@ -13,7 +13,8 @@
  * hook and over 60 seconds, yet the most viewed). Dates are calendar days in local time (never UTC slices, which put an evening
  * post on the next day).
  */
-import { workspace, video, publishJob, analyticsSnapshot, auditEvent, idea, liveState, experiment, CONN, ymdIn, zonedIso, addBrands } from './contracts.js';
+import { workspace, video, publishJob, analyticsSnapshot, auditEvent, idea, liveState, experiment, CONN, ymdIn, zonedIso, addBrands, brandPost, MODE } from './contracts.js';
+import { slotsForDay } from './schedule.js';
 
 const DAY = 864e5, HOUR = 36e5;
 
@@ -293,8 +294,9 @@ export function demoWorkspace() {
  * The demo's own channel becomes the brand "Pocket Physics (demo)" (its YouTube channel and TikTok account, no Instagram yet), and
  * two made-up example brands show a network of accounts: "Untold Games (example)" (fan lore, fan-made, never canon) and "Home Fit
  * Basics (example)" (beginner home fitness, strict health-claim checks), 3 accounts each. Every handle, id and number is MADE UP
- * and labelled. No hashtags in any caption (the owner: "lets try and get on the feed first"). Posts are today's, in each brand's own
- * time zone; they are relative to the moment the demo data is made. Called by contracts.js (migration 13 -> 14 and
+ * and labelled. No hashtags in any caption (the owner: "lets try and get on the feed first"). Wave 9 fixed the Wave 8 note that the
+ * example posts were made for the day the demo was made only: demoExamplePosts makes them for yesterday, today and the next two days,
+ * and rollDemoDay makes them again whenever the demo is opened on a later day (posts he changed stay as they are). Called by contracts.js (migration 13 -> 14 and
  * brandsFromConnections) with the workspace document being built. */
 export const DEMO_BRAND_IDS = Object.freeze({ pp: 'brand_pocket_physics', ug: 'brand_untold_games', hf: 'brand_home_fit' });
 export const EXAMPLE_WORDS = 'Example: a made-up brand. Nothing here is real or sent anywhere.';
@@ -327,29 +329,22 @@ export function demoBrandsSeed(w = {}, ref = Date.now()) {
   const sp = (start, step, wob = 0) => Array.from({ length: 14 }, (_, i) => Math.max(0, Math.round(start + step * i + (i % 3 === 0 ? -wob : wob))));
   const A = (x) => ({ ownerId: owner, demo: true, example: true, connection: { status: 'connected', demo: true }, createdAt: new Date(ref - 40 * DAY).toISOString(), ...x, numbers: { source: 'example', asOf: new Date(ref - 2 * HOUR).toISOString(), ...x.numbers } });
   const accounts = [
-    A({ id: 'acct_ug_yt', brandId: ug, platform: 'youtube', handle: '@untoldgames.example', platformId: 'UCexample0000000000000001', capPerDay: 2, ramp: { startedAt: dayAgo(16) }, slots: { times: ['09:30', '15:00'], suggestedAt: dayAgo(16), lockedAt: dayAgo(15) },
+    A({ id: 'acct_ug_yt', brandId: ug, platform: 'youtube', handle: '@untoldgames.example', platformId: 'UCexample0000000000000001', capPerDay: 2, ramp: { startedAt: dayAgo(16) }, slots: { times: ['10:30', '15:00'], suggestedAt: dayAgo(16), lockedAt: dayAgo(15) }, pattern: DEMO_PATTERNS.acct_ug_yt,
       numbers: { followers: 212, followers28: 168, viewsToday: 4100, views7: 23800, views28: 61000, viewsStart: 64800, spark: sp(1200, 230, 150) } }),
-    A({ id: 'acct_ug_tt', brandId: ug, platform: 'tiktok', handle: '@untoldgames.ex', platformId: 'example-open-id-ug', capPerDay: 2, ramp: { startedAt: dayAgo(16) }, slots: { times: ['12:30', '18:00'], suggestedAt: dayAgo(16), lockedAt: dayAgo(15) },
+    A({ id: 'acct_ug_tt', brandId: ug, platform: 'tiktok', handle: '@untoldgames.ex', platformId: 'example-open-id-ug', capPerDay: 2, ramp: { startedAt: dayAgo(16) }, slots: { times: ['12:30', '18:00'], suggestedAt: dayAgo(16), lockedAt: dayAgo(15) }, pattern: DEMO_PATTERNS.acct_ug_tt,
       numbers: { followers: 1480, followers28: 1190, viewsToday: 9600, views7: 51200, views28: 132000, viewsStart: 141500, spark: sp(3000, 480, 300) } }),
     A({ id: 'acct_ug_ig', brandId: ug, platform: 'instagram', handle: '@untold.games.ex', platformId: 'example-ig-user-ug', capPerDay: 2, ramp: { startedAt: dayAgo(3) }, slots: { times: ['19:00'], suggestedAt: dayAgo(3), lockedAt: null },
       numbers: { followers: 96, followers28: 96, viewsToday: 700, views7: 3100, views28: 3100, viewsStart: 3100, spark: [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 600, 900, 700] } }),
     A({ id: 'acct_hf_yt', brandId: hf, platform: 'youtube', handle: '@homefitbasics.example', platformId: 'UCexample0000000000000002', capPerDay: 3, ramp: { startedAt: dayAgo(38) }, slots: { times: ['09:00', '13:30', '18:00'], suggestedAt: dayAgo(38), lockedAt: dayAgo(37) },
       numbers: { followers: 318, followers28: 141, viewsToday: 5200, views7: 30400, views28: 118000, viewsStart: 162000, spark: sp(3600, 120, 400) } }),
-    A({ id: 'acct_hf_tt', brandId: hf, platform: 'tiktok', handle: '@homefitbasics.ex', platformId: 'example-open-id-hf', capPerDay: 2, ramp: { startedAt: dayAgo(38) }, slots: { times: ['11:00', '16:30'], suggestedAt: dayAgo(38), lockedAt: dayAgo(37) },
+    A({ id: 'acct_hf_tt', brandId: hf, platform: 'tiktok', handle: '@homefitbasics.ex', platformId: 'example-open-id-hf', capPerDay: 2, ramp: { startedAt: dayAgo(38) }, slots: { times: ['11:00', '16:30'], suggestedAt: dayAgo(38), lockedAt: dayAgo(37) }, pattern: DEMO_PATTERNS.acct_hf_tt,
       numbers: { followers: 2210, followers28: 820, viewsToday: 7400, views7: 44900, views28: 171000, viewsStart: 233000, spark: sp(5400, 160, 500) } }),
     A({ id: 'acct_hf_ig', brandId: hf, platform: 'instagram', handle: '@home.fit.basics.ex', platformId: 'example-ig-user-hf', capPerDay: 2, ramp: { startedAt: dayAgo(38) }, slots: { times: ['12:00', '20:00'], suggestedAt: dayAgo(38), lockedAt: dayAgo(37) },
       health: { state: 'check', why: 'The weekly Account Status check in the Instagram app is due (example).', at: new Date(ref - 5 * HOUR).toISOString() },
       numbers: { followers: 540, followers28: 210, viewsToday: 1900, views7: 9800, views28: 37000, viewsStart: 52000, spark: sp(1100, 60, 200) } })
   ];
-  /* today's posts, in each brand's own time zone: a slot that has passed is 'posted', except the first one still to come within the hour */
-  const posts = [], plan = { acct_ug_yt: ['The 43rd Games: the flooded arena (fan-made)', 'The 22nd Games: the glass desert (fan-made)'], acct_ug_tt: ['The 43rd Games: the flooded arena (fan-made)', 'The 22nd Games: the glass desert (fan-made)'],
-    acct_ug_ig: ['The 43rd Games: the flooded arena (fan-made)'], acct_hf_yt: ['Wall push-ups, step by step', 'How much water? What the sources say', 'A 5-minute stretch before bed'],
-    acct_hf_tt: ['Wall push-ups, step by step', 'How much water? What the sources say'], acct_hf_ig: ['Wall push-ups, step by step', 'How much water? What the sources say'] };
-  for (const a of accounts) {
-    const b = brands.find(x => x.id === a.brandId), day = ymdIn(b.timeZone, ref);
-    a.slots.times.forEach((t, i) => { const at = zonedIso(day, t, b.timeZone); if (!plan[a.id][i]) return;
-      posts.push({ id: `post_${a.id}_${i}`, ownerId: owner, accountId: a.id, brandId: a.brandId, title: plan[a.id][i], at, state: Date.parse(at) < ref - HOUR ? 'posted' : 'planned', demo: true, example: true }); });
-  }
+  /* Wave 9: the example posts are made by demoExamplePosts (from the accounts' own patterns and times), not here */
+  const posts = [];
   const F = (x) => ({ ownerId: owner, demo: true, example: true, draftedBy: 'demo', ...x });
   const finished = [
     F({ id: 'fin_ug_43', brandId: ug, source: 'folder', fileName: 'untold-43rd-flooded-city.mp4', title: 'What happened in the 43rd Hunger Games? (fan-made)', lengthSec: 72, year: 43, aiVoice: true, aiVisuals: true,
@@ -372,4 +367,106 @@ export function demoBrandsSeed(w = {}, ref = Date.now()) {
   return { legacy, legacyHandles: { youtube: DEMO_CHANNEL.handle }, legacyStart: dayAgo(60), legacyNumbers,
     legacySlots: { youtube: { times: ['17:00'], suggestedAt: dayAgo(60), lockedAt: dayAgo(59) }, tiktok: { times: ['18:30'], suggestedAt: dayAgo(60), lockedAt: dayAgo(59) } },
     brands, accounts, personal, finished, posts };
+}
+
+/* ---------- Wave 9 (docs/WAVE9-BRIEF.md "Example data"): weekday patterns and example posts that never go stale ---------- */
+/** Example weekday patterns (Monday first): fewer posts at the weekend. The other example accounts post their number every day. */
+export const DEMO_PATTERNS = Object.freeze({ acct_ug_yt: [2, 2, 2, 2, 2, 1, 1], acct_ug_tt: [2, 2, 2, 2, 2, 1, 2], acct_hf_tt: [2, 2, 2, 2, 2, 1, 1] });
+const EX_TITLES = {
+  'fan-lore': ['The 43rd Games: the flooded arena (fan-made)', 'The 22nd Games: the glass desert (fan-made)', 'The 31st Games: the cold arena (fan-made)', 'The 58th Games: the clock tower (fan-made)',
+    'The 12th Games: the salt flats (fan-made)', 'The 67th Games: the sunken train (fan-made)', 'The 36th Games: the mirror maze (fan-made)', 'The 19th Games: the ash forest (fan-made)'],
+  health: ['Wall push-ups, step by step', 'How much water? What the sources say', 'A 5-minute stretch before bed', 'Chair squats for beginners', 'Walking breaks at your desk', 'Three ways to start moving at home',
+    'Breathing while you work out', 'A gentle warm-up for stiff mornings']
+};
+/** The example caption of one post (its platform's): fan lore says fan-made and not affiliated; health says where the sources are. */
+function exampleCaption(b, platform, title) {
+  if (b.rules === 'fan-lore') {
+    const line = 'A fan-made story: invented events are labelled in the video; official facts are stated as facts.';
+    return platform === 'youtube' ? { title, text: `${line} ${b.notAffiliated}` } : { title: '', text: `${title}. ${line} Not affiliated with Lionsgate, Suzanne Collins or Scholastic.` };
+  }
+  const line = 'For beginners, no equipment. Sources are shown in the video.';
+  return platform === 'youtube' ? { title, text: `${line} Talk to your doctor before starting if you have a health condition.` } : { title: '', text: `${title}. ${line}` };
+}
+/** The example posts of the example accounts, for yesterday, today, tomorrow (one post per account) and nothing the day after (so
+ *  Plan the next 3 days has room). Each day uses slotsForDay, the same rule real planning uses (weekday pattern, ramp, his quiet hours).
+ *  The same video goes to a brand's three accounts. Yesterday: posted, except one missed (Home Fit Basics' Instagram, still to post)
+ *  and one skipped (Untold Games' TikTok). Today: a time more than an hour ago is posted; later ones are planned. All made up. */
+export function demoExamplePosts(w, ref = Date.now()) {
+  const out = [], owner = w.ownerId || 'owner_demo';
+  for (const a of (w.accounts || []).filter(x => x.example)) {
+    const b = (w.brands || []).find(x => x.id === a.brandId); if (!b) continue;
+    const titles = EX_TITLES[b.rules] || EX_TITLES.health;
+    [-1, 0, 1].forEach((d, di) => {
+      const ymd = ymdIn(b.timeZone, ref + d * DAY), sl = slotsForDay(w, a, ymd).slots.slice(0, d === 1 ? 1 : 9);
+      sl.forEach((s, i) => {
+        const title = titles[(di * 3 + i) % titles.length], last = i === sl.length - 1;
+        let state = d < 0 ? 'posted' : d === 0 && Date.parse(s.at) < ref - HOUR ? 'posted' : 'planned';
+        if (d < 0 && a.id === 'acct_hf_ig' && last) state = 'planned';   // missed yesterday: still in Needs you as Post now
+        if (d < 0 && a.id === 'acct_ug_tt' && i === 0) state = 'skipped';
+        out.push({ id: `post_ex_${a.id}_${ymd}_${i}`, ownerId: owner, accountId: a.id, brandId: a.brandId, finishedId: '', title, at: s.at, state, caption: exampleCaption(b, a.platform, title),
+          postedAt: state === 'posted' ? new Date(Date.parse(s.at) + 4 * 60e3).toISOString() : null, skippedAt: state === 'skipped' ? s.at : null, demo: true, example: true,
+          /* R83: the one example post made missed on purpose (rollDemoDay keeps it missed; any other example post whose time passes is posted) */
+          exampleMissed: d < 0 && a.id === 'acct_hf_ig' && last });
+      });
+    });
+  }
+  return out;
+}
+const addDaysYmd = (ymd, n) => { const [y, m, d] = String(ymd).split('-').map(Number), t = new Date(Date.UTC(y, m - 1, d + n)); return t.toISOString().slice(0, 10); };
+const ymdDiff = (a, b) => Math.round((Date.UTC(...b.split('-').map((v, i) => i === 1 ? v - 1 : +v)) - Date.UTC(...a.split('-').map((v, i) => i === 1 ? v - 1 : +v))) / DAY);
+/** Wave 9: the demo's example posts are for the current day, always (a load step, like contracts.guardAtLoad: never run while a page
+ *  renders). When the demo opens on a later day than its example posts were made for (doc.demoDay, his phone's day), or with force:
+ *  the example accounts' and videos' relative dates (ramp start, accepted-times dates, numbers' age, made time) move on by the same
+ *  number of days; the example posts he never changed are made again (demoExamplePosts); posts he changed (byOwnerAt), and every
+ *  post, brand, account or video he made himself, stay exactly as they are. Returns true when something changed. Demo only. */
+export function rollDemoDay(w, now = Date.now(), { force = false } = {}) {
+  if (!w || w.mode !== MODE.DEMO) return false;
+  const ptz = w.schedule?.phoneTz || 'America/Chicago', today = ymdIn(ptz, now);   /* R80: his phone is on Central time until he picks another */
+  if (!force && w.demoDay === today) return false;
+  /* a Wave 8 document has no demoDay: its example posts (ids post_acct_...) were made for the day the demo was made */
+  /* R83 (reviewers R82: changing his phone's clock to London "rolled" the demo a day and rewrote what was on screen): the days are
+   * counted from the MOMENT the demo last rolled (demoAt), read on his phone's current clock, so a clock change alone moves nothing */
+  let from = w.demoAt && !force ? ymdIn(ptz, Date.parse(w.demoAt)) : w.demoDay;   /* force: a new or migrated demo, as before */
+  /* read on his phone's clock, like today, so the two days are counted in one time zone */
+  if (!from) { const p = (w.posts || []).find(x => x.example && /^post_acct_/.test(x.id)); from = p ? ymdIn(ptz, Date.parse(p.at)) : ''; }
+  const delta = from ? ymdDiff(from, today) : 0;
+  if (delta) {   /* back too: moving his phone's clock west by a day shifts the example dates back, so their ages stay right */
+    const sh = (iso) => iso ? new Date(Date.parse(iso) + delta * DAY).toISOString() : iso, shY = (y) => y ? addDaysYmd(y, delta) : y;
+    for (const a of (w.accounts || []).filter(x => x.example)) {
+      a.ramp.startedAt = shY(a.ramp.startedAt); a.slots.suggestedAt = shY(a.slots.suggestedAt); a.slots.lockedAt = shY(a.slots.lockedAt);
+      a.createdAt = sh(a.createdAt); if (a.numbers) a.numbers.asOf = sh(a.numbers.asOf); if (a.health?.at) a.health.at = sh(a.health.at);
+    }
+    for (const b of (w.brands || []).filter(x => x.example)) b.createdAt = sh(b.createdAt);
+    for (const f of (w.finished || []).filter(x => x.example && x.state === 'waiting')) f.madeAt = new Date(Math.min(now - 60e3, Date.parse(sh(f.madeAt)))).toISOString();
+  }
+  const accById = new Map((w.accounts || []).map(a => [a.id, a])), tzOf = (p) => (w.brands || []).find(b => b.id === accById.get(p.accountId)?.brandId)?.timeZone || ptz;
+  const bday = (p) => ymdIn(tzOf(p), Date.parse(p.at));
+  if (force) w.posts = (w.posts || []).filter(p => !p.example || p.byOwnerAt);   /* a new or migrated demo: all example posts made fresh */
+  else {
+    /* R83 (reviewers R82): what is on screen is never rewritten. Example posts that went up or were skipped keep their state, a paused
+     * account keeps its history, and no missed post is invented: an untouched example post stays as it is, except
+     *  - one older than the brand's yesterday is dropped (out of every screen; the one missed on purpose stays in Needs you), and
+     *  - one still planned whose time passed more than an hour ago, on an account that can post, is the demo's made-up "it went up"
+     *    (like a fresh demo's earlier posts of the day), never a new missed post. */
+    const keep = [];
+    for (const p of w.posts || []) {
+      if (!p.example || p.byOwnerAt) { keep.push(p); continue; }
+      const tz = tzOf(p), yday = addDaysYmd(ymdIn(tz, now), -1), a = accById.get(p.accountId);
+      const missedOnPurpose = p.state === 'planned' && (p.exampleMissed || (p.accountId === 'acct_hf_ig' && !w.demoAt && from && bday(p) < from));
+      if (bday(p) < yday && !missedOnPurpose) continue;
+      if (p.state === 'planned' && !missedOnPurpose && Date.parse(p.at) < now - HOUR && a && !a.paused && !(w.personalAccounts || []).some(x => x.handle === a.handle)) {
+        p.state = 'posted'; p.postedAt = new Date(Date.parse(p.at) + 4 * 60e3).toISOString();
+      }
+      keep.push(p);
+    }
+    w.posts = keep;
+  }
+  /* new example posts only for an example account's brand day that has none yet (the next day, once the demo moves on) */
+  const has = new Set(w.posts.filter(p => p.example).map(p => `${p.accountId}|${bday(p)}`)), ids = new Set(w.posts.map(p => p.id));
+  /* only one example post is ever missed on purpose: while it is still there, a new day's would-be missed one went up instead */
+  const missedThere = w.posts.some(p => p.exampleMissed && p.state === 'planned');
+  w.posts.push(...demoExamplePosts(w, now).filter(p => !ids.has(p.id) && !has.has(`${p.accountId}|${bday(p)}`))
+    .map(p => missedThere && p.exampleMissed ? { ...p, state: 'posted', postedAt: new Date(Date.parse(p.at) + 4 * 60e3).toISOString(), exampleMissed: false } : p).map(brandPost));
+  w.demoDay = today; w.demoAt = new Date(now).toISOString();
+  return true;
 }

@@ -1059,7 +1059,7 @@ const connHandle = (doc, p) => { const c = doc?.connections?.[p]; if (!c || c.st
 export function accountBlock(job, doc) {
   if (!job) return '';
   const ch = connHandle(doc, job.platform), cp = ch ? BR.personalBlocked(doc, job.platform, ch) : '';
-  if (cp) return `${SITE[job.platform] || job.platform} is connected to ${ch}. ${cp} Connect your brand account instead.`;
+  if (cp) return `${SITE[job.platform] || job.platform} is connected to an account on your personal list. Tubeline never uses it. Connect your brand account instead.`;   /* R79: never its handle */
   const ja = jobAccount(doc, job), a = ja?.account; if (!a) return '';
   if (BR.isPersonalClash(doc, a) || BR.personalBlocked(doc, a.platform, a.handle)) return `${BR.accountLabel(doc, a)}: paused, nothing more is sent through it. ${BR.PERSONAL_RESUME}`;   /* R72: never its handle */
   if (a.paused) return `${BR.handleWords(a)} is paused (${String(BR.pausedWhy(doc, a)).replace(/[.\s]+$/, '')}). Only this account stops; start it again on its page in Brands.`;
@@ -4188,10 +4188,10 @@ export async function selfCheck() {
       ok(A.pauseAccount(yt.id, 'A warning from YouTube (self check)') === '' && /is paused/.test(actionBlock(fy, 'upload_private', D())) && actionBlock(ft, 'phone', D()) === ''
         && (!oj || A.confirmSend(oj.id, 'upload_private') === accountBlock(oj, D())) && JSON.stringify(D().publishJobs) === n0, 'Wave 8: a paused account refuses every send (confirmSend included) and changes nothing; the brand\'s TikTok keeps going');
       ok(A.resumeAccount(yt.id) === '' && accountBlock(fy, D()) === '', 'Wave 8: started again, it may send');
-      ok(A.markPersonal({ platform: 'tiktok', handle: tt.handle }) === '' && /personal TikTok|TikTok: on your personal list/.test(actionBlock(ft, 'phone', D())) && A.resumeAccount(tt.id) !== '', 'Wave 8: a brand handle marked personal is never posted to, not even from the phone');
+      ok(A.markPersonal({ platform: 'tiktok', handle: tt.handle }) === '' && /personal TikTok|TikTok: on your personal list|TikTok is connected to an account on your personal list/.test(actionBlock(ft, 'phone', D())) && !actionBlock(ft, 'phone', D()).includes(tt.handle) && A.resumeAccount(tt.id) !== '', 'Wave 8: a brand handle marked personal is never posted to, not even from the phone (R79: the refusal never names the handle)');
       const pid = D().personalAccounts.find(x => x.handle === tt.handle)?.id; A.unmarkPersonal(pid); A.resumeAccount(tt.id);
       const c0 = D().connections.tiktok.account; D().connections.tiktok.account = '@your.personal.tt (demo)';
-      ok(/connected to @your\.personal\.tt/.test(accountBlock(ft, D())), 'Wave 8: the personal account connected on a platform blocks every send there');
+      ok(/connected to an account on your personal list/.test(accountBlock(ft, D())) && !/your\.personal/.test(accountBlock(ft, D())), 'Wave 8: the personal account connected on a platform blocks every send there (R79: without naming its handle)');
       D().connections.tiktok.account = c0;
       const rows = brandPostRows(D());
       ok(rows.length === D().brands.length && rows.every(r => r.rows.length === 3 && r.rows.map(x => x.platform).join() === 'youtube,tiktok,instagram') && rows.some(r => r.rows.find(x => x.platform === 'instagram')?.account)

@@ -3,9 +3,9 @@
  * Shapes are plain JSON so the same records live in the demo (browser storage) and in Supabase (jsonb + columns).
  * Bump SCHEMA and add a step to MIGRATIONS whenever a shape changes. Never delete a field that saved data may hold.
  */
-export const SCHEMA = 14;
+export const SCHEMA = 15;
 
-import { demoHistory, DEMO_KINDS, demoMoney, demoShortsPlan, demoVideoMoney, demoBrandsSeed } from './fixtures.js';
+import { demoHistory, DEMO_KINDS, demoMoney, demoShortsPlan, demoVideoMoney, demoBrandsSeed, rollDemoDay, DEMO_PATTERNS } from './fixtures.js';
 import { SEED as MOON_SEED } from './seed/moon.js';
 
 /* ---- enums ---- */
@@ -30,6 +30,9 @@ export const andList = (a) => { const x = (a || []).filter(v => v != null && v !
 export const aAn = (w) => `${/^[aeiou]/i.test(String(w || '')) ? 'an' : 'a'} ${w}`;
 export const ALL_PLACES = andList(ACCOUNT_PLATFORMS.map(p => PLATFORM_NAMES[p]));   // 'YouTube Shorts, TikTok and Instagram Reels'
 export const CHANNEL_PLACES = andList(PLATFORMS.map(p => PLATFORM_NAMES[p]));       // 'YouTube Shorts and TikTok'
+/* R77: what Tubeline makes, said ONE way at the top of the Wave 1-7 pages (Studio, Plan, Publishing). It names every place, Instagram
+ * Reels included (added 2026-12-11); the scope note under it (shell.js scopeNote) says which of them that page works on. */
+export const SHORTS_LINE = `Short vertical videos (9:16) for ${ALL_PLACES}.`;
 /* R72: the one way every screen says why a TikTok time is only a reminder. TikTok's own web scheduler exists (tiktok.com, 15 minutes
  * to 10 days ahead, Business Account need unconfirmed: docs/MULTI-ACCOUNT-PLAN.md), so never say "TikTok has no scheduling":
  * it is Tubeline that does not schedule TikTok. */
@@ -39,7 +42,14 @@ export const ACCOUNT_ROUTES = Object.freeze(['by-hand', 'api']);
 export const ACCOUNT_HEALTH = Object.freeze(['ok', 'check', 'warn', 'strike']);
 export const FINISHED_SOURCES = Object.freeze(['studio', 'folder']);
 export const FACT_KINDS = Object.freeze(['official', 'fan-made', 'claim']);
-export const POST_STATES = Object.freeze(['planned', 'posted', 'failed', 'by-hand']);
+/* Wave 9 (schema 15): 'skipped' (he chose not to post it) and 'pencil' (a time Plan the next 3 days suggested for a video still waiting
+ * for his approval; it becomes 'planned' only when he approves the video). 'due' and 'missed' are never saved: schedule.js works them
+ * out from the time (brands.postState). */
+export const POST_STATES = Object.freeze(['planned', 'posted', 'failed', 'by-hand', 'skipped', 'pencil']);
+/** How a posted link was checked: 'handle' (the link shows the account's handle) or 'confirmed' (the link shows no handle, he confirmed). */
+export const LINK_CHECKS = Object.freeze(['handle', 'confirmed']);
+/** R80: why a post was moved to a time Tubeline offered (schedule.rescueMoves). */
+export const MOVED_WHY = Object.freeze(['missed', 'over', 'quiet']);
 /* the owner's numbers (11 Dec 2026): 2 to 3 posts a day per account (1 to 5 allowed; above 3 warns), ramp 1 then 2 a day, quiet hours 00:00-09:00 */
 export const CAP_RANGE = Object.freeze({ min: 1, max: 5, warnAbove: 3, dflt: 2 });
 export const RAMP_DEFAULT = Object.freeze({ week1: 1, week2: 2 });
@@ -115,7 +125,7 @@ export const SETUP_FIELDS = Object.freeze([
   { k: 'voice',     label: 'Voice and tone',             why: 'Saved for when RICHARD writes scripts. The demo\'s narration voice is chosen in Settings, Voice.' },
   { k: 'goals',     label: 'Goals and upload cadence',   why: 'Shown on your Overview: your goal under the greeting, and your weekly upload target in Uploads this week.' },
   { k: 'budget',    label: 'Budget and limits',          why: 'Will cap spending per video and per month once video making is switched on. Nothing is spent in the demo.' },
-  { k: 'timezone',  label: 'Time zone',                  why: 'Every time and schedule is shown in your time zone.' },
+  { k: 'timezone',  label: 'Time zone',                  why: 'Overview, Automation and Publishing show their times in this time zone; the Overview’s brand-account posts show each brand’s own time zone, with your phone’s time in brackets when it differs. Today, the Calendar and quiet hours use “Your phone’s clock” instead (Settings, Brands and accounts).' },
   { k: 'boundaries',label: 'Creative boundaries',        why: 'Ideas that use words from your boundaries are left out.' },
   { k: 'availability', label: 'When you can review',     why: 'Saved for scheduling reviews later. The demo does not use it yet.' }
 ]);
@@ -587,7 +597,14 @@ export function account(x = {}) {
     paused: x.paused && typeof x.paused === 'object' ? { at: isoOr(x.paused.at), why: str(x.paused.why, 240) || 'Paused by you' } : null,
     health: { state: oneOf(h.state, ACCOUNT_HEALTH, 'ok'), why: str(h.why, 240), at: h.at || null },
     connection: { status: oneOf(cn.status, Object.values(CONN), CONN.NONE), demo: !!cn.demo }, fromConnection: oneOf(x.fromConnection, ['youtube', 'tiktok'], ''),
+    /* Wave 9 (schema 15): his posts for each weekday, Monday first (7 whole numbers, each 0 to capPerDay), or null = his number every day */
+    pattern: weekPattern(x.pattern, Math.round(num(x.capPerDay, CAP_RANGE.min, CAP_RANGE.max, CAP_RANGE.dflt))),
     numbers: accountNumbers(x.numbers), createdAt: x.createdAt || now(), demo: !!x.demo, example: !!x.example };
+}
+/** A weekday pattern: 7 whole numbers (Monday first), each 0 to cap, or null. Anything else is null (his number every day). */
+export function weekPattern(p, cap = CAP_RANGE.max) {
+  if (!Array.isArray(p) || p.length !== 7 || p.some(v => !Number.isFinite(Number(v)))) return null;
+  return p.map(v => Math.max(0, Math.min(cap, Math.round(Number(v)))));
 }
 /** A personal account on the never-use list: platform and handle only (never a password). Never connected, never posted to. */
 export function personalAccount(x = {}) {
@@ -612,7 +629,16 @@ export function finishedVideo(x = {}) {
     facts: Array.isArray(x.facts) ? x.facts.slice(0, 40).map(f => ({ text: str(f?.text, 300), kind: oneOf(f?.kind, FACT_KINDS, 'claim'), source: str(f?.source, 300) })).filter(f => f.text) : [],
     cover: { text: str(x.cover?.text, 40), hue: num(x.cover?.hue, 0, 360, 0) }, madeAt: x.madeAt || now(),
     captions: captionSet(x.captions), draftedBy: oneOf(x.draftedBy, ['demo', 'ai', 'owner'], ''), ticks,
-    state: oneOf(x.state, ['waiting', 'approved'], 'waiting'), approvalId: str(x.approvalId, 40), demo: !!x.demo, example: !!x.example };
+    state: oneOf(x.state, ['waiting', 'approved'], 'waiting'), approvalId: str(x.approvalId, 40),
+    /* Wave 9 (schema 15): his copy of the file on this computer. deletedAt: when he told Tubeline he deleted it (Tubeline cannot delete
+     * it itself: schedule.macCopyState) */
+    /* R80: by: who deleted it ('owner' pressed I deleted it, 'tubeline' deleted it in his iCloud Drive folder); saved: where Tubeline
+     * itself saved the file in that folder ({parts, name}, Live only: js/icloud.js saveFinished). Only a saved file is ever deleted by
+     * Tubeline, at the place it was saved. */
+    macCopy: { deletedAt: x.macCopy?.deletedAt ? isoOr(x.macCopy.deletedAt) : null, by: oneOf(x.macCopy?.by, ['owner', 'tubeline'], ''),
+      saved: Array.isArray(x.macCopy?.saved?.parts) && x.macCopy.saved.parts.length && str(x.macCopy.saved.name, 160)
+        ? { parts: x.macCopy.saved.parts.slice(0, 6).map(q => str(q, 120)).filter(Boolean), name: str(x.macCopy.saved.name, 160), at: x.macCopy.saved.at ? isoOr(x.macCopy.saved.at) : null } : null },
+    demo: !!x.demo, example: !!x.example };
 }
 /** His approval of one finished video for its brand's accounts: the final captions, where and when (brand time zone), the exact words
  *  of the confirmation he pressed, the safety-check results. Append-only: never edited after it is made. */
@@ -624,8 +650,27 @@ export function approval(x = {}) {
 }
 /** One post of a finished video on one account. 'planned' becomes due at `at` (brands.js postState); 'by-hand' = handed to him. */
 export function brandPost(x = {}) {
-  return { id: str(x.id, 40) || uid('post'), ownerId: str(x.ownerId, 60), accountId: str(x.accountId, 40), brandId: str(x.brandId, 40), finishedId: str(x.finishedId, 40),
-    title: str(x.title, 120), at: isoOr(x.at), state: oneOf(x.state, POST_STATES, 'planned'), demo: !!x.demo, example: !!x.example };
+  const c = x.caption && typeof x.caption === 'object' ? x.caption : null;
+  return { id: str(x.id, 60) || uid('post'), ownerId: str(x.ownerId, 60), accountId: str(x.accountId, 40), brandId: str(x.brandId, 40), finishedId: str(x.finishedId, 40),
+    title: str(x.title, 120), at: isoOr(x.at), state: oneOf(x.state, POST_STATES, 'planned'),
+    /* Wave 9 (schema 15): the caption for this post's platform as approved ({title, text}; title only on YouTube), the link he pasted
+     * after posting by hand and how it was checked, when he posted or skipped it, when he answered the hand-off card's account question
+     * with the brand's handle, where it was before he moved it, and when HE last changed it (byOwnerAt: example posts he touched are
+     * kept as they are when the demo rolls to a new day, fixtures.rollDemoDay) */
+    caption: c ? { title: str(c.title, 100), text: str(c.text, 5000) } : null,
+    link: str(x.link, 300), linkCheck: oneOf(x.linkCheck, LINK_CHECKS, ''), postedAt: x.postedAt ? isoOr(x.postedAt) : null, skippedAt: x.skippedAt ? isoOr(x.skippedAt) : null,
+    handoffAt: x.handoffAt ? isoOr(x.handoffAt) : null, movedFrom: x.movedFrom ? isoOr(x.movedFrom) : null, byOwnerAt: x.byOwnerAt ? isoOr(x.byOwnerAt) : null,
+    /* R80: why he last moved it to a time Tubeline offered: 'missed' (the next free time after it was missed), 'over' (a free day after
+     * it went over its day's number), 'quiet' (out of his quiet hours), or '' (he picked the time himself, or never moved it) */
+    movedWhy: oneOf(x.movedWhy, MOVED_WHY, ''),
+    /* R80: his phone's clock when he moved it (movedWhy 'quiet' was measured on it; schedule.movedNote names it when his clock changed) */
+    movedTz: str(x.movedTz, 60),
+    /* R81 (reviewers R80: after a reload the hand-off card asked "Post it now anyway?" again): when he said "Post it now anyway"
+     * (store.ACTIONS.postEarly) */
+    earlyAt: x.earlyAt ? isoOr(x.earlyAt) : null,
+    /* R83: the one demo example post made missed on purpose (fixtures.rollDemoDay keeps it missed and never invents another) */
+    exampleMissed: !!x.exampleMissed,
+    demo: !!x.demo, example: !!x.example };
 }
 /** The brand and accounts made from the Wave 1-7 single connection (migration 13 -> 14 and fresh demo data). Demo: "Pocket Physics
  *  (demo)" (fixtures.js). His own workspace: one brand named after the connected YouTube channel, only if something is connected. Every
@@ -651,7 +696,10 @@ export function addBrands(w) {
   const home = made.brands[0];
   if (home) for (const v of w.videos) if (!v.brandId) v.brandId = home.id;
   if (w.mode === MODE.DEMO) { const ex = demoBrandsSeed(w); w.brands.push(...ex.brands.map(brand)); w.accounts.push(...ex.accounts.map(account));
-    w.personalAccounts.push(...ex.personal.map(personalAccount)); w.finished.push(...ex.finished.map(finishedVideo)); w.posts.push(...ex.posts.map(brandPost)); }
+    w.personalAccounts.push(...ex.personal.map(personalAccount)); w.finished.push(...ex.finished.map(finishedVideo));
+    /* Wave 9: the example posts (yesterday, today and the next days) come from the accounts' own patterns and times, so they never
+     * fall in his quiet hours; demoDay is the day they were made for (fixtures.rollDemoDay moves them on to the current day) */
+    rollDemoDay(w, Date.now(), { force: true }); }
   return w;
 }
 /** The whole workspace document. One per owner. */
@@ -688,6 +736,17 @@ export function workspace(x = {}) {
     finished: Array.isArray(x.finished) ? x.finished.slice(-300).map(finishedVideo) : [],
     approvals: Array.isArray(x.approvals) ? x.approvals.slice(-1000).map(approval) : [],
     posts: Array.isArray(x.posts) ? x.posts.slice(-3000).map(brandPost) : [],
+    /* Wave 9 (schema 15): phoneTz = the time zone of HIS phone's clock (quiet hours, midnight to 9:00, follow it; post times are the
+     * brand's). demoDay: the day (his phone's) the demo's example posts are for ('' outside the demo). */
+    /* R80 (owner, 13 Dec 2026): his phone's clock is Central time (America/Chicago) until he picks another. folder: the iCloud Drive
+     * folder he picked in Chrome for the finished videos (Live mode only; its name and when; the folder's handle itself stays in this
+     * browser, js/icloud.js), or null. */
+    schedule: { phoneTz: validZone(x.schedule?.phoneTz) || 'America/Chicago',
+      folder: x.schedule?.folder?.name ? { name: str(x.schedule.folder.name, 120), at: isoOr(x.schedule.folder.at) } : null },
+    demoDay: ymd(x.demoDay),
+    /* R83: the moment the demo's example posts last rolled on (fixtures.rollDemoDay counts new days from it, so a phone clock change alone
+     * moves nothing) */
+    demoAt: x.demoAt && !Number.isNaN(Date.parse(x.demoAt)) ? new Date(x.demoAt).toISOString() : '',
     updatedAt: x.updatedAt || now()
   };
 }
@@ -844,6 +903,19 @@ export const MIGRATIONS = [
     const w = workspace(old);
     if (!(old?.brands || []).length) addBrands(w);
     w.schema = 14; return w;
+  },
+  /* 14 -> 15 (Wave 9): weekday patterns (account.pattern, null = his number every day), the post's caption, link, link check, posted,
+   * skipped, hand-off and moved times, the finished video's macCopy, the workspace's schedule (his phone's time zone) and demoDay.
+   * Every field kept. A demo document's example posts (made in Wave 8 for the day the demo was made only) are made again for the
+   * current day by fixtures.rollDemoDay; nothing he made or changed is touched. */
+  (old) => {
+    const w = workspace(old);
+    if (w.mode === MODE.DEMO && (w.accounts || []).some(a => a.example)) {
+      /* the example accounts get their example weekday patterns (a field they did not have), then today's example posts */
+      for (const a of w.accounts) if (a.example && !a.pattern && DEMO_PATTERNS[a.id]) a.pattern = weekPattern(DEMO_PATTERNS[a.id], a.capPerDay);
+      rollDemoDay(w, Date.now(), { force: true });
+    }
+    w.schema = 15; return w;
   }
 ];
 /* L2 (Wave 6): ONE baseline rule for every experiment, the demo's finished one included. The rule lives in the Live engine
@@ -890,4 +962,5 @@ function ymd(v) { return typeof v === 'string' && /^\d{4}-\d\d-\d\d$/.test(v) ? 
 function isoOr(v) { return typeof v === 'string' && !Number.isNaN(Date.parse(v)) ? v : now(); }
 function cash(v) { if (v == null || v === '') return null; v = Number(v); return Number.isFinite(v) ? Math.round(Math.min(1e7, Math.max(0, v)) * 100) / 100 : null; }
 function count(v) { if (v == null || v === '') return null; v = Number(v); return Number.isFinite(v) ? Math.round(Math.min(1e9, Math.max(0, v))) : null; }
+function validZone(z) { if (typeof z !== 'string' || !z || z.length > 60) return ''; try { new Intl.DateTimeFormat('en', { timeZone: z }); return z; } catch { return ''; } }
 function guessTz() { try { return Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC'; } catch { return 'UTC'; } }

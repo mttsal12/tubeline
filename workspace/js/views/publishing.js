@@ -15,8 +15,9 @@
  * focus, typed text and scroll stay put while statuses move.
  */
 import { html, raw, esc, chip, demoBadge, when, tz, dialog } from '../ui.js';
-import { PLATFORMS, PLATFORM_NAMES, CONN, PUB_OPEN, SEVERITY, CHANNEL_PLACES, TIKTOK_NOT_SCHEDULED } from '../contracts.js';
+import { PLATFORMS, PLATFORM_NAMES, CONN, PUB_OPEN, SEVERITY, CHANNEL_PLACES, TIKTOK_NOT_SCHEDULED, SHORTS_LINE } from '../contracts.js';
 import * as BR from '../brands.js';
+import * as SCH from '../schedule.js';   /* R83: a missed post's chip (postView().stateShort) */
 import { ICONS, CONN_WORDS, VIS_WORDS, videoCover, coverWords, videoFormat, videoTarget, answerWords, approvedTake, approvedNeeds, approvalWatch,
   relTime, zoneWords, outTitle, outTitleNote, ownWords, titleOwnHtml, afterSeeds, ytConfirmed, ytConfirmedBy, inSentence, autoNext,
   automationState, autoWaiting, autoConnFix, AUTO_STOPPED, decorThumb, autoStatusHtml, attention, jobCover, NOT_ON_TIKTOK } from '../shell.js';
@@ -667,7 +668,7 @@ function listRegions(doc) {
   const demo = vids.some(v => v.demo) || doc.mode === 'demo';
   const out = new Map();
   out.set('head', html`<div class="page-head"><div><div class="eyebrow">Publishing</div><h1>Review, send and track</h1>
-    <p class="muted">Short vertical videos (9:16). ${pubScopeWords(doc)} Your answer to “Where you post and how long”: “${answerWords(doc)}”. Times are in your time zone, ${zoneWords(doc)}.</p>
+    <p class="muted">${SHORTS_LINE} ${pubScopeWords(doc)} Your answer to “Where you post and how long”: “${answerWords(doc)}”. Times are in your time zone, ${zoneWords(doc)}.</p>
     ${raw(doc.mode === 'demo' ? html`<p class="muted pub-demo-line"><strong>Demo:</strong> nothing is sent to YouTube, TikTok or Instagram. A simulated service stands in, and it runs only while this page is open.</p>` : html`<p class="muted">Your PC does the uploads. Nothing runs while it is off.</p>`)}</div>${raw(demo ? demoBadge() : '')}</div>`);
   out.set('conn', listConnHtml(doc));
   out.set('auto', autoHtml(doc));
@@ -711,7 +712,7 @@ function brandsHtml(doc) {
     const kind = r.block ? 'warn' : r.state === 'OK' ? 'ok' : 'warn';
     return html`<li><div><a href="${r.href}" style="color:inherit"><strong>${name}</strong></a>
       <span class="au-by small muted">${t ? t.words : ''}</span>
-      ${raw(posts.map(p => html`<span class="au-by small">${BR.clockWords(p.at, b.timeZone)} <strong>${POST_WORDS[p.now] || p.now}</strong>: ${p.title}</span>`).join(''))}
+      ${raw(posts.map(p => html`<span class="au-by small">${BR.clockWords(p.at, b.timeZone)} <strong>${p.now === 'missed' ? SCH.postView(doc, p).stateShort : POST_WORDS[p.now] || p.now}</strong>: ${p.title}</span>`).join(''))}
       ${raw(r.block ? html`<span class="au-by small">${r.block}</span>` : '')}${raw(BR.heldWords(posts, doc) ? html`<span class="au-by small">${BR.heldWords(posts, doc)}</span>` : '')}</div>${raw(chip(r.state, r.kind || kind))}</li>`;
   };
   return html`<section class="card pub-sec" id="pub-brands" aria-labelledby="pub-brands-h"><div class="sec-h"><div><h2 id="pub-brands-h">Brand accounts today</h2>

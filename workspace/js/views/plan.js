@@ -15,7 +15,7 @@
  */
 import { html, raw, esc, chip, demoBadge, tz, dialog } from '../ui.js';
 import { ICONS, dayNumber, zoneWords, scopeNote } from '../shell.js';
-import { PLATFORMS, PLATFORM_NAMES } from '../contracts.js';
+import { PLATFORMS, PLATFORM_NAMES, SHORTS_LINE } from '../contracts.js';
 import { PLAN } from '../plan-data.js';
 import * as MD from '../money-data.js';
 import * as M from '../money.js';
@@ -37,14 +37,15 @@ const plural = (n, one, many = one + 's') => `${n} ${n === 1 ? one : many}`;
 const ucFirst = (s) => String(s || '').charAt(0).toUpperCase() + String(s || '').slice(1);
 const reduced = () => matchMedia('(prefers-reduced-motion: reduce)').matches;
 const isDemoText = (s) => /\(demo\)|\.example\b/i.test(String(s || ''));
-/** His platforms in plan order (both when unanswered), and their names: "YouTube Shorts", "TikTok", "YouTube Shorts and TikTok". */
+/** His platforms in plan order (both when unanswered). */
 const myPlats = (doc) => (doc.profile?.platforms?.length ? PLATFORMS.filter(p => doc.profile.platforms.includes(p)) : [...PLATFORMS]);
-const platWords = (doc) => myPlats(doc).map(p => PLATFORM_NAMES[p]).join(' and ');
 /** The plan's intro and subtitle for his platforms (R51: with YouTube Shorts only they said "Shorts and TikToks" and "YouTube Shorts
  *  and TikTok"). money.js planWords decides; the fallback (an older money.js) takes the other platform's words out here. */
 function planWords(doc) {
-  if (typeof M.planWords === 'function') { try { const w = M.planWords(doc); if (w?.intro) return { intro: w.intro, sub: w.sub || `Short vertical videos for ${platWords(doc)}, earning from paid links and one small offer of your own.` }; } catch (e) { console.warn('planWords', e); } }
-  return { intro: introFallback(doc), sub: `Short vertical videos for ${platWords(doc)}, earning from paid links and one small offer of your own.` };
+  /* R77: the subtitle starts with contracts SHORTS_LINE (every place, Instagram Reels included), as on Studio and Publishing */
+  const sub = (w) => `${SHORTS_LINE} ${w || PLAN.sub || ''}`.trim();
+  if (typeof M.planWords === 'function') { try { const w = M.planWords(doc); if (w?.intro) return { intro: w.intro, sub: sub(w.sub) }; } catch (e) { console.warn('planWords', e); } }
+  return { intro: introFallback(doc), sub: sub('') };
 }
 function introFallback(doc) {
   const mine = myPlats(doc);

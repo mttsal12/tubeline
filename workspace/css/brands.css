@@ -48,6 +48,8 @@
 .tp-handle{flex:0 0 auto}               /* never the handle */
 .tp-all{flex:0 1 auto}
 .tp-sep{flex:none;white-space:pre;color:var(--ink-3)}
+/* R86: a brand name with no room (under 40 px) is hidden, never a cut glyph; the tile shows the brand (shell.js fitChipBrand) */
+.tp-nobrand .tp-brand,.tp-nobrand .tp-brand+.tp-sep{display:none}
 /* glass falls back to solid (tokens.css sets --s1 solid there); no blur where it is unwanted */
 @media (prefers-reduced-transparency:reduce),(prefers-contrast:more){.tb-place{-webkit-backdrop-filter:none;backdrop-filter:none}}
 @media (min-width:1024px){.tb-place{flex-shrink:1}}
@@ -102,6 +104,7 @@ a.sw-cell:hover{background:var(--s2);border-color:var(--line-2)}
 .sw-h{font-weight:600;font-size:var(--fs-sm);overflow-wrap:anywhere;min-width:0}   /* a handle is never cut: it wraps */
 .sw-st{grid-column:1/-1;display:flex;align-items:center;gap:6px;flex-wrap:wrap;color:var(--ink-2)}
 .sw-today{color:var(--ink-2)}
+.sw-over{grid-column:1/-1;line-height:1.3}
 .sw-none{border-style:dashed;background:transparent;color:var(--ink-3)}
 .sw-none .sw-h{font-weight:500;color:var(--ink-3)}
 .sw-dim{opacity:.42}
@@ -249,3 +252,12 @@ a.br-acct:focus-visible{box-shadow:var(--focus)}
 /* ======================= end of section: Brands home, brand page, account page ======================= */
 /* R73: the note after approving (what was approved, from the saved approval) */
 .br-banner.is-ok{background:var(--green-soft);border:1px solid color-mix(in srgb,var(--green) 30%,transparent);margin-bottom:var(--sp-4)}
+
+/* Wave 9: the weekday pattern editor (account page, Pace): seven small selects in a row; four and three on phones */
+.br-pat{display:grid;gap:var(--sp-2)}.br-pat>p{margin:0}
+.br-pat-same{justify-self:start;justify-content:flex-start;margin:0}
+.br-pat-days{border:0;margin:0;padding:0;min-width:0;display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:var(--sp-1)}
+.br-pat-days:disabled{opacity:.55}
+.br-pat-day{display:grid;gap:2px;justify-items:center;min-width:0}
+.br-pat-day select{min-height:40px;width:100%;padding:0 var(--sp-1);text-align:center}
+@media (max-width:420px){.br-pat-days{grid-template-columns:repeat(4,minmax(0,1fr))}}

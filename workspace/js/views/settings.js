@@ -6,14 +6,15 @@
 import { html, raw, esc, dialog, $, when, demoBadge, chip } from '../ui.js';
 import { SETUP_FIELDS, MODE, normHandle, andList, aAn } from '../contracts.js';
 import { learnedPreferences, suggestFirst, goodVoices } from '../production-demo.js';
-import { fieldValue, profileDetail, missingFields, whyFor, finishedBefore, answerHtml } from '../richard.js';
-import { onlyHereWords, connWhen, unconfirmedWhy, ytConfirmed, automationState, AUTO_STOPPED, autoWaiting, pausedLeft, windowWords, hourWords, DAY_NAMES, zoneWords, relTime, cadenceOwn, TIKTOK_APP_RULE, ytConfirmedBy, autoConnFix, autoStatusHtml, jobTakeWords, capWeekWords } from '../shell.js';
+import { fieldValue, profileDetail, missingFields, whyFor, finishedBefore, answerHtml, paceToday } from '../richard.js';
+import { onlyHereWords, connWhen, unconfirmedWhy, ytConfirmed, automationState, AUTO_STOPPED, autoWaiting, pausedLeft, windowWords, hourWords, DAY_NAMES, zoneWords, relTime, cadenceOwn, TIKTOK_APP_RULE, ytConfirmedBy, autoConnFix, autoStatusHtml, jobTakeWords, capWeekWords, clockPlaces, placeName, pausedSince } from '../shell.js';
 import * as PUB from '../publish-demo.js';
 /* R64 (the owner's rule): in the demo no video file is saved to his computer (publish-demo.js canSaveFileOf: export.js canSaveFile) */
 const VF_UNTOUCHED = (doc) => (typeof PUB.canSaveFileOf === 'function' ? PUB.canSaveFileOf(doc, null) : doc?.mode !== MODE.DEMO) ? 'Video files you saved are not touched.' : 'Video files are not touched (in the demo they are for watching only and are never saved to your computer).';
 import * as LE from '../live-demo.js';
 /* Wave 8: brands and accounts (brands.js decides every fact; changes only through store.ACTIONS, whose sentence is shown as is) */
 import * as BR from '../brands.js';
+import * as SCH from '../schedule.js';   // Wave 9: his phone's clock and quiet hours (docs/WAVE9-BRIEF.md B6)
 import { fieldInputs, wireField, readField, focusIn, connectionBlock, wireConnections, usedInHtml, hasRealDraft, liveDraft, putDraft, wireDraft, snapVals, restoreForm, isDraftWrite, changedPart, disconnect } from './setup.js';
 
 let editing = '';            // the field being edited inline, kept across store repaints
@@ -882,7 +883,44 @@ async function voRefresh(root) {
  * sentence. In the demo nothing connects: adding an account only writes its handle in this browser. */
 const ACCT_NAME = { youtube: 'YouTube', tiktok: 'TikTok', instagram: 'Instagram' };
 let acctMsg = null;   // {kind: 'err'|'ok', text}: the answer to the last Mark as personal, kept across repaints
-let acctDraft = { platform: 'tiktok', handle: '' };   // what he typed in the Mark as personal form, kept across repaints
+let acctDraft = { platform: 'tiktok', handle: '' };
+let clockMsg = null;   // Wave 9: the answer to the last Save of "Your phone's clock" ({kind, text}), kept across repaints
+/** Wave 9: "Your phone's clock": a place list, the current one first, saved with setPhoneClock (its refusal shown as is). R75: places in
+ *  plain words (shell.placeName), the common ones first, and a search through every place (shell.clockPlaces). */
+let clockQuery = '';   // R75: what he typed in "Find a place", kept across repaints
+const clockOptions = (cur, list) => list.map(p => `<option value="${esc(p.tz)}"${p.tz === cur ? ' selected' : ''}>${esc(p.words)}</option>`).join('');
+const clockFound = (q, n) => q.trim() ? (n ? `${n} ${n === 1 ? 'place matches' : 'places match'} “${q.trim()}”.` : `No place matches “${q.trim()}”. Try a city or a country, for example London or Japan.`) : 'Common places. Type a city or a country to find any other.';
+function phoneClockHtml(d) {
+  const cur = SCH.phoneTz(d), list = clockPlaces(cur, clockQuery), shown = list.length ? list : clockPlaces(cur, '');
+  const msg = clockMsg ? `<p class="rs-msg ${clockMsg.kind === 'err' ? 'rs-warn' : 'rs-ok'}" id="rs-clock-msg" role="${clockMsg.kind === 'err' ? 'alert' : 'status'}">${esc(clockMsg.text)}</p>` : '<p class="rs-msg" id="rs-clock-msg" role="status" hidden></p>';
+  return `<div class="rs-conns rs-conns-1"><div class="rs-conn" id="rs-clock"><div class="rs-conn-head"><h3>Your phone’s clock</h3></div>
+      <p class="rs-small">${esc(SCH.quietHours(d).words)}${d.schedule?.phoneTz ? '' : ` Until you pick one, Tubeline uses ${esc(placeName(SCH.PHONE_TZ_DEFAULT))}, your phone’s usual clock.`}</p>
+      <form class="rs-form" data-clock-form novalidate aria-label="Your phone’s clock">
+        <div><label for="rs-clock-find">Find a place</label><input type="search" class="input" id="rs-clock-find" data-k="clock-find" autocomplete="off" placeholder="A city or a country" value="${esc(clockQuery)}" aria-describedby="rs-clock-found"></div>
+        <p class="rs-small" id="rs-clock-found" role="status">${esc(clockFound(clockQuery, list.length))}</p>
+        <div><label for="rs-clock-tz">Where your phone is</label><select id="rs-clock-tz" name="tz" data-k="clock-tz" aria-describedby="rs-clock-msg">${clockOptions(cur, shown)}</select></div>
+        <p class="rs-small">Now: ${esc(placeName(cur))}.</p>
+        ${msg}
+        <div class="rs-row"><button type="submit" class="btn btn-primary rs-sm" data-k="clock-save">Save</button></div>
+      </form></div></div>${phoneFolderHtml(d)}`;
+}   // what he typed in the Mark as personal form, kept across repaints
+/** R85 (reviewers R84: the Time zone answer said every time used it while Today and the Calendar used his phone's clock): when the two
+ *  differ, the answer's row says which clock his phone is on now, and links to it. */
+function tzPhoneNote(d) {
+  const ph = SCH.phoneTz(d), tz = d.profile?.timezone;
+  return tz && ph !== tz ? `<p class="rs-small">Your phone’s clock is set to ${esc(placeName(ph))} now, so Today and the Calendar show that time. <a href="#/settings/accounts">Change your phone’s clock</a></p>` : '';
+}
+let folderMsg = null;   // R80: the answer to the last Pick the folder ({kind, text}), kept across repaints
+/** R80 (owner, 13 Dec 2026): "iCloud Drive folder": where finished videos for his phone go (Tubeline › <brand> › <date>) and how the Mac's
+ *  copy is deleted, by itself (R83), once it is posted on every account he did not skip. The words are schedule.phoneFolder's. In the demo: words only, no button (there
+ *  are no files; nothing is ever saved or deleted). In his own workspace: Pick the folder (Chrome or Edge), js/icloud.js. */
+function phoneFolderHtml(d) {
+  const pf = SCH.phoneFolder(d), msg = folderMsg ? `<p class="rs-msg ${folderMsg.kind === 'err' ? 'rs-warn' : 'rs-ok'}" id="rs-folder-msg" role="status">${esc(folderMsg.text)}</p>` : '<p class="rs-msg" id="rs-folder-msg" role="status" hidden></p>';
+  return `<div class="rs-conns rs-conns-1"><div class="rs-conn" id="rs-folder"><div class="rs-conn-head"><h3>iCloud Drive folder</h3>${pf.state === 'demo' ? chip('Demo: no files', 'demo') : pf.state === 'picked' ? chip('Picked', 'ok') : chip('Not picked', 'warn')}</div>
+      ${pf.groups ? pf.groups.map(g => `<p class="rs-small" style="margin:var(--sp-2, 8px) 0 0"><strong>${esc(g.title)}</strong></p><ul class="rs-small" style="margin:0;padding-left:1.2em">${g.lines.map(l => `<li>${esc(l)}</li>`).join('')}</ul>`).join('') : pf.lines ? `<ul class="rs-small" style="margin:0;padding-left:1.2em">${pf.lines.map(l => `<li>${esc(l)}</li>`).join('')}</ul>` : `<p class="rs-small">${esc(pf.words)}</p>`}${pf.how ? `<p class="rs-small">${esc(pf.how)}</p>` : ''}
+      ${msg}
+      ${pf.button ? `<div class="rs-row"><button type="button" class="btn btn-ghost rs-sm" data-folder-pick data-k="folder-pick">${esc(pf.button)}</button>${pf.state === 'picked' ? '<button type="button" class="btn btn-ghost rs-sm" data-folder-forget data-k="folder-forget">Forget this folder</button>' : ''}</div>` : ''}</div></div>`;
+}
 /** The brand's logo tile: its initials on its colour (until Wave 13 designs real logos). Colour only here, never as text colour. */
 export const logoTile = (b, px = 30) => `<span aria-hidden="true" style="display:inline-grid;place-items:center;flex:none;width:${px}px;height:${px}px;border-radius:${b?.logo?.shape === 'round' ? '50%' : '8px'};background:${esc(b?.logo?.colour || '#4A4A52')};color:#fff;font:700 ${Math.round(px * 0.4)}px/1 var(--display)">${esc(b?.logo?.initials || '?')}</span>`;
 /** The guard's line (brands.guardState, the one judge), for Connections and the Accounts section: red while a brand account clashes. */
@@ -893,29 +931,31 @@ export function guardLineHtml(d, { link = true } = {}) {
 const tagOf = (x) => x?.example ? chip('Example', 'demo') : x?.demo ? chip('Demo', 'demo') : '';
 /* R71: an account's words are brands.js's: its health chip (healthOf, the one judge), its label (accountLabel: an account on his
  * personal list is never named by its handle, as in the switcher and Publishing) and whether it is on that list (isPersonalClash).
- * Such an account shows no connection words: nothing is sent through it, so "Connected (demo)" beside "never connected" is gone. */
+ * Such an account shows no connection words: nothing is planned or posted for it, so "Connected (demo)" beside "never connected" is gone. */
 function accountRow(d, b, p, canRemove = false) {
   const a = BR.accountOn(d, b.id, p);
   if (!a) return `<li><div><strong>${ACCT_NAME[p]}</strong><span class="au-by rs-small">Not added</span></div><button type="button" class="btn btn-ghost rs-sm" data-acct-add data-brand="${esc(b.id)}" data-p="${p}" data-k="acct-add-${esc(b.id)}-${p}" aria-label="Add ${aAn(ACCT_NAME[p])} account to ${esc(b.name)}">Add an account</button></li>`;
   const pers = BR.isPersonalClash(d, a), t = BR.todayOf(d, a), h = BR.healthOf(a, d), label = BR.accountLabel(d, a);
   const word = pers ? 'On your personal list' : h.word, kind = pers ? 'bad' : h.kind;
-  const conn = pers ? 'Nothing is sent through it' : BR.accountConnection(d, a) === 'connected' ? `Connected${a.demo ? ' (demo)' : ''}` : 'Not connected';
-  const bits = [t.words, BR.rampToday(a).words, conn];
-  const why = pers ? 'Paused: nothing more is sent through it. Its handle is on your personal list; take it off that list to start it again.' : a.paused ? `Paused since ${when(a.paused.at, d)}: ${BR.pausedWhy(d, a)}` : a.health?.state !== 'ok' && a.health?.why ? a.health.why : '';
+  const conn = pers ? 'Nothing is planned or posted for it' : BR.accountConnection(d, a) === 'connected' ? `Connected${a.demo ? ' (demo)' : ''}` : 'Not connected';
+  /* R79: and, when some of today's number can no longer go up, that too (richard.paceToday: the account page's and Brands home's answer) */
+  const pace = pers || a.paused ? null : paceToday(d, a);
+  const bits = [t.words, pace?.short || '', BR.rampToday(a).words, conn].filter(Boolean);
+  const why = pers ? 'Paused: nothing is planned or posted for it. Its handle is on your personal list; take it off that list to start it again.' : a.paused ? `Paused since ${pausedSince(d, a)}: ${BR.pausedWhy(d, a).replace(/([^.!?])$/, '$1.')}` : a.health?.state !== 'ok' && a.health?.why ? a.health.why : '';
   const held = BR.heldWords(t.list, d);
   const btn = pers ? '' : a.paused ? `<button type="button" class="btn btn-ghost rs-sm" data-acct-resume="${esc(a.id)}" data-k="acct-resume-${esc(a.id)}" aria-label="Start ${esc(label)} of ${esc(b.name)} again">Start again</button>`
     : `<button type="button" class="btn btn-ghost rs-sm" data-acct-pause="${esc(a.id)}" data-k="acct-pause-${esc(a.id)}" aria-label="Pause ${esc(label)} of ${esc(b.name)}">Pause</button>`;
   /* R73: an account made from a Wave 1-7 connection changes only in Settings > Connections, so it has no Remove (brands.removeWords) */
-  const rm = canRemove && !BR.removeWords(d, a).refuse ? `<button type="button" class="btn btn-ghost rs-sm" data-acct-remove="${esc(a.id)}" data-k="acct-remove-${esc(a.id)}" aria-label="Remove ${esc(label)} from ${esc(b.name)}">Remove</button>` : '';
+  const rm = canRemove && !BR.removeWords(d, a).refuse ? `<button type="button" class="btn btn-ghost rs-sm" data-acct-remove="${esc(a.id)}" data-k="acct-remove-${esc(a.id)}" aria-label="${pers ? `Remove the ${esc(ACCT_NAME[p])} account of ${esc(b.name)}` : `Remove ${esc(label)} from ${esc(b.name)}`}">Remove</button>` : '';   /* R86: never "Remove TikTok: on your personal list from …" */
   return `<li><div><a href="#/b/${esc(b.slug)}/${p}" style="color:inherit"><strong>${esc(label)}</strong></a> ${chip(word, kind)}<span class="au-by rs-small">${esc(bits.join(' · '))}</span>${why ? `<span class="au-by rs-small">${esc(why)}</span>` : ''}${held ? `<span class="au-by rs-small">${esc(held)}</span>` : ''}</div><span class="rs-row" style="margin:0">${btn}${rm}</span></li>`;
 }
 /** R71: what his personal list says about one handle, true of the brand accounts too: "never connected" only while no brand
- *  account has that handle; otherwise which brand account it is, and that it is paused (nothing more is sent through it). R72: it may
+ *  account has that handle; otherwise which brand account it is, and that it is paused (nothing is planned or posted for it). R72: it may
  *  have posted before he marked it, so it never says "never posted to". */
 function personalRowWords(d, x) {
   const hit = (d.accounts || []).filter(a => a.handle === x.handle);
   if (!hit.length) return 'Never connected to or posted to.';
-  return `${andList(hit.map(a => `${BR.brandById(d, a.brandId)?.name || 'A brand'}’s ${ACCT_NAME[a.platform]} account`))} ${hit.length === 1 ? 'has' : 'have'} this handle: paused, nothing more is sent through ${hit.length === 1 ? 'it' : 'them'}, and ${hit.length === 1 ? 'it is' : 'they are'} listed only as “on your personal list”.`;
+  return `${andList(hit.map(a => `${BR.brandById(d, a.brandId)?.name || 'A brand'}’s ${ACCT_NAME[a.platform]} account`))} ${hit.length === 1 ? 'has' : 'have'} this handle: paused, nothing is planned or posted for ${hit.length === 1 ? 'it' : 'them'}, and ${hit.length === 1 ? 'it is' : 'they are'} listed only as “on your personal list”.`;
 }
 function accountsHtml(d, canRemove = false) {
   const demo = d.mode === MODE.DEMO, list = d.personalAccounts || [], groups = BR.googleGroups(d);
@@ -940,6 +980,7 @@ function accountsHtml(d, canRemove = false) {
         ${msg}
         <div class="rs-row"><button type="submit" class="btn btn-primary rs-sm" data-k="mark-personal">Mark as personal</button></div>
       </form></div></div>
+    ${phoneClockHtml(d)}
     <h3 class="rs-h4" id="rs-brand-accts">Brand accounts</h3>
     <p class="rs-small">Each brand has one YouTube channel, one TikTok account and one Instagram account. A video goes only to its own brand's accounts. Pausing stops only that one account; the brand's other accounts keep going.</p>
     <div class="rs-conns">${brands || '<p class="rs-small">No brands yet.</p>'}</div>
@@ -967,13 +1008,14 @@ const zonesList = () => { try { return Intl.supportedValuesOf('timeZone'); } cat
 const nowIn = (z) => { try { return new Intl.DateTimeFormat('en-GB', { timeZone: z, weekday: 'short', hour: '2-digit', minute: '2-digit', hourCycle: 'h23' }).format(new Date()); } catch { return ''; } };
 function addBrandDialog(ctx) {
   const d0 = ctx.store.get(), groups = BR.googleGroups(d0), z0 = d0.profile?.timezone || Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC';
-  const zones = zonesList(); if (!zones.includes(z0)) zones.unshift(z0);
+  /* R75: places in plain words, the common ones first (shell.clockPlaces), then every other place by name */
+  const common = clockPlaces(z0, '').map(p => p.tz), zones = [...common, ...zonesList().filter(z => !common.includes(z) && !/^Etc\//.test(z)).sort((x, y) => placeName(x).localeCompare(placeName(y)))];
   const newG = `Google login ${groups.length + 1}`;
   const body = `<div class="rs-form" style="margin:0">
     <label for="ab-name">Name</label><input id="ab-name" name="name" maxlength="60" autocomplete="off">
     <label for="ab-niche">Niche</label><input id="ab-niche" name="niche" maxlength="120" autocomplete="off" placeholder="For example: beginner home workouts">
     <label for="ab-lang">Language</label><input id="ab-lang" name="language" maxlength="30" value="English" autocomplete="off">
-    <label for="ab-tz">Time zone</label><select id="ab-tz" name="timeZone" aria-describedby="ab-tz-now">${zones.map(z => `<option value="${esc(z)}"${z === z0 ? ' selected' : ''}>${esc(z.replace(/_/g, ' '))}</option>`).join('')}</select>
+    <label for="ab-tz">Time zone</label><select id="ab-tz" name="timeZone" aria-describedby="ab-tz-now">${zones.map(z => `<option value="${esc(z)}"${z === z0 ? ' selected' : ''}>${esc(placeName(z))}</option>`).join('')}</select>
     <p class="rs-small" id="ab-tz-now" aria-live="polite" style="margin:0">Local time there now: ${esc(nowIn(z0))}</p>
     <label for="ab-rules">Rules</label><select id="ab-rules" name="rules">${Object.entries(BR.RULE_NAMES).map(([k, v]) => `<option value="${k}"${k === 'general' ? ' selected' : ''}>${esc(v)}</option>`).join('')}</select>
     <label for="ab-g">Google login</label><select id="ab-g" name="googleGroup" aria-describedby="ab-g-words">${groups.map(g => `<option value="${esc(g.name)}">${esc(g.name)} (${esc(g.words)})</option>`).join('')}<option value="${esc(newG)}">A new Google login</option></select>
@@ -1050,23 +1092,66 @@ function accountsClick(b, el, ctx) {
   return false;
 }
 function wireAccounts(sec, ctx) {
+  /* R80: the iCloud Drive folder (Live only: the demo shows no button). Picking needs his press; the action's sentence is shown as is. */
+  const done = (why, ok) => { folderMsg = why ? { kind: 'err', text: why } : { kind: 'ok', text: ok }; ctx.view?.update?.(ctx.el, { ...ctx, doc: ctx.store.get() }, 'accounts'); sec.ownerDocument.querySelector('[data-k="folder-pick"]')?.focus({ preventScroll: true }); };
+  sec.querySelector('[data-folder-pick]')?.addEventListener('click', () => { import('../icloud.js').then(m => m.pickFolder(ctx.store)).then((why) => done(why, `Picked: ${ctx.store.get().schedule?.folder?.name || 'the folder'}.`)); });
+  sec.querySelector('[data-folder-forget]')?.addEventListener('click', () => done(ctx.store.ACTIONS.setPhoneFolder(''), 'Forgotten. Today tells you which file to delete again.'));
+  const cf = sec.querySelector('[data-clock-form]');
+  /* R75: the search filters the place list in place (no repaint, so typing keeps its focus); the current place stays picked when it matches */
+  /* R87: once he changes the place again, the last Saved line no longer describes the form: it goes (the "Now:" line names the saved clock) */
+  const clearClockMsg = () => { if (!clockMsg) return; clockMsg = null; const m = cf.querySelector('#rs-clock-msg'); if (m) { m.textContent = ''; m.hidden = true; m.className = 'rs-msg'; m.setAttribute('role', 'status'); } };
+  cf?.querySelector('#rs-clock-tz')?.addEventListener('change', clearClockMsg);
+  cf?.querySelector('#rs-clock-find')?.addEventListener('input', (e) => {
+    clearClockMsg(); clockQuery = e.target.value; const sel = cf.elements.tz, cur = sel.value, list = clockPlaces(SCH.phoneTz(ctx.store.get()), clockQuery);
+    const shown = list.length ? list : clockPlaces(SCH.phoneTz(ctx.store.get()), '');
+    sel.innerHTML = clockOptions(shown.some(p => p.tz === cur) ? cur : shown[0]?.tz, shown);
+    const f = cf.querySelector('#rs-clock-found'); if (f) f.textContent = clockFound(clockQuery, list.length);
+  });
+  cf?.addEventListener('submit', (e) => {
+    e.preventDefault();
+    const tz = cf.elements.tz.value, why = ctx.store.ACTIONS.setPhoneClock(tz);
+    clockMsg = why ? { kind: 'err', text: why } : { kind: 'ok', text: `Saved: ${placeName(tz)}.` };   /* R86: the card above already says the quiet hours */ if (!why) clockQuery = '';
+    ctx.view?.update?.(ctx.el, { ...ctx, doc: ctx.store.get() }, 'accounts');
+    sec.ownerDocument.getElementById('rs-clock-tz')?.focus({ preventScroll: true });
+  });
   const f = sec.querySelector('[data-personal-form]'); if (!f) return;
   f.addEventListener('input', () => { acctDraft = { platform: f.elements.platform.value, handle: f.elements.handle.value }; });
   f.addEventListener('change', () => { acctDraft = { platform: f.elements.platform.value, handle: f.elements.handle.value }; });
-  f.addEventListener('submit', (e) => {
-    e.preventDefault();
-    const platform = f.elements.platform.value, handle = f.elements.handle.value, d0 = ctx.store.get();
-    const hit = (d0.accounts || []).filter(a => a.handle === normHandle(handle) && !a.paused);
+  /* R78: putting a handle on his personal list pauses every brand account with that handle (store.markPersonal). Like taking a
+   * handle off the list, that asks first: "Not now" comes first, so Escape changes nothing. A handle no brand account uses is only
+   * added to the never-use list, which pauses nothing, so it is added at once. Which accounts it pauses: markWouldPause. */
+  const markNow = (platform, handle, hit) => {
     const why = ctx.store.ACTIONS.markPersonal({ platform, handle });
     if (why) { acctMsg = { kind: 'err', text: why }; acctDraft = { platform, handle }; }
     else { const h = (ctx.store.get().personalAccounts || []).at(-1)?.handle || handle; acctDraft = { platform, handle: '' };
             /* R72: the brand account is named by brand and platform, never by its handle (it is on his personal list now) */
-      acctMsg = { kind: 'ok', text: `${h} is on your personal list: never used.${hit.length ? ` ${hit.map(a => `${BR.brandById(ctx.store.get(), a.brandId)?.name || 'A brand'}’s ${ACCT_NAME[a.platform]} account`).join(' and ')} ${hit.length === 1 ? 'is' : 'are'} paused now: nothing more is sent through ${hit.length === 1 ? 'it' : 'them'}.` : ''}` }; }
+      acctMsg = { kind: 'ok', text: `${h} is on your personal list: never used.${hit.length ? ` ${pausedNames(ctx.store.get(), hit)} ${hit.length === 1 ? 'is' : 'are'} paused now: nothing is planned or posted for ${hit.length === 1 ? 'it' : 'them'}.` : ''}` }; }
     ctx.view?.update?.(ctx.el, { ...ctx, doc: ctx.store.get() }, 'accounts');
     /* the answer is read out (role alert or status); focus stays in the handle field, ready for the next one */
     sec.ownerDocument.getElementById('rs-pers-h')?.focus({ preventScroll: true });
+  };
+  f.addEventListener('submit', (e) => {
+    e.preventDefault();
+    const platform = f.elements.platform.value, handle = f.elements.handle.value, d0 = ctx.store.get();
+    const hit = markWouldPause(d0, handle);
+    if (!hit.length) { markNow(platform, handle, hit); return; }
+    acctDraft = { platform, handle };
+    const h = normHandle(handle), one = hit.length === 1;
+    confirmDialog({ title: `Put ${h} on your personal list?`,
+      body: html`<p>${pausedNames(d0, hit)} ${one ? 'uses' : 'use'} this handle. ${one ? 'It is' : 'They are'} paused at once: nothing is planned or posted for ${one ? 'it' : 'them'} until you take the handle off your personal list and start ${one ? 'it' : 'them'} again.</p>`,
+      actions: [{ label: 'Not now', run: () => setTimeout(() => sec.ownerDocument.getElementById('rs-pers-h')?.focus({ preventScroll: true }), 0) },
+        { label: one ? 'Put it on the list and pause it' : 'Put it on the list and pause them', primary: true, run: () => markNow(platform, handle, markWouldPause(ctx.store.get(), handle)) }] });
   });
 }
+/** R78: the brand accounts that putting `handle` on his personal list would pause: the ones brands.isPersonalClash would match
+ *  once it is on the list and that are not paused yet (store.markPersonal pauses exactly those). Read by the question and the answer. */
+function markWouldPause(doc, handle) {
+  const h = normHandle(handle); if (!h) return [];
+  const after = { ...doc, personalAccounts: [...(doc.personalAccounts || []), { handle: h }] };
+  return (doc.accounts || []).filter(a => !a.paused && BR.isPersonalClash(after, a) && !BR.isPersonalClash(doc, a));
+}
+/** Brand accounts named by brand and platform, never by handle ("Home Fit Basics’s TikTok account and ..."). */
+const pausedNames = (doc, list) => andList(list.map(a => `${BR.brandById(doc, a.brandId)?.name || 'A brand'}’s ${ACCT_NAME[a.platform]} account`));
 
 function render(el, ctx) {
   const { store, params, toast, go } = ctx, d = store.get(), A = store.ACTIONS, p = d.profile, demo = d.mode === MODE.DEMO;
@@ -1077,7 +1162,7 @@ function render(el, ctx) {
         <h3>${esc(f.label)}</h3><p class="rs-small">${esc(whyFor(f.k))}</p><p class="rs-msg rs-draft" data-draft-note role="status" hidden></p>${fieldInputs(f.k, p)}${f.k === 'timezone' ? '<p class="rs-msg rs-tz-note" data-tz-note role="status" aria-live="polite" hidden></p>' : ''}
         <p class="rs-msg rs-warn" id="rs-err-${f.k}" data-field-err role="alert"${fieldErr?.k === f.k ? '' : ' hidden'}>${fieldErr?.k === f.k ? esc(fieldErr.text) : ''}</p>
         <div class="rs-row"><button class="btn btn-primary rs-sm" type="submit" data-k="save">Save</button><button class="btn btn-ghost rs-sm" type="button" data-cancel data-k="cancel">Cancel</button></div></form></li>`;
-    return `<li class="rs-sum-row"><div><h3>${esc(f.label)}</h3><p class="rs-val">${answerHtml(d, f.k, missing)}</p>${usedInHtml(f.k)}${hasRealDraft(d, f.k) ? '<p class="rs-small rs-draft-hint"><strong>Not saved yet:</strong> you started changing this answer. Press Edit to finish or discard it.</p>' : ''}</div>
+    return `<li class="rs-sum-row"><div><h3>${esc(f.label)}</h3><p class="rs-val">${answerHtml(d, f.k, missing)}</p>${usedInHtml(f.k)}${f.k === 'timezone' ? tzPhoneNote(d) : ''}${hasRealDraft(d, f.k) ? '<p class="rs-small rs-draft-hint"><strong>Not saved yet:</strong> you started changing this answer. Press Edit to finish or discard it.</p>' : ''}</div>
       <button type="button" class="btn btn-ghost rs-sm" data-edit="${f.k}" data-k="edit-${f.k}" aria-label="Edit ${esc(f.label)}">Edit</button></li>`;
   }).join('');
 
@@ -1282,7 +1367,8 @@ const view = {
   render(el, ctx) {
     mounted = { el, ctx };
     /* a new visit: no answer open, except the one a deep link (#/settings/answer/<question>) asks to change (R27) */
-    editing = deepAnswer(ctx.params); fieldErr = null; auErr = ''; acctMsg = null;
+    /* R87 (reviewers R87: "Saved: UK (London)." was still shown on a later visit): the clock's Saved line is only for right after Save */
+    editing = deepAnswer(ctx.params); fieldErr = null; auErr = ''; acctMsg = null; clockMsg = null;
     /* Wave 5: ?window=<day>-<hour> (Live's "Use this window") fills in the window being added; nothing is saved */
     const pw = ctx.params?.[0] === 'automation' ? parseWindowParam(ctx.query?.window) : null;
     const pf = String(ctx.query?.platform || 'youtube'), ref = pw && pf !== 'youtube' ? LE.windowFromLive(ctx.store.get(), { ...pw, platform: pf }) : null;
